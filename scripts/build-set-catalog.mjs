@@ -143,7 +143,29 @@ const magic = magicData.data.filter((set) => magicTypes.has(set.set_type) && !se
 
 const yugioh = (await json("https://db.ygoprodeck.com/api/v7/cardsets.php")).map((set) => set.set_name);
 
-const onePiece = (await json("https://optcgapi.com/api/allSets/")).map((set) => set.set_name);
+const onePiece = [];
+function addOnePiece(code, name, japanese) {
+  const label = `${code} ${name}`.replace(/\s+/g, " ").trim();
+  onePiece.push(japanese ? `${label} (Japanese)` : label);
+}
+const englishOnlyCodes = new Set(["OP14-EB04", "OP15-EB04"]);
+for (const set of await json("https://optcgapi.com/api/allSets/")) {
+  addOnePiece(set.set_id, set.set_name, false);
+  if (!englishOnlyCodes.has(set.set_id)) addOnePiece(set.set_id, set.set_name, true);
+}
+for (const deck of await json("https://optcgapi.com/api/allDecks/")) {
+  addOnePiece(deck.structure_deck_id, deck.structure_deck_name, false);
+  addOnePiece(deck.structure_deck_id, deck.structure_deck_name, true);
+}
+for (const [code, name] of [
+  ["OP-14", "The Azure Sea's Seven"],
+  ["OP-15", "Adventure on Kami's Island"],
+  ["OP-18", "The Dominance of God"]
+]) {
+  addOnePiece(code, name, false);
+  addOnePiece(code, name, true);
+}
+addOnePiece("EB-04", "Egghead Crisis", true);
 const lorcana = (await json("https://api.lorcana-api.com/bulk/sets")).map((set) => set.Name);
 for (const extra of ["Hyperia City", "Into the Inkdark", "The Great Hunny Rescue", "Cosmic Quest"]) {
   if (!lorcana.includes(extra)) lorcana.push(extra);
