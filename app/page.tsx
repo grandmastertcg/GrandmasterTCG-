@@ -586,7 +586,7 @@ export default function Home() {
                 <button className="mk-checkout" disabled={busy} onClick={checkout}>
                   {busy ? "Starting checkout…" : "Secure checkout"}
                 </button>
-                <p className="mk-fine">Sign in to check out. Stripe collects the UK shipping address. A business seller, including GrandmasterTCG, can be cancelled for 14 days after the parcel arrives. A private seller is not covered by that right. The card still has to match the listing.</p>
+                <p className="mk-fine">Sign in to check out. Stripe collects the UK shipping address. A business seller, including GrandmasterTCG, can be cancelled for 14 days after the parcel arrives. A private seller is not covered by that right. The card still has to match the listing. Paying the seller does not remove a legal right. Email orders@grandmastertcg.co.uk after a payout.</p>
               </>
             )}
           </aside>
