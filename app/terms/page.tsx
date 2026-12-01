@@ -92,6 +92,12 @@ export default function TermsPage() {
       <h2>Changes to these terms</h2>
       <p>A significant change to the fee or to these terms is shown on this page at least 30 days before it applies. A seller can close an unsold listing before that date. A change does not alter a sale that has already been paid for. Listing or buying after the date the change applies means you accept the terms as updated.</p>
 
+      <h2>Changes to fees and terms</h2>
+      <p>GrandmasterTCG will ordinarily provide at least 30 days’ advance written notice of material changes to seller fees or contractual terms, or longer where required by law.</p>
+      <p>Sellers may withdraw their listings or terminate their agreement before the changes take effect, subject to outstanding contractual obligations.</p>
+      <p>Changes to fees will not apply retrospectively to completed transactions.</p>
+      <p>Shorter notice periods may apply where expressly permitted by applicable law.</p>
+
       <h2>Complaints</h2>
       <p>Email <a href="mailto:orders@grandmastertcg.co.uk">orders@grandmastertcg.co.uk</a> with the order, what went wrong, and what you want the shop to do. The shop will read it and reply. If you disagree with the decision, reply and ask for it to be looked at again. That process does not replace a right the law gives you against a business seller or against the shop.</p>
 
