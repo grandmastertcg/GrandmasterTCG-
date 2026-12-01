@@ -1,10 +1,10 @@
-export const COMMISSION_RATE = 0.02;
-export const COMMISSION_CAP_PENCE = 10000;
+export const COMMISSION_RATE = 0.035;
+export const COMMISSION_CAP_PENCE = 15000;
 
-/** 2% of the card prices in one basket, never more than £100. Postage is not included. */
+/** 3.5% of the card prices in one basket, never more than £150. Postage is not included. */
 export function commissionOnBasket(cardPence: number) {
   if (!Number.isInteger(cardPence) || cardPence <= 0) return 0;
-  return Math.min(Math.round(cardPence * COMMISSION_RATE), COMMISSION_CAP_PENCE);
+  return Math.min(Math.round((cardPence * 35) / 1000), COMMISSION_CAP_PENCE);
 }
 
 /** Fee for a basket that contains only this card. */

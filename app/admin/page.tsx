@@ -178,7 +178,7 @@ function TransactionsScreen({
       <section className="desk-stats">
         <div><span>Payments</span><strong>{transactions.length}</strong></div>
         <div><span>Paid</span><strong>{gbp(total)}</strong></div>
-        <div><span>Your 2% fee</span><strong>{gbp(commission)}</strong></div>
+        <div><span>Your 3.5% fee</span><strong>{gbp(commission)}</strong></div>
       </section>
 
       <section className="desk-table">

@@ -483,7 +483,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
         <div>
           <a href="/">GrandmasterTCG</a>
           <h1>{label}</h1>
-          <p>Buy from the market, and sell cards under this name. The shop keeps 2% of the cards in a basket, once, up to £100. Read the <a href="/terms">terms for sellers</a> before you list a card.</p>
+          <p>Buy from the market, and sell cards under this name. The shop keeps 3.5% of the cards in a basket, once, up to £150. Read the <a href="/terms">terms for sellers</a> before you list a card.</p>
         </div>
         <div>
           {admin && <a href="/admin">Shop admin</a>}
@@ -493,7 +493,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
       {message && <p className="join-error" role="status">{message}</p>}
       <section className="account-panel parcel-panel">
         <h2>Payouts and parcels</h2>
-        <p>Every sale must be posted with tracking within 5 days of payment. If it is not, the buyer is refunded and you are not paid. Once the number is saved, you and the buyer can both open Track parcel and follow where it is. Stripe pays the seller an hour after the buyer presses “I received this”, or 2 days after the courier shows the parcel delivered. If a tracked parcel still has no delivery scan after 7 days, the buyer is asked once, and the seller may be paid 2 days later if the buyer stays silent. Silence is not proof the parcel arrived. A dispute or refund request holds that payout until the shop decides it. A legal refund after you have been paid can be recovered from you. Your 2% fee stays with the shop.</p>
+        <p>Every sale must be posted with tracking within 5 days of payment. If it is not, the buyer is refunded and you are not paid. Once the number is saved, you and the buyer can both open Track parcel and follow where it is. Stripe pays the seller an hour after the buyer presses “I received this”, or 2 days after the courier shows the parcel delivered. If a tracked parcel still has no delivery scan after 7 days, the buyer is asked once, and the seller may be paid 2 days later if the buyer stays silent. Silence is not proof the parcel arrived. A dispute or refund request holds that payout until the shop decides it. A legal refund after you have been paid can be recovered from you. Your 3.5% fee stays with the shop.</p>
         <button type="button" onClick={connectPayouts}>{payoutsConnected ? "Open Stripe payouts" : "Set up Stripe payouts"}</button>
         <div className="parcel-head">
           <h3>Sales to post</h3>
@@ -654,7 +654,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
             <label>Price (£)<input inputMode="decimal" value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} required /></label>
             <PostageRates />
             <p>You do not choose the postage. The shop adds it for the buyer. Cards from you in the same order go in one parcel and the buyer pays postage once. A Large Letter can be no more than 25mm thick. Up to 7 raw cards stay a Large Letter. An 8th raw card, a 3rd graded card, or a mix that is too thick, such as 5 raw cards and 1 graded card, moves the parcel to a Small Parcel. If your cards in the order are over £75, the buyer pays Special Delivery by 1pm instead, at the 100g price when the parcel is under 100g, or the 500g price when it is thicker or heavier. That includes cover up to £750. Buy the label online. For tracked postage, a Post Office counter costs more, and that difference is yours. The postage the buyer paid is added to your payout.</p>
-            {priceSplit(form.price) && <p>You receive {gbp(priceSplit(form.price)!.net)} before the card processing fee when this is the only card in the basket. The shop keeps 2% of the cards in the basket, once, and never more than £100. Postage is added on top when the buyer pays, and it is included in your payout.</p>}
+            {priceSplit(form.price) && <p>You receive {gbp(priceSplit(form.price)!.net)} before the card processing fee when this is the only card in the basket. The shop keeps 3.5% of the cards in the basket, once, and never more than £150. Postage is added on top when the buyer pays, and it is included in your payout.</p>}
             <label>Cards in this listing<input type="number" min={1} max={40} value={form.graded ? "1" : form.bundle_size} onChange={(event) => setForm({ ...form, bundle_size: event.target.value })} required disabled={form.graded} /></label>
             <p>Use 1 for a single card. Use 10 to sell ten commons as one bundle, for one price. A bundle is posted as one stack, with one tracking number. The buyer pays postage once for all of your cards in the order.</p>
             <label>Quantity<input type="number" min={1} max={99} value={form.graded ? "1" : form.stock} onChange={(event) => setForm({ ...form, stock: event.target.value })} required disabled={form.graded} /></label>
