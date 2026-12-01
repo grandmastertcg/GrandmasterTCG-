@@ -4,9 +4,12 @@ import { supabaseAdmin } from "@/lib/supabase";
 
 const LIMIT = 200;
 
-export async function saveBatchListings(cards: BatchCard[], owner: { userId: string | null; sellerName: string | null; business: boolean; postageSize?: string | null }) {
+export async function saveBatchListings(cards: BatchCard[], owner: { userId: string | null; sellerName: string | null; business: boolean; postageSize?: string | null; legalName?: string; address?: string; contact?: string }) {
   if (!cards.length) return { saved: 0, error: "No cards in that file could be listed." };
   if (cards.length > LIMIT) return { saved: 0, error: `A batch can list ${LIMIT} cards. This file has ${cards.length}. Split it and upload the rest.` };
+  if (owner.business && ((owner.legalName ?? "").trim().length < 2 || (owner.address ?? "").trim().length < 8 || !(owner.contact ?? "").includes("@"))) {
+    return { saved: 0, error: "A business listing needs the legal name, postal address and contact email." };
+  }
 
   const db = supabaseAdmin();
   let saved = 0;
@@ -29,6 +32,7 @@ export async function saveBatchListings(cards: BatchCard[], owner: { userId: str
       seller_id: owner.userId,
       seller_name: owner.sellerName,
       seller_business: owner.business,
+      ...(owner.business ? { business_legal_name: owner.legalName?.trim(), business_address: owner.address?.trim(), business_contact: owner.contact?.trim() } : {}),
       language: card.language,
       postage_size: postageSize(owner.postageSize).id
     }));
@@ -37,6 +41,9 @@ export async function saveBatchListings(cards: BatchCard[], owner: { userId: str
       const withoutPostage = chunk.map(({ postage_size: _postage, ...card }) => card);
       const retryPostage = await db.from("products").insert(withoutPostage);
       error = retryPostage.error;
+    }
+    if (error && /business_legal_name|business_address|business_contact/.test(error.message)) {
+      return { saved, error: "Business seller details are not enabled in the database yet." };
     }
     if (error && /seller_business|grader|grade|cert_number|back_image_url|seller_id|seller_name|language/.test(error.message)) {
       const plain = chunk.map((card) => ({

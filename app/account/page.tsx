@@ -66,6 +66,9 @@ export default function AccountPage() {
   const [batchGame, setBatchGame] = useState("Pokémon");
   const [batchLanguage, setBatchLanguage] = useState("English");
   const [batchSelling, setBatchSelling] = useState("");
+  const [batchLegal, setBatchLegal] = useState("");
+  const [batchAddress, setBatchAddress] = useState("");
+  const [batchContact, setBatchContact] = useState("");
   const [frontPhoto, setFrontPhoto] = useState<File | null>(null);
   const [backPhoto, setBackPhoto] = useState<File | null>(null);
   const [frontPreview, setFrontPreview] = useState("");
@@ -87,6 +90,9 @@ export default function AccountPage() {
     stock: "1",
     bundle_size: "1",
     seller_business: "",
+    business_legal_name: "",
+    business_address: "",
+    business_contact: "",
     language: "English"
   });
 
@@ -177,6 +183,9 @@ export default function AccountPage() {
       body.set("game", batchGame);
       body.set("language", batchLanguage);
       body.set("seller_business", batchSelling);
+      body.set("business_legal_name", batchLegal);
+      body.set("business_address", batchAddress);
+      body.set("business_contact", batchContact);
       const response = await fetch("/api/account/listings/batch", {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
@@ -432,11 +441,11 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
     if (parcel.holdKind) return `Buyer opened a dispute. ${parcel.holdReason || ""}`;
     if (parcel.paid && parcel.receivedAt) return "Buyer received it. Paid out.";
     if (parcel.paid && parcel.deliveredAt) return "Paid out 2 days after the courier showed it delivered.";
-    if (parcel.paid && parcel.arrivalAskedAt) return "Paid out because the courier showed no delivery and the buyer did not reply.";
+    if (parcel.paid && parcel.arrivalAskedAt) return "Paid out after the shop checked this parcel.";
     if (parcel.paid) return "Paid out.";
     if (parcel.receivedAt) return "Buyer confirmed receipt. Paid about an hour later, unless they undo it.";
     if (parcel.deliveredAt) return `Courier shows this delivered. Pays on ${payOn(parcel.deliveredAt)} unless the buyer disputes or requests a refund.`;
-    if (parcel.arrivalAskedAt) return "The buyer has been asked if this arrived. Paid two days after that email if they stay silent.";
+    if (parcel.arrivalAskedAt) return "The buyer has been asked if this arrived. The seller is not paid until the buyer confirms, the courier shows a delivery, or the shop checks it.";
     if (parcel.trackingNumber) return `Posted by ${parcel.carrier}: ${parcel.trackingNumber}. Paid when the buyer confirms, or 2 days after the courier shows it delivered.`;
     return "Needs a tracking number within 5 days of payment.";
   }
@@ -493,7 +502,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
       {message && <p className="join-error" role="status">{message}</p>}
       <section className="account-panel parcel-panel">
         <h2>Payouts and parcels</h2>
-        <p>Every sale must be posted with tracking within 5 days of payment. If it is not, the buyer is refunded and you are not paid. Once the number is saved, you and the buyer can both open Track parcel and follow where it is. Stripe pays the seller an hour after the buyer presses “I received this”, or 2 days after the courier shows the parcel delivered. If a tracked parcel still has no delivery scan after 7 days, the buyer is asked once, and the seller may be paid 2 days later if the buyer stays silent. Silence is not proof the parcel arrived. A dispute or refund request holds that payout until the shop decides it. A legal refund after you have been paid can be recovered from you. Your 3.5% fee stays with the shop.</p>
+        <p>Every sale must be posted with tracking within 5 days of payment. If it is not, the buyer is refunded and you are not paid. Once the number is saved, you and the buyer can both open Track parcel and follow where it is. Stripe pays the seller an hour after the buyer presses “I received this”, or 2 days after the courier shows the parcel delivered. If there is still no delivery scan after 7 days, the buyer is asked once. The seller is not paid because the buyer stays silent. A dispute or refund request holds that payout until the shop decides it. A legal refund after you have been paid can be recovered from you. Your 3.5% fee stays with the shop.</p>
         <button type="button" onClick={connectPayouts}>{payoutsConnected ? "Open Stripe payouts" : "Set up Stripe payouts"}</button>
         <div className="parcel-head">
           <h3>Sales to post</h3>
@@ -540,7 +549,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
             <div>
               <strong>{parcel.items.map((item) => `${item.quantity} × ${item.name}`).join(", ") || "Cards"}</strong>
               <span>{parcel.sellerName} · {parcel.trackingNumber ? `${parcel.carrier} ${parcel.trackingNumber}` : "Waiting for tracking"}</span>
-              {parcel.refundedAt ? <span>Refunded to your card.</span> : parcel.holdKind === "unposted" ? <span>No tracking was added within 5 days. The refund is going back to your card.</span> : parcel.holdKind === "oversold" ? <span>This card sold out before payment finished. The refund is going back to your card.</span> : parcel.holdKind ? <span>{parcel.holdKind === "refund" ? "Refund requested. The seller is not paid while the shop looks at this." : "Dispute open. The seller is not paid while the shop looks at this."} {parcel.holdReason}</span> : parcel.paid ? <span>{parcel.receivedAt ? "Received. The seller has been paid." : parcel.deliveredAt ? "The seller was paid 2 days after the courier showed it delivered." : "The seller has been paid."}</span> : parcel.receivedAt ? <span>You confirmed this. You can undo it for an hour. The seller is paid after that.</span> : parcel.deliveredAt ? <span>The courier shows this delivered. The seller is paid on {payOn(parcel.deliveredAt)} unless you dispute or request a refund.</span> : parcel.arrivalAskedAt ? <span>The courier has not shown a delivery. Confirm it, or dispute it, within 2 days of the email. If you do neither, the seller is paid.</span> : parcel.trackingNumber ? <span>The seller is paid when you confirm, or 2 days after the courier shows it delivered.</span> : <span>Waiting for tracking. The seller has 5 days from payment to add it.</span>}
+              {parcel.refundedAt ? <span>Refunded to your card.</span> : parcel.holdKind === "unposted" ? <span>No tracking was added within 5 days. The refund is going back to your card.</span> : parcel.holdKind === "oversold" ? <span>This card sold out before payment finished. The refund is going back to your card.</span> : parcel.holdKind ? <span>{parcel.holdKind === "refund" ? "Refund requested. The seller is not paid while the shop looks at this." : "Dispute open. The seller is not paid while the shop looks at this."} {parcel.holdReason}</span> : parcel.paid ? <span>{parcel.receivedAt ? "Received. The seller has been paid." : parcel.deliveredAt ? "The seller was paid 2 days after the courier showed it delivered." : "The seller has been paid."}</span> : parcel.receivedAt ? <span>You confirmed this. You can undo it for an hour. The seller is paid after that.</span> : parcel.deliveredAt ? <span>The courier shows this delivered. The seller is paid on {payOn(parcel.deliveredAt)} unless you dispute or request a refund.</span> : parcel.arrivalAskedAt ? <span>The courier has not shown a delivery. Confirm it if it has arrived, or dispute it if it has not. The seller is not paid while you stay silent.</span> : parcel.trackingNumber ? <span>The seller is paid when you confirm, or 2 days after the courier shows it delivered.</span> : <span>Waiting for tracking. The seller has 5 days from payment to add it.</span>}
             </div>
             {parcel.trackingNumber && <a href={`/account/parcels/${parcel.id}`}>Track parcel</a>}
             {parcel.paid && !parcel.refundedAt && <span>Paying the seller does not remove a legal right. Email <a href="mailto:orders@grandmastertcg.co.uk">orders@grandmastertcg.co.uk</a> to cancel a business sale or reject a faulty card.</span>}
@@ -651,6 +660,14 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
               </select>
             </label>
             <p>You must be 18 or over to list a card. Choose business if you sell in the course of a business. Choosing private does not change that.</p>
+            {form.seller_business === "business" && (
+              <>
+                <label>Legal name<input value={form.business_legal_name} onChange={(event) => setForm({ ...form, business_legal_name: event.target.value })} required /></label>
+                <label>Postal address<textarea value={form.business_address} onChange={(event) => setForm({ ...form, business_address: event.target.value })} required /></label>
+                <label>Contact email<input type="email" value={form.business_contact} onChange={(event) => setForm({ ...form, business_contact: event.target.value })} required /></label>
+                <p>Buyers see this name, address and email on the listing before they pay.</p>
+              </>
+            )}
             <label>Price (£)<input inputMode="decimal" value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} required /></label>
             <PostageRates />
             <p>You do not choose the postage. The shop adds it for the buyer. Cards from you in the same order go in one parcel and the buyer pays postage once. A Large Letter can be no more than 25mm thick. Up to 7 raw cards stay a Large Letter. An 8th raw card, a 3rd graded card, or a mix that is too thick, such as 5 raw cards and 1 graded card, moves the parcel to a Small Parcel. If your cards in the order are over £75, the buyer pays Special Delivery by 1pm instead, at the 100g price when the parcel is under 100g, or the 500g price when it is thicker or heavier. That includes cover up to £750. Buy the label online. For tracked postage, a Post Office counter costs more, and that difference is yours. The postage the buyer paid is added to your payout.</p>
@@ -688,6 +705,13 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
                 <option value="business">I am selling as a business</option>
               </select>
             </label>
+            {batchSelling === "business" && (
+              <>
+                <label>Legal name<input value={batchLegal} onChange={(event) => setBatchLegal(event.target.value)} required /></label>
+                <label>Postal address<textarea value={batchAddress} onChange={(event) => setBatchAddress(event.target.value)} required /></label>
+                <label>Contact email<input type="email" value={batchContact} onChange={(event) => setBatchContact(event.target.value)} required /></label>
+              </>
+            )}
             <button type="submit" disabled={saving}>{saving ? "Saving..." : "List this batch"}</button>
           </form>
         </section>

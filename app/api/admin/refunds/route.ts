@@ -23,22 +23,26 @@ export async function GET(request: NextRequest) {
   const { data: shipments, error } = await db.from("shipments").select("id,seller_id,seller_name,hold_kind,hold_reason,hold_at,proceeds_pence,commission_pence,stripe_fee_pence,carrier,tracking_number,order_id,orders!inner(customer_email,status)").not("hold_at", "is", null).is("refunded_at", null).eq("orders.status", "paid").order("hold_at", { ascending: true });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  const orderIds = [...new Set((shipments ?? []).map((shipment) => shipment.order_id))];
+  const waitingQuery = await db.from("shipments").select("id,seller_id,seller_name,proceeds_pence,commission_pence,stripe_fee_pence,carrier,tracking_number,arrival_asked_at,order_id,orders!inner(customer_email,status)").not("tracking_number", "is", null).not("arrival_asked_at", "is", null).is("delivered_at", null).is("received_at", null).is("hold_at", null).is("refunded_at", null).is("transfer_id", null).is("released_at", null).eq("orders.status", "paid");
+  const waiting = waitingQuery.error && /arrival_asked_at|delivered_at|received_at|released_at/.test(waitingQuery.error.message) ? [] : (waitingQuery.data ?? []);
+  const heldIds = new Set((shipments ?? []).map((shipment) => shipment.id));
+  const all = [...(shipments ?? []), ...waiting.filter((shipment) => !heldIds.has(shipment.id))];
+  const orderIds = [...new Set(all.map((shipment) => shipment.order_id))];
   const { data: items } = orderIds.length
     ? await db.from("order_items").select("order_id,seller_id,product_name,quantity")
     : { data: [] };
 
   return NextResponse.json({
-    requests: (shipments ?? []).map((shipment) => {
+    requests: all.map((shipment) => {
       const order = Array.isArray(shipment.orders) ? shipment.orders[0] : shipment.orders;
       const related = (items ?? []).filter((item) => item.order_id === shipment.order_id && (item.seller_id ?? "shop") === (shipment.seller_id ?? "shop"));
       return {
         id: shipment.id,
         sellerName: shipment.seller_name || "GrandmasterTCG",
         email: order?.customer_email ?? null,
-        kind: shipment.hold_kind,
-        reason: shipment.hold_reason,
-        askedAt: shipment.hold_at,
+        kind: "hold_kind" in shipment && shipment.hold_kind ? shipment.hold_kind : "check",
+        reason: "hold_reason" in shipment && shipment.hold_reason ? shipment.hold_reason : "The courier has not shown a delivery, and the buyer has not confirmed the parcel.",
+        askedAt: "hold_at" in shipment && shipment.hold_at ? shipment.hold_at : ("arrival_asked_at" in shipment ? shipment.arrival_asked_at : null),
         carrier: shipment.carrier,
         trackingNumber: shipment.tracking_number,
         refundPence: shipment.proceeds_pence + shipment.commission_pence + (shipment.stripe_fee_pence ?? 0),

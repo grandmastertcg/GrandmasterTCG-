@@ -93,7 +93,7 @@ export async function sendArrivalEmail(shipmentId: string) {
     await deliver(
       buyer,
       "Has your GrandmasterTCG parcel arrived?",
-      `The courier has not shown this parcel as delivered.\n\n${context.cards || "Your cards"}\n\nIf it has arrived and matches the listing, press “I received this” on your account. If it has not arrived, or the card is wrong, open a dispute or request a refund. If you do neither, the seller may still be paid two days after this email. Not replying does not mean the parcel has arrived.\n\n${SITE}/account`
+      `The courier has not shown this parcel as delivered.\n\n${context.cards || "Your cards"}\n\nIf it has arrived and matches the listing, press “I received this” on your account. If it has not arrived, or the card is wrong, open a dispute or request a refund. The seller is not paid because you have not replied. Not replying does not mean the parcel has arrived.\n\n${SITE}/account`
     );
   } catch {
     // A missed email must not undo the payout clock.

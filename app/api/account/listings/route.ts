@@ -117,6 +117,12 @@ export async function POST(request: NextRequest) {
     if (!selling) {
       return NextResponse.json({ error: "Say whether you are a private seller or a business." }, { status: 400 });
     }
+    const legalName = String(body.business_legal_name ?? "").trim();
+    const businessAddress = String(body.business_address ?? "").trim();
+    const businessContact = String(body.business_contact ?? "").trim();
+    if (selling === "business" && (legalName.length < 2 || businessAddress.length < 8 || !businessContact.includes("@"))) {
+      return NextResponse.json({ error: "A business listing needs the legal name, postal address and contact email." }, { status: 400 });
+    }
     const row = {
       name,
       game,
@@ -135,6 +141,7 @@ export async function POST(request: NextRequest) {
       seller_id: user.id,
       seller_name: sellerName(user),
       seller_business: selling === "business",
+      ...(selling === "business" ? { business_legal_name: legalName, business_address: businessAddress, business_contact: businessContact } : {}),
       language,
       postage_size: "large-letter",
       bundle_size: cardsInListing
@@ -154,9 +161,10 @@ export async function POST(request: NextRequest) {
     const { data, error } = saved;
 
     if (error) {
+      const missingBusiness = /business_legal_name|business_address|business_contact/.test(error.message);
       const missingColumn = /seller_id|seller_name|seller_business|grader|grade|cert_number|back_image_url|language|postage_size|bundle_size/.test(error.message);
       return NextResponse.json(
-        { error: missingColumn ? "Card photos and grades are not enabled in the database yet." : "Unable to save this listing." },
+        { error: missingBusiness ? "Business seller details are not enabled in the database yet." : missingColumn ? "Card photos and grades are not enabled in the database yet." : "Unable to save this listing." },
         { status: 500 }
       );
     }

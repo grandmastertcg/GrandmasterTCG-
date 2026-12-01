@@ -157,7 +157,7 @@ function TransactionsScreen({
   error: string;
   refreshing: boolean;
   onRefresh: () => void;
-  onDecide: (id: string, action: "refund" | "release") => void;
+  onDecide: (id: string, action: "refund" | "release" | "approve") => void;
 }) {
   const total = transactions.reduce((sum, transaction) => sum + transaction.amountPence, 0);
   const commission = transactions.reduce((sum, transaction) => sum + (transaction.commissionPence ?? 0), 0);
@@ -183,11 +183,11 @@ function TransactionsScreen({
 
       <section className="desk-table">
         <h2>Refunds and disputes</h2>
-        <p>Read the buyer’s message. If the card did not arrive, or it is not the card they bought, refund them. A parcel with no tracking number is refunded on its own after 5 days. It only stays in this list if that refund has not gone through yet. If the seller has now added tracking, release the payout. The seller is then paid an hour after the buyer confirms, or 2 days after the courier shows the parcel delivered. A tracked parcel with no delivery scan is emailed to the buyer after 7 days, and paid 2 days later if the buyer stays silent.</p>
+        <p>Read the buyer’s message. If the card did not arrive, or it is not the card they bought, refund them. A parcel with no tracking number is refunded on its own after 5 days. The seller is paid an hour after the buyer confirms, or 2 days after the courier shows the parcel delivered. A tracked parcel with no delivery scan is not paid because the buyer stays silent. After you have checked it, you can pay the seller.</p>
         {requests.length === 0 ? <p className="desk-empty">No open refund or dispute requests.</p> : requests.map((request) => (
           <article key={request.id}>
             <div>
-              <strong>{request.kind === "refund" ? "Refund request" : request.kind === "unposted" ? "Not posted in 5 days" : request.kind === "oversold" ? "Sold out at payment" : "Dispute"}</strong>
+              <strong>{request.kind === "refund" ? "Refund request" : request.kind === "unposted" ? "Not posted in 5 days" : request.kind === "oversold" ? "Sold out at payment" : request.kind === "check" ? "No delivery scan" : "Dispute"}</strong>
               <span>{request.email || "No email"} · seller {request.sellerName}</span>
               <span>{request.reason}</span>
               {request.trackingNumber && <span>{request.carrier} {request.trackingNumber}</span>}
@@ -198,7 +198,9 @@ function TransactionsScreen({
             <div>
               <b>{gbp(request.refundPence)}</b>
               <button type="button" onClick={() => onDecide(request.id, "refund")}>Refund the buyer</button>
-              <button type="button" onClick={() => onDecide(request.id, "release")}>Release the payout</button>
+              {request.kind === "check"
+                ? <button type="button" onClick={() => onDecide(request.id, "approve")}>Pay after a check</button>
+                : <button type="button" onClick={() => onDecide(request.id, "release")}>Release the payout</button>}
             </div>
           </article>
         ))}

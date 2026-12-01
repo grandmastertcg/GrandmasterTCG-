@@ -13,7 +13,6 @@ const INSPECTION_MS = 2 * 24 * 60 * 60 * 1000;
 const POST_DEADLINE_MS = 5 * 24 * 60 * 60 * 1000;
 const RECEIVE_UNDO_MS = 60 * 60 * 1000;
 const STALL_ASK_MS = 7 * 24 * 60 * 60 * 1000;
-const STALL_QUIET_MS = 2 * 24 * 60 * 60 * 1000;
 
 type DueShipment = {
   id: string;
@@ -23,15 +22,14 @@ type DueShipment = {
   tracking_number?: string | null;
   shipped_at?: string | null;
   arrival_asked_at?: string | null;
+  payout_approved_at?: string | null;
 };
 
 function payoutDue(shipment: DueShipment) {
   if (shipment.refunded_at) return false;
+  if (shipment.payout_approved_at) return true;
   if (shipment.received_at) return Date.now() - new Date(shipment.received_at).getTime() >= RECEIVE_UNDO_MS;
   if (shipment.delivered_at) return Date.now() - new Date(shipment.delivered_at).getTime() >= INSPECTION_MS;
-  if (shipment.tracking_number && shipment.arrival_asked_at) {
-    return Date.now() - new Date(shipment.arrival_asked_at).getTime() >= STALL_QUIET_MS;
-  }
   return false;
 }
 
@@ -197,12 +195,12 @@ export async function finalizeCheckout(sessionId: string) {
 
 export async function paySeller(shipmentId: string) {
   const db = supabaseAdmin();
-  const loaded = await db.from("shipments").select("id,seller_id,seller_key,proceeds_pence,stripe_fee_pence,received_at,delivered_at,refunded_at,shipped_at,tracking_number,arrival_asked_at,hold_at,hold_kind,transfer_id,released_at,order_id").eq("id", shipmentId).maybeSingle();
+  const loaded = await db.from("shipments").select("id,seller_id,seller_key,proceeds_pence,stripe_fee_pence,received_at,delivered_at,refunded_at,shipped_at,tracking_number,arrival_asked_at,payout_approved_at,hold_at,hold_kind,transfer_id,released_at,order_id").eq("id", shipmentId).maybeSingle();
   let shipment = loaded.data;
   let error = loaded.error;
-  if (error && /arrival_asked_at/.test(error.message)) {
+  if (error && /arrival_asked_at|payout_approved_at/.test(error.message)) {
     const fallback = await db.from("shipments").select("id,seller_id,seller_key,proceeds_pence,stripe_fee_pence,received_at,delivered_at,refunded_at,shipped_at,tracking_number,hold_at,hold_kind,transfer_id,released_at,order_id").eq("id", shipmentId).maybeSingle();
-    shipment = fallback.data ? { ...fallback.data, arrival_asked_at: null } : null;
+    shipment = fallback.data ? { ...fallback.data, arrival_asked_at: null, payout_approved_at: null } : null;
     error = fallback.error;
   }
   if (error || !shipment) throw new Error(error?.message || "Shipment not found.");
@@ -412,17 +410,26 @@ async function refundUnpostedParcels() {
   for (const shipment of data ?? []) await refundUnpostedParcel(shipment.id);
 }
 
-const DUE_COLUMNS = "id,received_at,delivered_at,refunded_at,tracking_number,shipped_at,arrival_asked_at";
+const DUE_COLUMNS = "id,received_at,delivered_at,refunded_at,tracking_number,shipped_at,arrival_asked_at,payout_approved_at";
 const DUE_COLUMNS_FALLBACK = "id,received_at,delivered_at,refunded_at,tracking_number,shipped_at";
 
 async function selectUnpaid(filter: (columns: string) => PromiseLike<{ data: DueShipment[] | null; error: { message: string } | null }>) {
   const first = await filter(DUE_COLUMNS);
-  if (first.error && /arrival_asked_at/.test(first.error.message)) {
+  if (first.error && /arrival_asked_at|payout_approved_at/.test(first.error.message)) {
     const second = await filter(DUE_COLUMNS_FALLBACK);
     if (second.error) return { data: null, error: second.error };
-    return { data: (second.data ?? []).map((row) => ({ ...row, arrival_asked_at: null })), error: null };
+    return { data: (second.data ?? []).map((row) => ({ ...row, arrival_asked_at: null, payout_approved_at: null })), error: null };
   }
   return { data: first.data, error: first.error };
+}
+
+export async function approvePayout(shipmentId: string) {
+  const db = supabaseAdmin();
+  const { data, error } = await db.from("shipments").update({ payout_approved_at: new Date().toISOString(), payout_error: null }).eq("id", shipmentId).is("refunded_at", null).is("transfer_id", null).is("released_at", null).select("id").maybeSingle();
+  if (error && /payout_approved_at/.test(error.message)) throw new Error("Approving a payout without a delivery scan is not enabled in the database yet.");
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("This parcel has already been paid or refunded.");
+  await paySeller(shipmentId);
 }
 
 async function payDueShipments(rows: DueShipment[] | null) {

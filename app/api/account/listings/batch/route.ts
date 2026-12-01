@@ -25,6 +25,9 @@ export async function POST(request: NextRequest) {
       userId: user.id,
       sellerName: sellerName(user),
       business: selling === "business",
+      legalName: String(form.get("business_legal_name") ?? ""),
+      address: String(form.get("business_address") ?? ""),
+      contact: String(form.get("business_contact") ?? ""),
       postageSize: "large-letter"
     });
     if (!saved.saved) return NextResponse.json({ error: saved.error, skipped: parsed.issues.slice(0, 20) }, { status: 400 });
