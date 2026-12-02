@@ -38,9 +38,24 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
     if (!existing.active) return NextResponse.json({ error: "This listing has been removed." }, { status: 400 });
 
     const graded = Boolean(existing.grader) || !saleCondition(existing.condition);
-    const update: { price_pence: number; stock?: number; condition?: string; seller_business?: boolean; language?: string } = { price_pence: pence };
+    const update: { price_pence: number; stock?: number; condition?: string; seller_business?: boolean; language?: string; business_legal_name?: string | null; business_address?: string | null; business_contact?: string | null } = { price_pence: pence };
+    const legalName = String(body.business_legal_name ?? "").trim();
+    const businessAddress = String(body.business_address ?? "").trim();
+    const businessContact = String(body.business_contact ?? "").trim();
     if (body.seller_business === "business" || body.seller_business === "private") {
       update.seller_business = body.seller_business === "business";
+    }
+    if (update.seller_business === true) {
+      if (legalName.length < 2 || businessAddress.length < 8 || !businessContact.includes("@")) {
+        return NextResponse.json({ error: "A business listing needs the legal name, postal address and contact email." }, { status: 400 });
+      }
+      update.business_legal_name = legalName;
+      update.business_address = businessAddress;
+      update.business_contact = businessContact;
+    } else if (update.seller_business === false) {
+      update.business_legal_name = null;
+      update.business_address = null;
+      update.business_contact = null;
     }
     const languageOptions = languagesFor(String(existing.game ?? ""));
     if (languageOptions.length > 1 && languageOptions.includes(String(body.language ?? ""))) {
@@ -67,6 +82,13 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
     }
 
     let saved = await db.from("products").update(update).eq("id", id).eq("seller_id", user.id).select("id").maybeSingle();
+    if (saved.error && /business_legal_name|business_address|business_contact/.test(saved.error.message)) {
+      if (update.seller_business === true) {
+        return NextResponse.json({ error: "Business seller details are not enabled in the database yet." }, { status: 500 });
+      }
+      const { business_legal_name: _name, business_address: _address, business_contact: _contact, ...withoutIdentity } = update;
+      saved = await db.from("products").update(withoutIdentity).eq("id", id).eq("seller_id", user.id).select("id").maybeSingle();
+    }
     if (saved.error && /seller_business|language/.test(saved.error.message)) {
       const retryUpdate = { ...update };
       if (/seller_business/.test(saved.error.message)) delete retryUpdate.seller_business;

@@ -42,6 +42,9 @@ type Listing = {
   stock: number;
   active: boolean;
   seller_business?: boolean | null;
+  business_legal_name?: string | null;
+  business_address?: string | null;
+  business_contact?: string | null;
   language?: string | null;
   postage_size?: string | null;
   bundle_size?: number | null;
@@ -73,7 +76,7 @@ export default function AccountPage() {
   const [backPhoto, setBackPhoto] = useState<File | null>(null);
   const [frontPreview, setFrontPreview] = useState("");
   const [backPreview, setBackPreview] = useState("");
-  const [edits, setEdits] = useState<Record<string, { price: string; stock: string; condition: string; condition_note: string; selling: string; language: string }>>({});
+  const [edits, setEdits] = useState<Record<string, { price: string; stock: string; condition: string; condition_note: string; selling: string; language: string; business_legal_name: string; business_address: string; business_contact: string }>>({});
   const [form, setForm] = useState({
     name: "",
     game: "Pokémon",
@@ -243,7 +246,10 @@ export default function AccountPage() {
       condition: saleCondition(listing.condition, listing.game) ?? conditionLabel(listing.condition),
       condition_note: conditionNote(listing.condition),
       selling: listing.seller_business ? "business" : "private",
-      language: cardLanguage(listing.game, listing.language) ?? "English"
+      language: cardLanguage(listing.game, listing.language) ?? "English",
+      business_legal_name: listing.business_legal_name ?? "",
+      business_address: listing.business_address ?? "",
+      business_contact: listing.business_contact ?? ""
     };
   }
 
@@ -259,7 +265,7 @@ export default function AccountPage() {
       const response = await fetch(`/api/account/listings/${listing.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ price: draft.price, stock: Number(draft.stock), condition: draft.condition, condition_note: draft.condition_note, seller_business: draft.selling, language: draft.language })
+        body: JSON.stringify({ price: draft.price, stock: Number(draft.stock), condition: draft.condition, condition_note: draft.condition_note, seller_business: draft.selling, language: draft.language, business_legal_name: draft.business_legal_name, business_address: draft.business_address, business_contact: draft.business_contact })
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "Listing could not be updated.");
@@ -736,6 +742,13 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
                       <option value="private">Private seller</option>
                       <option value="business">Business seller</option>
                     </select>
+                    {listingDraft(listing).selling === "business" && (
+                      <>
+                        <input aria-label={`Legal name for ${listing.name}`} placeholder="Legal name" value={listingDraft(listing).business_legal_name} onChange={(event) => setEdits({ ...edits, [listing.id]: { ...listingDraft(listing), business_legal_name: event.target.value } })} required />
+                        <input aria-label={`Postal address for ${listing.name}`} placeholder="Postal address" value={listingDraft(listing).business_address} onChange={(event) => setEdits({ ...edits, [listing.id]: { ...listingDraft(listing), business_address: event.target.value } })} required />
+                        <input type="email" aria-label={`Contact email for ${listing.name}`} placeholder="Contact email" value={listingDraft(listing).business_contact} onChange={(event) => setEdits({ ...edits, [listing.id]: { ...listingDraft(listing), business_contact: event.target.value } })} required />
+                      </>
+                    )}
                     <input inputMode="decimal" aria-label={`Price for ${listing.name}`} value={listingDraft(listing).price} onChange={(event) => setEdits({ ...edits, [listing.id]: { ...listingDraft(listing), price: event.target.value } })} />
                     {rawListing(listing) && (
                       <>

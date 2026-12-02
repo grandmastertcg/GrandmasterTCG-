@@ -7,6 +7,7 @@ import { ownCardPhoto } from "@/lib/photos";
 import { bundleSize } from "@/lib/shipping";
 
 const columns = "id,name,game,set_name,card_number,rarity,condition,grader,price_pence,stock,image_url,active,seller_business,language,postage_size,bundle_size,created_at";
+const identity = "business_legal_name,business_address,business_contact";
 
 export async function GET(request: NextRequest) {
   try {
@@ -14,7 +15,10 @@ export async function GET(request: NextRequest) {
     if (!user) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
 
     const db = supabaseAdmin();
-    const withBundle = await db.from("products").select(columns).eq("seller_id", user.id).order("created_at", { ascending: false });
+    const full = await db.from("products").select(`${identity},${columns}`).eq("seller_id", user.id).order("created_at", { ascending: false });
+    const withBundle = full.error && /business_legal_name|business_address|business_contact/.test(full.error.message)
+      ? await db.from("products").select(columns).eq("seller_id", user.id).order("created_at", { ascending: false })
+      : full;
     const loaded = withBundle.error && /bundle_size|postage_size/.test(withBundle.error.message)
       ? await db.from("products").select(columns.replace(",postage_size,bundle_size", "")).eq("seller_id", user.id).order("created_at", { ascending: false })
       : withBundle;
