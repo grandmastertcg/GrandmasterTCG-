@@ -172,6 +172,8 @@ for (const extra of ["Hyperia City", "Into the Inkdark", "The Great Hunny Rescue
 }
 const { sportsSets } = await import("./sports-sets.mjs");
 const sports = await sportsSets();
+const { extraSets } = await import("./more-sets.mjs");
+const extra = await extraSets();
 
 const starWars = (await json("https://api.swu-db.com/sets"))
   .map((set) => set.fullName)
@@ -188,6 +190,10 @@ const catalog = {
   "Star Wars Unlimited": clean(starWars),
   ...sports
 };
+
+for (const [game, sets] of Object.entries(extra)) {
+  catalog[game] = clean([...(catalog[game] ?? []), ...sets]);
+}
 
 for (const [game, sets] of Object.entries(catalog)) console.log(game, sets.length);
 await import("node:fs").then((fs) => fs.writeFileSync(new URL("../lib/set-catalog.json", import.meta.url), JSON.stringify(catalog)));

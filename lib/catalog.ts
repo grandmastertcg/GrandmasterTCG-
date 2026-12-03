@@ -108,10 +108,17 @@ export const SALE_GAMES = [
 export const GAME_LANGUAGES: Partial<Record<(typeof SALE_GAMES)[number], readonly string[]>> = {
   "Pokémon": ["English", "Japanese", "Chinese", "Korean", "French", "German"],
   "Magic: The Gathering": ["English", "Japanese"],
+  "Yu-Gi-Oh!": ["English", "Japanese"],
   "One Piece": ["English", "Japanese"],
   "Lorcana": ["English", "Japanese"],
   "Digimon": ["English", "Japanese"],
+  "Dragon Ball Super": ["English", "Japanese"],
   "Weiss Schwarz": ["English", "Japanese"],
+  "Union Arena": ["English", "Japanese"],
+  "Cardfight!! Vanguard": ["English", "Japanese"],
+  "Battle Spirits Saga": ["English", "Japanese"],
+  "Shadowverse": ["English", "Japanese"],
+  "Hololive": ["English", "Japanese"],
   "Palworld": ["English", "Japanese"]
 };
 
