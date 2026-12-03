@@ -6,6 +6,7 @@ create table if not exists public.products (
   game text not null check (game in ('Pokémon','Yu-Gi-Oh!','One Piece','Magic: The Gathering','Lorcana','Other')),
   set_name text,
   card_number text,
+  sku text,
   rarity text,
   condition text not null check (condition in ('Near Mint (NM)','Lightly Played (LP)','Moderately Played (MP)','Heavily Played (HP)','Damaged (DMG)','Off Centre (OC)','Misprint/Error card')),
   price_pence integer not null check (price_pence >= 0),

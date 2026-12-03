@@ -48,6 +48,7 @@ type Listing = {
   language?: string | null;
   postage_size?: string | null;
   bundle_size?: number | null;
+  sku?: string | null;
 };
 
 const BASKET_KEY = "gmtcg-basket";
@@ -212,7 +213,10 @@ export default function AccountPage() {
       const skipped = Array.isArray(result.skipped) ? result.skipped as { row: number; message: string }[] : [];
       const notes = skipped.slice(0, 6).map((item) => `Row ${item.row}: ${item.message}`).join(" ");
       if (!response.ok) throw new Error(notes ? `${result.error} ${notes}` : result.error || "The batch could not be listed.");
-      setMessage(notes ? `Listed ${result.saved} cards. ${notes}` : `Listed ${result.saved} cards.`);
+      const updated = Number(result.updated ?? 0);
+      const added = Number(result.saved ?? 0) - updated;
+      const summary = updated ? `Updated ${updated} from their SKU${added > 0 ? ` and listed ${added} new cards` : ""}.` : `Listed ${result.saved} cards.`;
+      setMessage([summary, notes, result.error].filter(Boolean).join(" "));
       if (input instanceof HTMLInputElement) input.value = "";
       await refresh(token);
     } catch (error) {
@@ -700,7 +704,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
         </section>
         <section className="account-panel">
           <h2>Upload a batch</h2>
-          <p>On Card Uploader, open List / Export, then Export CSV, and choose Export Basic. An eBay, TCGplayer, Shopify or Whatnot CSV works as well. Prices in the file are read as pounds, and each row needs a front photo link.</p>
+          <p>On Card Uploader, open List / Export, then Export CSV, and choose Export Basic. An eBay, TCGplayer, Shopify or Whatnot CSV works as well. Prices in the file are read as pounds, and each row needs a front photo link. A SKU column is saved on the listing. Uploading that same SKU again updates the card instead of adding a second one.</p>
           <form className="sell-form" onSubmit={uploadBatch}>
             <label>CSV file<input name="batch" type="file" accept=".csv,text/csv" required /></label>
             <label>Game when the file does not say
@@ -743,7 +747,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
             <article className="my-listing" key={listing.id}>
               <div>
                 <strong>{listing.name}</strong>
-                <span>{listing.game}{languagesFor(listing.game).length > 1 ? ` · ${cardLanguage(listing.game, listing.language)}` : ""} · {conditionLabel(listing.condition)}{(listing.bundle_size ?? 1) > 1 ? ` · bundle of ${listing.bundle_size} cards` : ""} · {listing.seller_business ? "Business seller" : "Private seller"} · {listing.active && listing.stock > 0 ? `${listing.stock} in stock` : "Removed"} · you receive {gbp(listing.price_pence - commissionOnSale(listing.price_pence))} when this is the only card in the basket</span>
+                <span>{listing.game}{languagesFor(listing.game).length > 1 ? ` · ${cardLanguage(listing.game, listing.language)}` : ""} · {conditionLabel(listing.condition)}{(listing.bundle_size ?? 1) > 1 ? ` · bundle of ${listing.bundle_size} cards` : ""}{listing.sku ? ` · SKU ${listing.sku}` : ""} · {listing.seller_business ? "Business seller" : "Private seller"} · {listing.active && listing.stock > 0 ? `${listing.stock} in stock` : "Removed"} · you receive {gbp(listing.price_pence - commissionOnSale(listing.price_pence))} when this is the only card in the basket</span>
               </div>
               <div>
                 <b>{gbp(listing.price_pence)}</b>

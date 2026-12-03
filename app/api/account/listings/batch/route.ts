@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
       postageSize: "large-letter"
     });
     if (!saved.saved) return NextResponse.json({ error: saved.error, skipped: parsed.issues.slice(0, 20) }, { status: 400 });
-    return NextResponse.json({ saved: saved.saved, skipped: parsed.issues.slice(0, 20), error: saved.error || undefined });
+    return NextResponse.json({ saved: saved.saved, updated: saved.updated, skipped: parsed.issues.slice(0, 20), error: saved.error || undefined });
   } catch (error) {
     const message = error instanceof Error ? error.message : "The batch could not be listed.";
     return NextResponse.json({ error: message }, { status: 500 });

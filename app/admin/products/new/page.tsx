@@ -358,7 +358,7 @@ if (accessStatus === "denied") {
         >
           <h2 style={{ margin: "8px 0 0" }}>Upload a batch</h2>
           <p style={{ margin: 0, color: "#4b5563" }}>
-            These cards are sold by GrandmasterTCG. On Card Uploader, export a Basic, eBay, TCGplayer, Shopify or Whatnot CSV. Prices are read as pounds, and each row needs a front photo link.
+            These cards are sold by GrandmasterTCG. On Card Uploader, export a Basic, eBay, TCGplayer, Shopify or Whatnot CSV. Prices are read as pounds, and each row needs a front photo link. A SKU column is saved, and the same SKU updates that card next time.
           </p>
           <label style={labelStyle}>
             CSV file

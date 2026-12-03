@@ -16,6 +16,7 @@ export type BatchCard = {
   image_url: string | null;
   back_image_url: string | null;
   language: string | null;
+  sku: string | null;
 };
 
 export type BatchIssue = { row: number; message: string };
@@ -34,6 +35,7 @@ const GRADER_KEYS = ["grader", "gradingcompany"];
 const GRADE_KEYS = ["grade"];
 const CERT_KEYS = ["certnumber", "certificatenumber", "certificationnumber", "cert"];
 const LANGUAGE_KEYS = ["language", "cardlanguage", "lang"];
+const SKU_KEYS = ["sku", "customlabel", "sellersku", "itemsku", "productsku", "variantsku", "inventorysku"];
 
 function normHeader(value: string) {
   return value.trim().toLowerCase().replace(/^\*/, "").replace(/^c:/, "").replace(/[^a-z0-9]/g, "");
@@ -222,6 +224,12 @@ function pricePence(value: string) {
   return pence;
 }
 
+function cleanSku(value: string) {
+  const sku = value.trim().slice(0, 40);
+  if (!sku || !/^[\w .\-/]{1,40}$/.test(sku)) return null;
+  return sku;
+}
+
 function photoLink(value: string) {
   const links = value.split("|").map((part) => part.trim()).filter(Boolean);
   const usable = links.flatMap((link) => {
@@ -277,6 +285,7 @@ export function parseBatchCsv(text: string, fallbackGame: string, fallbackLangua
   const gradeAt = columns(headers, GRADE_KEYS);
   const certAt = columns(headers, CERT_KEYS);
   const languageAt = columns(headers, LANGUAGE_KEYS);
+  const skuAt = columns(headers, SKU_KEYS);
   const cards: BatchCard[] = [];
   const issues: BatchIssue[] = [];
 
@@ -328,6 +337,9 @@ export function parseBatchCsv(text: string, fallbackGame: string, fallbackLangua
       continue;
     }
     const cert = firstFilled(row, certAt).replace(/\s/g, "");
+    const rawSku = firstFilled(row, skuAt);
+    const sku = cleanSku(rawSku);
+    if (rawSku && !sku) issues.push({ row: line, message: `${name} has a SKU this shop cannot store, so it was listed without one.` });
     cards.push({
       name: name.slice(0, 120),
       game,
@@ -342,7 +354,8 @@ export function parseBatchCsv(text: string, fallbackGame: string, fallbackLangua
       stock: graded ? 1 : stock,
       image_url: front,
       back_image_url: extraBack || photos.back || null,
-      language: mapLanguage(firstFilled(row, languageAt), firstFilled(row, gameAt), gameDefault, fallbackLanguage)
+      language: mapLanguage(firstFilled(row, languageAt), firstFilled(row, gameAt), gameDefault, fallbackLanguage),
+      sku
     });
   }
 
