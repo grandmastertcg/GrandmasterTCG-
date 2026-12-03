@@ -1,4 +1,4 @@
-import { commissionOnBasket, splitCommission } from "@/lib/commission";
+import { PAYOUT_REVIEW_PENCE, commissionOnBasket, splitCommission } from "@/lib/commission";
 import { sendArrivalEmail, sendDeliveredEmail, sendPaidEmail, sendSaleEmails, sendUnpostedRefundEmail } from "@/lib/mail";
 import { saleCondition } from "@/lib/catalog";
 import { bundleSize, deliveryMoment, lookupTracking, parcelQuote } from "@/lib/shipping";
@@ -23,14 +23,24 @@ type DueShipment = {
   shipped_at?: string | null;
   arrival_asked_at?: string | null;
   payout_approved_at?: string | null;
+  needsReview?: boolean;
 };
 
 function payoutDue(shipment: DueShipment) {
   if (shipment.refunded_at) return false;
   if (shipment.payout_approved_at) return true;
+  if (shipment.needsReview) return false;
   if (shipment.received_at) return Date.now() - new Date(shipment.received_at).getTime() >= RECEIVE_UNDO_MS;
   if (shipment.delivered_at) return Date.now() - new Date(shipment.delivered_at).getTime() >= INSPECTION_MS;
   return false;
+}
+
+export async function parcelNeedsReview(orderId: string, sellerId: string | null) {
+  const query = supabaseAdmin().from("order_items").select("unit_price_pence,quantity").eq("order_id", orderId);
+  const { data, error } = await (sellerId ? query.eq("seller_id", sellerId) : query.is("seller_id", null));
+  if (error) return true;
+  const cards = (data ?? []).reduce((sum, item) => sum + item.unit_price_pence * item.quantity, 0);
+  return cards > PAYOUT_REVIEW_PENCE;
 }
 
 function holdMessage(kind: string | null) {
@@ -209,7 +219,13 @@ export async function paySeller(shipmentId: string) {
     await db.from("shipments").update({ payout_error: holdMessage(shipment.hold_kind) }).eq("id", shipment.id);
     return;
   }
-  if (!payoutDue(shipment)) return;
+  const needsReview = await parcelNeedsReview(shipment.order_id, shipment.seller_id);
+  if (!payoutDue({ ...shipment, needsReview })) {
+    if (needsReview && !shipment.payout_approved_at) {
+      await db.from("shipments").update({ payout_error: "This parcel is over £500. The shop approves the payout." }).eq("id", shipment.id);
+    }
+    return;
+  }
   if (shipment.seller_key === "shop") {
     const { data: released } = await db.from("shipments").update({ released_at: new Date().toISOString(), payout_error: null }).eq("id", shipment.id).is("released_at", null).select("id").maybeSingle();
     if (released) await sendPaidEmail(shipment.id);

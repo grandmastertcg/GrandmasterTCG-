@@ -1,3 +1,4 @@
+import { PAYOUT_REVIEW_PENCE } from "@/lib/commission";
 import { supabaseAdmin } from "@/lib/supabase";
 
 const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://grandmastertcg.co.uk";
@@ -237,9 +238,13 @@ export async function sendSaleEmails(orderId: string) {
     for (const shipment of shipments ?? []) {
       const related = (items ?? []).filter((item) => (item.seller_id ?? "shop") === (shipment.seller_id ?? "shop"));
       const cards = related.map((item) => `${item.quantity} × ${item.product_name}`).join("\n");
+      const cardPence = related.reduce((sum, item) => sum + item.unit_price_pence * item.quantity, 0);
+      const review = cardPence > PAYOUT_REVIEW_PENCE
+        ? "\n\nThe cards in this parcel are over £500. The shop approves the payout. It is not paid on the normal timer."
+        : "";
       const text = shipment.hold_kind === "oversold"
         ? `This sale cannot be posted. The card sold out before payment finished.\n\n${cards || lines.join("\n")}\n\n${shipment.refunded_at ? "The buyer has been refunded." : "The buyer is being refunded."} You are not paid for this parcel.\n\n${SITE}/account`
-        : `You sold:\n${cards || lines.join("\n")}\n\nPost within 5 days of this payment. Add the tracking number on your account, or the buyer is refunded and you are not paid.\n\nShip to: ${shipTo || "the address on your account"}\nYou receive ${gbp(shipment.proceeds_pence)}.\n\n${SITE}/account`;
+        : `You sold:\n${cards || lines.join("\n")}\n\nPost within 5 days of this payment. Add the tracking number on your account, or the buyer is refunded and you are not paid.\n\nShip to: ${shipTo || "the address on your account"}\nYou receive ${gbp(shipment.proceeds_pence)}.${review}\n\n${SITE}/account`;
       const subject = shipment.hold_kind === "oversold"
         ? "A GrandmasterTCG sale sold out before payment"
         : shipment.seller_id
@@ -252,6 +257,12 @@ export async function sendSaleEmails(orderId: string) {
         for (const admin of admins ?? []) {
           const email = await userEmail(admin.user_id);
           if (email) await deliver(email, subject, text);
+        }
+      }
+      if (review && shipment.seller_id) {
+        for (const admin of admins ?? []) {
+          const email = await userEmail(admin.user_id);
+          if (email) await deliver(email, "A GrandmasterTCG sale over £500 needs approval", `${shipment.seller_name || "A seller"} sold cards over £500.\n\n${cards}\n\nThe payout waits until you approve it on the admin page.\n\n${SITE}/admin`);
         }
       }
     }

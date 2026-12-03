@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase-browser";
 import { POKEMON_NOTES, SALE_GAMES, cardLanguage, conditionLabel, conditionNote, conditionsFor, gbp, languagesFor, saleCondition, setMatchesLanguage } from "@/lib/catalog";
-import { commissionOnSale } from "@/lib/commission";
+import { PAYOUT_REVIEW_PENCE, commissionOnSale } from "@/lib/commission";
 import { PostageRates } from "@/components/postage-rates";
 import { CARRIERS } from "@/lib/shipping";
 import { GRADERS, GRADES } from "@/lib/grades";
@@ -462,6 +462,11 @@ function canUndo(parcel: Parcel) {
   return Date.now() - new Date(parcel.receivedAt).getTime() < 60 * 60 * 1000;
 }
 
+function needsShopApproval(parcel: Parcel) {
+  const cards = parcel.items.reduce((sum, item) => sum + (item.unitPricePence ?? 0) * item.quantity, 0);
+  return cards > PAYOUT_REVIEW_PENCE;
+}
+
 async function parcelAction(id: string, action: "ship" | "receive" | "undo", carrier?: string, trackingNumber?: string) {
     const response = await fetch(`/api/account/shipments/${id}`, {
       method: "POST",
@@ -473,7 +478,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
       setMessage(body.error || "That parcel could not be updated.");
       return;
     }
-    setMessage(body.message || (action === "ship" ? "Tracking saved. You are paid when the buyer confirms, or 2 days after the courier shows it delivered." : action === "undo" ? "Confirmation removed." : "Marked as received."));
+    setMessage(body.message || (action === "ship" ? "Tracking saved. You are paid when the buyer confirms, or 2 days after the courier shows it delivered. A parcel over £500 waits for the shop to approve it." : action === "undo" ? "Confirmation removed." : "Marked as received."));
     await refresh(token);
   }
 
@@ -488,6 +493,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
     if (parcel.holdKind === "oversold") return "This card sold out before payment finished. The buyer is refunded automatically.";
     if (parcel.holdKind === "refund") return `Buyer requested a refund. ${parcel.holdReason || ""}`;
     if (parcel.holdKind) return `Buyer opened a dispute. ${parcel.holdReason || ""}`;
+    if (needsShopApproval(parcel) && !parcel.paid) return "This parcel is over £500. You are paid when the shop approves the payout.";
     if (parcel.paid && parcel.receivedAt) return "Buyer received it. Paid out.";
     if (parcel.paid && parcel.deliveredAt) return "Paid out 2 days after the courier showed it delivered.";
     if (parcel.paid && parcel.arrivalAskedAt) return "Paid out after the shop checked this parcel.";
@@ -551,7 +557,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
       {message && <p className="join-error" role="status">{message}</p>}
       <section className="account-panel parcel-panel">
         <h2>Payouts and parcels</h2>
-        <p>Every sale must be posted with tracking within 5 days of payment. If it is not, the buyer is refunded and you are not paid. Once the number is saved, you and the buyer can both open Track parcel and follow where it is. Stripe pays the seller an hour after the buyer presses “I received this”, or 2 days after the courier shows the parcel delivered. If there is still no delivery scan after 7 days, the buyer is asked once. The seller is not paid because the buyer stays silent. A dispute or refund request holds that payout until the shop decides it. A legal refund after you have been paid can be recovered from you. Your 3.5% fee stays with the shop.</p>
+        <p>Every sale must be posted with tracking within 5 days of payment. If it is not, the buyer is refunded and you are not paid. Once the number is saved, you and the buyer can both open Track parcel and follow where it is. Stripe pays the seller an hour after the buyer presses “I received this”, or 2 days after the courier shows the parcel delivered. A parcel whose cards are over £500 is paid only after the shop approves it. If there is still no delivery scan after 7 days, the buyer is asked once. The seller is not paid because the buyer stays silent. A dispute or refund request holds that payout until the shop decides it. A legal refund after you have been paid can be recovered from you. Your 3.5% fee stays with the shop.</p>
         <button type="button" onClick={connectPayouts}>{payoutsConnected ? "Open Stripe payouts" : "Set up Stripe payouts"}</button>
         <div className="parcel-head">
           <h3>Sales to post</h3>
@@ -598,7 +604,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
             <div>
               <strong>{parcel.items.map((item) => `${item.quantity} × ${item.name}`).join(", ") || "Cards"}</strong>
               <span>{parcel.sellerName} · {parcel.trackingNumber ? `${parcel.carrier} ${parcel.trackingNumber}` : "Waiting for tracking"}</span>
-              {parcel.refundedAt ? <span>Refunded to your card.</span> : parcel.holdKind === "unposted" ? <span>No tracking was added within 5 days. The refund is going back to your card.</span> : parcel.holdKind === "oversold" ? <span>This card sold out before payment finished. The refund is going back to your card.</span> : parcel.holdKind ? <span>{parcel.holdKind === "refund" ? "Refund requested. The seller is not paid while the shop looks at this." : "Dispute open. The seller is not paid while the shop looks at this."} {parcel.holdReason}</span> : parcel.paid ? <span>{parcel.receivedAt ? "Received. The seller has been paid." : parcel.deliveredAt ? "The seller was paid 2 days after the courier showed it delivered." : "The seller has been paid."}</span> : parcel.receivedAt ? <span>You confirmed this. You can undo it for an hour. The seller is paid after that.</span> : parcel.deliveredAt ? <span>The courier shows this delivered. The seller is paid on {payOn(parcel.deliveredAt)} unless you dispute or request a refund.</span> : parcel.arrivalAskedAt ? <span>The courier has not shown a delivery. Confirm it if it has arrived, or dispute it if it has not. The seller is not paid while you stay silent.</span> : parcel.trackingNumber ? <span>The seller is paid when you confirm, or 2 days after the courier shows it delivered.</span> : <span>Waiting for tracking. The seller has 5 days from payment to add it.</span>}
+              {parcel.refundedAt ? <span>Refunded to your card.</span> : parcel.holdKind === "unposted" ? <span>No tracking was added within 5 days. The refund is going back to your card.</span> : parcel.holdKind === "oversold" ? <span>This card sold out before payment finished. The refund is going back to your card.</span> : parcel.holdKind ? <span>{parcel.holdKind === "refund" ? "Refund requested. The seller is not paid while the shop looks at this." : "Dispute open. The seller is not paid while the shop looks at this."} {parcel.holdReason}</span> : needsShopApproval(parcel) ? <span>This parcel is over £500. The seller is paid when the shop approves the payout.</span> : parcel.paid ? <span>{parcel.receivedAt ? "Received. The seller has been paid." : parcel.deliveredAt ? "The seller was paid 2 days after the courier showed it delivered." : "The seller has been paid."}</span> : parcel.receivedAt ? <span>You confirmed this. You can undo it for an hour. The seller is paid after that.</span> : parcel.deliveredAt ? <span>The courier shows this delivered. The seller is paid on {payOn(parcel.deliveredAt)} unless you dispute or request a refund.</span> : parcel.arrivalAskedAt ? <span>The courier has not shown a delivery. Confirm it if it has arrived, or dispute it if it has not. The seller is not paid while you stay silent.</span> : parcel.trackingNumber ? <span>The seller is paid when you confirm, or 2 days after the courier shows it delivered.</span> : <span>Waiting for tracking. The seller has 5 days from payment to add it.</span>}
             </div>
             {parcel.trackingNumber && <a href={`/account/parcels/${parcel.id}`}>Track parcel</a>}
             {parcel.paid && !parcel.refundedAt && <span>Paying the seller does not remove a legal right. Email <a href="mailto:orders@grandmastertcg.co.uk">orders@grandmastertcg.co.uk</a> to cancel a business sale or reject a faulty card.</span>}

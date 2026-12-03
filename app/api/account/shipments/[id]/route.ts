@@ -2,7 +2,7 @@ import { after, NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { userFromRequest } from "@/lib/require-user";
 import { CARRIERS, carrierTrackUrl, deliveryMoment, lookupTracking, validTracking } from "@/lib/shipping";
-import { recordDelivery, saveTracking, settleAccountPayouts } from "@/lib/fulfillment";
+import { parcelNeedsReview, recordDelivery, saveTracking, settleAccountPayouts } from "@/lib/fulfillment";
 import { sendHoldEmail, sendTrackingEmail } from "@/lib/mail";
 
 export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -152,7 +152,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     }
     return NextResponse.json({
       ok: true,
-      message: "Marked as received. You can undo this for an hour. The seller is paid after that."
+      message: await parcelNeedsReview(shipment.order_id, shipment.seller_id)
+        ? "Marked as received. You can undo this for an hour. This parcel is over £500, so the seller is paid when the shop approves the payout."
+        : "Marked as received. You can undo this for an hour. The seller is paid after that."
     });
   }
 

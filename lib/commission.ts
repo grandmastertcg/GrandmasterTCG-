@@ -1,5 +1,7 @@
 export const COMMISSION_RATE = 0.035;
 export const COMMISSION_CAP_PENCE = 15000;
+/** A seller's cards in one parcel above this are paid only after the shop approves. */
+export const PAYOUT_REVIEW_PENCE = 50000;
 
 /** 3.5% of the card prices in one basket, never more than £150. Postage is not included. */
 export function commissionOnBasket(cardPence: number) {
