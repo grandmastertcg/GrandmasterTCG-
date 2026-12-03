@@ -170,6 +170,9 @@ const lorcana = (await json("https://api.lorcana-api.com/bulk/sets")).map((set) 
 for (const extra of ["Hyperia City", "Into the Inkdark", "The Great Hunny Rescue", "Cosmic Quest"]) {
   if (!lorcana.includes(extra)) lorcana.push(extra);
 }
+const { sportsSets } = await import("./sports-sets.mjs");
+const sports = await sportsSets();
+
 const starWars = (await json("https://api.swu-db.com/sets"))
   .map((set) => set.fullName)
   .filter((name) => !/promo|judge|weekly|exclusive|gamegenic|convention|showdown|gift box|costco/i.test(name));
@@ -182,7 +185,8 @@ const catalog = {
   "One Piece": clean(onePiece),
   Lorcana: clean(lorcana),
   "Flesh and Blood": clean(fab),
-  "Star Wars Unlimited": clean(starWars)
+  "Star Wars Unlimited": clean(starWars),
+  ...sports
 };
 
 for (const [game, sets] of Object.entries(catalog)) console.log(game, sets.length);
