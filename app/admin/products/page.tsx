@@ -12,6 +12,8 @@ type Product = {
   condition?: string | null;
   price_pence: number;
   stock: number;
+  active?: boolean;
+  seller_name?: string | null;
 };
 
 function ProductEditor({
@@ -127,6 +129,7 @@ function ProductEditor({
       <p>Game: {product.game}</p>
       <p>Set: {product.set_name || "-"}</p>
       <p>Condition: {conditionLabel(product.condition) || "-"}</p>
+      <p>{product.seller_name || "GrandmasterTCG"} · {product.active === false || product.stock < 1 ? "Not for sale" : `${product.stock} for sale`}</p>
 
       <label style={{ display: "block", marginTop: 16 }}>
         Price (£)
@@ -229,7 +232,8 @@ export default function ManageProductsPage() {
         if (!active) return;
         setAccess("allowed");
 
-        const response = await fetch("/api/products", {
+        const response = await fetch("/api/admin/products", {
+          headers: { Authorization: `Bearer ${data.session.access_token}` },
           cache: "no-store",
         });
 
@@ -297,7 +301,7 @@ export default function ManageProductsPage() {
     >
       <div style={{ maxWidth: 1000, margin: "auto" }}>
         <h1>Manage Trading Cards</h1>
-        <p>GrandmasterTCG Product Management</p>
+        <p>Shop cards, including ones that are no longer for sale. Set the stock to 0 to take a card off the market.</p>
 
         <a
           href="/admin/products/new"

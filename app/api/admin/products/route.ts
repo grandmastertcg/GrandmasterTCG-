@@ -1,6 +1,32 @@
 import { NextRequest, NextResponse } from "next/server";
 import { languagesFor, saleCondition } from "@/lib/catalog";
+import { userFromRequest } from "@/lib/require-user";
+import { supabaseAdmin } from "@/lib/supabase";
 import { createClient } from "@supabase/supabase-js";
+
+export async function GET(request: NextRequest) {
+  const user = await userFromRequest(request);
+  if (!user) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
+  const db = supabaseAdmin();
+  const { data: admin } = await db.from("admin_users").select("user_id").eq("user_id", user.id).maybeSingle();
+  if (!admin) return NextResponse.json({ error: "Administrator access required." }, { status: 403 });
+
+  const shop = await db.from("products").select("id,name,game,set_name,condition,price_pence,stock,active,seller_name").is("seller_id", null).order("created_at", { ascending: false }).limit(500);
+  const withoutActive = shop.error && /active/.test(shop.error.message)
+    ? await db.from("products").select("id,name,game,set_name,condition,price_pence,stock,seller_name").is("seller_id", null).order("created_at", { ascending: false }).limit(500)
+    : shop;
+  const loaded = withoutActive.error && /seller_id|seller_name/.test(withoutActive.error.message)
+    ? await db.from("products").select("id,name,game,set_name,condition,price_pence,stock").order("created_at", { ascending: false }).limit(500)
+    : withoutActive;
+  if (loaded.error) return NextResponse.json({ error: loaded.error.message }, { status: 500 });
+  return NextResponse.json({
+    products: (loaded.data ?? []).map((product) => ({
+      ...product,
+      active: "active" in product ? product.active !== false : true,
+      seller_name: "seller_name" in product && product.seller_name ? product.seller_name : "GrandmasterTCG"
+    }))
+  });
+}
 
 export async function POST(request: NextRequest) {
   try {

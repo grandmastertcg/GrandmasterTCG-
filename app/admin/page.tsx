@@ -17,16 +17,35 @@ type RefundRequest = {
   items: { name: string; quantity: number }[];
 };
 
+type ParcelLine = {
+  id: string;
+  sellerName: string;
+  carrier: string | null;
+  trackingNumber: string | null;
+  status: string;
+  refunded: boolean;
+  open: boolean;
+};
+
+type OpenParcel = ParcelLine & {
+  orderId: string;
+  email: string | null;
+  address: string;
+  items: { name: string; quantity: number }[];
+};
+
 type Transaction = {
   id: string;
   created: string;
   email: string | null;
   name: string | null;
-  place: string;
+  address: string;
   amountPence: number;
+  refundedPence: number;
   commissionPence: number | null;
   currency: string;
   items: { name: string; quantity: number }[];
+  parcels: ParcelLine[];
 };
 
 export default function AdminPage() {
@@ -34,6 +53,7 @@ export default function AdminPage() {
   const [loading, setLoading] = useState(true);
   const [authorized, setAuthorized] = useState(false);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [parcels, setParcels] = useState<OpenParcel[]>([]);
   const [requests, setRequests] = useState<RefundRequest[]>([]);
   const [token, setToken] = useState("");
   const [notice, setNotice] = useState("");
@@ -95,6 +115,7 @@ export default function AdminPage() {
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "Transactions could not be loaded.");
       setTransactions(Array.isArray(body.transactions) ? body.transactions : []);
+      setParcels(Array.isArray(body.parcels) ? body.parcels : []);
       const refunds = await fetch("/api/admin/refunds", {
         headers: { Authorization: `Bearer ${sessionToken}` },
         cache: "no-store"
@@ -117,6 +138,7 @@ export default function AdminPage() {
   return (
     <TransactionsScreen
       transactions={transactions}
+      parcels={parcels}
       requests={requests}
       notice={notice}
       error={error}
@@ -144,6 +166,7 @@ export default function AdminPage() {
 
 function TransactionsScreen({
   transactions,
+  parcels,
   requests,
   notice,
   error,
@@ -152,6 +175,7 @@ function TransactionsScreen({
   onDecide
 }: {
   transactions: Transaction[];
+  parcels: OpenParcel[];
   requests: RefundRequest[];
   notice: string;
   error: string;
@@ -159,7 +183,7 @@ function TransactionsScreen({
   onRefresh: () => void;
   onDecide: (id: string, action: "refund" | "release" | "approve") => void;
 }) {
-  const total = transactions.reduce((sum, transaction) => sum + transaction.amountPence, 0);
+  const total = transactions.reduce((sum, transaction) => sum + Math.max(0, transaction.amountPence - (transaction.refundedPence ?? 0)), 0);
   const commission = transactions.reduce((sum, transaction) => sum + (transaction.commissionPence ?? 0), 0);
 
   return (
@@ -168,11 +192,14 @@ function TransactionsScreen({
         <div>
           <p className="desk-kicker">GrandmasterTCG</p>
           <h1>Transactions</h1>
-          <p>Paid Stripe checkouts, newest first.</p>
+          <p>Paid orders saved by the shop, newest first. Refunded money is left out of the paid total.</p>
         </div>
-        <button type="button" onClick={onRefresh} disabled={refreshing}>
-          {refreshing ? "Refreshing..." : "Refresh"}
-        </button>
+        <div className="desk-actions">
+          <a href="/admin/products">Shop cards</a>
+          <button type="button" onClick={onRefresh} disabled={refreshing}>
+            {refreshing ? "Refreshing..." : "Refresh"}
+          </button>
+        </div>
       </header>
 
       <section className="desk-stats">
@@ -206,6 +233,25 @@ function TransactionsScreen({
         ))}
       </section>
 
+      <section className="desk-table">
+        <h2>Parcels not delivered yet</h2>
+        <p>These orders have been paid, and the buyer has not confirmed them. A parcel with no tracking number is still waiting to be posted.</p>
+        {parcels.length === 0 ? <p className="desk-empty">No open parcels.</p> : parcels.map((parcel) => (
+          <article key={parcel.id}>
+            <div>
+              <strong>{parcel.sellerName}</strong>
+              <span>{parcel.email || "No email"}</span>
+              {parcel.address && <span>{parcel.address}</span>}
+              <span>{parcel.trackingNumber ? `${parcel.carrier || "Courier"} ${parcel.trackingNumber}` : "No tracking number yet"}</span>
+              <span>{parcel.status}</span>
+            </div>
+            <ul>
+              {parcel.items.map((item, index) => <li key={`${parcel.id}-${index}`}>{item.quantity} × {item.name}</li>)}
+            </ul>
+          </article>
+        ))}
+      </section>
+
       {notice && <p role="status">{notice}</p>}
       {error && <p className="desk-error" role="status">{error}</p>}
 
@@ -219,7 +265,8 @@ function TransactionsScreen({
                 <strong>{formatWhen(transaction.created)}</strong>
                 <span>{transaction.name || "Customer"}</span>
                 <span>{transaction.email || "No email"}</span>
-                {transaction.place && <span>{transaction.place}</span>}
+                {transaction.address && <span>{transaction.address}</span>}
+                {transaction.parcels.map((parcel) => <span key={parcel.id}>{parcel.sellerName}: {parcel.status}{parcel.trackingNumber ? ` · ${parcel.carrier || ""} ${parcel.trackingNumber}` : ""}</span>)}
               </div>
               <ul>
                 {transaction.items.length === 0 ? (
@@ -231,7 +278,8 @@ function TransactionsScreen({
                 )}
               </ul>
               <b>
-                {transaction.currency === "gbp" ? gbp(transaction.amountPence) : `${(transaction.amountPence / 100).toFixed(2)} ${transaction.currency.toUpperCase()}`}
+                {gbp(Math.max(0, transaction.amountPence - (transaction.refundedPence ?? 0)))}
+                {(transaction.refundedPence ?? 0) > 0 && <small>{transaction.refundedPence >= transaction.amountPence ? "Refunded" : `${gbp(transaction.refundedPence)} refunded`}</small>}
                 {transaction.commissionPence != null && <small>Your fee {gbp(transaction.commissionPence)}</small>}
               </b>
             </article>
