@@ -17,7 +17,8 @@ export async function POST(request: NextRequest) {
     if (!/\.csv$|\.txt$/i.test(file.name)) return NextResponse.json({ error: "Save the batch as a CSV file." }, { status: 400 });
 
     const parsed = parseBatchCsv(await file.text(), String(form.get("game") ?? "Pokémon"), String(form.get("language") ?? "English"));
-    const withSku = applyTypedSku(parsed.cards, String(form.get("sku") ?? ""), form.get("sku_mode") === "same" ? "same" : "each");
+    const skuMode = form.get("sku_mode") === "same" ? "same" : form.get("sku_mode") === "none" ? "none" : "each";
+    const withSku = applyTypedSku(parsed.cards, String(form.get("sku") ?? ""), skuMode);
     if (withSku.error) return NextResponse.json({ error: withSku.error }, { status: 400 });
     if (!withSku.cards.length) {
       const first = parsed.issues[0]?.message || "No cards in that file could be listed.";

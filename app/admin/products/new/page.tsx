@@ -363,7 +363,7 @@ if (accessStatus === "denied") {
         >
           <h2 style={{ margin: "8px 0 0" }}>Upload a batch</h2>
           <p style={{ margin: 0, color: "#4b5563" }}>
-            These cards are sold by GrandmasterTCG. On Card Uploader, export a Basic, eBay, TCGplayer, Shopify or Whatnot CSV. Prices are read as pounds, and each row needs a front photo link. Type a SKU if you want one for this batch. Each card can keep its own, with -2 and -3 when more than one row needs the SKU you type, or every card can use that same SKU.
+            These cards are sold by GrandmasterTCG. On Card Uploader, export a Basic, eBay, TCGplayer, Shopify or Whatnot CSV. Prices are read as pounds, and each row needs a front photo link. Choose No SKU to list the cards without one. Or type a SKU and give each card its own, with -2 and -3 when more than one row needs it, or use that same SKU on every card.
           </p>
           <label style={labelStyle}>
             CSV file
@@ -371,15 +371,18 @@ if (accessStatus === "denied") {
           </label>
           <label style={labelStyle}>
             SKU for this batch
-            <input value={batchSku} onChange={(event) => setBatchSku(event.target.value)} maxLength={40} placeholder="Optional" style={inputStyle} />
-          </label>
-          <label style={labelStyle}>
-            How to use this SKU
             <select style={inputStyle} value={batchSkuMode} onChange={(event) => setBatchSkuMode(event.target.value)}>
+              <option value="none">No SKU</option>
               <option value="each">Give each card its own SKU</option>
               <option value="same">Use this SKU on every card</option>
             </select>
           </label>
+          {batchSkuMode !== "none" && (
+            <label style={labelStyle}>
+              SKU
+              <input value={batchSku} onChange={(event) => setBatchSku(event.target.value)} maxLength={40} placeholder="Optional" required={batchSkuMode === "same"} style={inputStyle} />
+            </label>
+          )}
           <label style={labelStyle}>
             Game when the file does not say
             <select style={inputStyle} value={batchGame} onChange={(event) => {

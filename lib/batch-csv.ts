@@ -362,7 +362,8 @@ export function parseBatchCsv(text: string, fallbackGame: string, fallbackLangua
   return { cards, issues };
 }
 
-export function applyTypedSku(cards: BatchCard[], typed: string, mode: "each" | "same" = "each") {
+export function applyTypedSku(cards: BatchCard[], typed: string, mode: "each" | "same" | "none" = "each") {
+  if (mode === "none") return { cards: cards.map((card) => ({ ...card, sku: null })), error: "", shared: false };
   const raw = typed.trim();
   if (!raw) return { cards, error: "", shared: false };
   const sku = cleanSku(raw);
