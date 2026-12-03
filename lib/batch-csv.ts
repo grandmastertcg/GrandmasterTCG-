@@ -361,3 +361,38 @@ export function parseBatchCsv(text: string, fallbackGame: string, fallbackLangua
 
   return { cards, issues };
 }
+
+export function applyTypedSku(cards: BatchCard[], typed: string, mode: "each" | "same" = "each") {
+  const raw = typed.trim();
+  if (!raw) return { cards, error: "", shared: false };
+  const sku = cleanSku(raw);
+  if (!sku) return { cards, error: "Use letters, numbers, spaces, dots, hyphens or slashes for the SKU.", shared: false };
+  if (mode === "same") return { cards: cards.map((card) => ({ ...card, sku })), error: "", shared: true };
+  const used = new Set(cards.flatMap((card) => card.sku ? [card.sku] : []));
+  let spare = 2;
+  const nextSku = () => {
+    if (!used.has(sku)) {
+      used.add(sku);
+      return sku;
+    }
+    while (spare < 1000) {
+      const suffix = `-${spare}`;
+      const value = `${sku.slice(0, 40 - suffix.length)}${suffix}`;
+      spare += 1;
+      if (!used.has(value)) {
+        used.add(value);
+        return value;
+      }
+    }
+    return "";
+  };
+  const assigned = cards.map((card) => {
+    if (card.sku) return card;
+    const value = nextSku();
+    return value ? { ...card, sku: value } : card;
+  });
+  if (assigned.some((card, index) => !cards[index].sku && !card.sku)) {
+    return { cards, error: "That SKU cannot be given to every card in this file.", shared: false };
+  }
+  return { cards: assigned, error: "", shared: false };
+}

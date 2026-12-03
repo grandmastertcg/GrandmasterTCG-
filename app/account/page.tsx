@@ -73,6 +73,8 @@ export default function AccountPage() {
   const [batchLegal, setBatchLegal] = useState("");
   const [batchAddress, setBatchAddress] = useState("");
   const [batchContact, setBatchContact] = useState("");
+  const [batchSku, setBatchSku] = useState("");
+  const [batchSkuMode, setBatchSkuMode] = useState("each");
   const [frontPhoto, setFrontPhoto] = useState<File | null>(null);
   const [backPhoto, setBackPhoto] = useState<File | null>(null);
   const [frontPreview, setFrontPreview] = useState("");
@@ -204,6 +206,8 @@ export default function AccountPage() {
       body.set("business_legal_name", batchLegal);
       body.set("business_address", batchAddress);
       body.set("business_contact", batchContact);
+      body.set("sku", batchSku);
+      body.set("sku_mode", batchSkuMode);
       const response = await fetch("/api/account/listings/batch", {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
@@ -218,6 +222,7 @@ export default function AccountPage() {
       const summary = updated ? `Updated ${updated} from their SKU${added > 0 ? ` and listed ${added} new cards` : ""}.` : `Listed ${result.saved} cards.`;
       setMessage([summary, notes, result.error].filter(Boolean).join(" "));
       if (input instanceof HTMLInputElement) input.value = "";
+      setBatchSku("");
       await refresh(token);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "The batch could not be listed.");
@@ -704,9 +709,16 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
         </section>
         <section className="account-panel">
           <h2>Upload a batch</h2>
-          <p>On Card Uploader, open List / Export, then Export CSV, and choose Export Basic. An eBay, TCGplayer, Shopify or Whatnot CSV works as well. Prices in the file are read as pounds, and each row needs a front photo link. A SKU column is saved on the listing. Uploading that same SKU again updates the card instead of adding a second one.</p>
+          <p>On Card Uploader, open List / Export, then Export CSV, and choose Export Basic. An eBay, TCGplayer, Shopify or Whatnot CSV works as well. Prices in the file are read as pounds, and each row needs a front photo link. Type a SKU if you want one for this batch. Each card can keep its own, with -2 and -3 when more than one row needs the SKU you type, or every card can use that same SKU.</p>
           <form className="sell-form" onSubmit={uploadBatch}>
             <label>CSV file<input name="batch" type="file" accept=".csv,text/csv" required /></label>
+            <label>SKU for this batch<input value={batchSku} onChange={(event) => setBatchSku(event.target.value)} maxLength={40} placeholder="Optional" /></label>
+            <label>How to use this SKU
+              <select value={batchSkuMode} onChange={(event) => setBatchSkuMode(event.target.value)}>
+                <option value="each">Give each card its own SKU</option>
+                <option value="same">Use this SKU on every card</option>
+              </select>
+            </label>
             <label>Game when the file does not say
               <select value={batchGame} onChange={(event) => {
                 const game = event.target.value;

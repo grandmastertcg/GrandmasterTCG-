@@ -20,6 +20,8 @@ export default function AddProductPage() {
   const [saving, setSaving] = useState(false);
   const [batchGame, setBatchGame] = useState("Pokémon");
   const [batchLanguage, setBatchLanguage] = useState("English");
+  const [batchSku, setBatchSku] = useState("");
+  const [batchSkuMode, setBatchSkuMode] = useState("each");
 const [accessStatus, setAccessStatus] = useState<
     "checking" | "allowed" | "denied"
   >("checking");
@@ -337,6 +339,8 @@ if (accessStatus === "denied") {
               body.set("file", file);
               body.set("game", batchGame);
               body.set("language", batchLanguage);
+              body.set("sku", batchSku);
+              body.set("sku_mode", batchSkuMode);
               const response = await fetch("/api/admin/products/batch", {
                 method: "POST",
                 headers: { Authorization: `Bearer ${data.session.access_token}` },
@@ -348,6 +352,7 @@ if (accessStatus === "denied") {
               if (!response.ok) throw new Error(notes ? `${result.error} ${notes}` : result.error || "The batch could not be listed.");
               setMessage(notes ? `Listed ${result.saved} shop cards. ${notes}` : `Listed ${result.saved} shop cards.`);
               if (input instanceof HTMLInputElement) input.value = "";
+              setBatchSku("");
             } catch (uploadError) {
               setMessage(uploadError instanceof Error ? uploadError.message : "The batch could not be listed.");
             } finally {
@@ -358,11 +363,22 @@ if (accessStatus === "denied") {
         >
           <h2 style={{ margin: "8px 0 0" }}>Upload a batch</h2>
           <p style={{ margin: 0, color: "#4b5563" }}>
-            These cards are sold by GrandmasterTCG. On Card Uploader, export a Basic, eBay, TCGplayer, Shopify or Whatnot CSV. Prices are read as pounds, and each row needs a front photo link. A SKU column is saved, and the same SKU updates that card next time.
+            These cards are sold by GrandmasterTCG. On Card Uploader, export a Basic, eBay, TCGplayer, Shopify or Whatnot CSV. Prices are read as pounds, and each row needs a front photo link. Type a SKU if you want one for this batch. Each card can keep its own, with -2 and -3 when more than one row needs the SKU you type, or every card can use that same SKU.
           </p>
           <label style={labelStyle}>
             CSV file
             <input name="batch" type="file" accept=".csv,text/csv" required style={inputStyle} />
+          </label>
+          <label style={labelStyle}>
+            SKU for this batch
+            <input value={batchSku} onChange={(event) => setBatchSku(event.target.value)} maxLength={40} placeholder="Optional" style={inputStyle} />
+          </label>
+          <label style={labelStyle}>
+            How to use this SKU
+            <select style={inputStyle} value={batchSkuMode} onChange={(event) => setBatchSkuMode(event.target.value)}>
+              <option value="each">Give each card its own SKU</option>
+              <option value="same">Use this SKU on every card</option>
+            </select>
           </label>
           <label style={labelStyle}>
             Game when the file does not say

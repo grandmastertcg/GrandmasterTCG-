@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { parseBatchCsv } from "@/lib/batch-csv";
+import { applyTypedSku, parseBatchCsv } from "@/lib/batch-csv";
 import { saveBatchListings } from "@/lib/batch-import";
 import { sellerName, userFromRequest } from "@/lib/require-user";
 
@@ -17,11 +17,13 @@ export async function POST(request: NextRequest) {
     if (!/\.csv$|\.txt$/i.test(file.name)) return NextResponse.json({ error: "Save the batch as a CSV file." }, { status: 400 });
 
     const parsed = parseBatchCsv(await file.text(), String(form.get("game") ?? "Pokémon"), String(form.get("language") ?? "English"));
-    if (!parsed.cards.length) {
+    const withSku = applyTypedSku(parsed.cards, String(form.get("sku") ?? ""), form.get("sku_mode") === "same" ? "same" : "each");
+    if (withSku.error) return NextResponse.json({ error: withSku.error }, { status: 400 });
+    if (!withSku.cards.length) {
       const first = parsed.issues[0]?.message || "No cards in that file could be listed.";
       return NextResponse.json({ error: first, skipped: parsed.issues.slice(0, 20) }, { status: 400 });
     }
-    const saved = await saveBatchListings(parsed.cards, {
+    const saved = await saveBatchListings(withSku.cards, {
       userId: user.id,
       sellerName: sellerName(user),
       business: selling === "business",
@@ -29,7 +31,7 @@ export async function POST(request: NextRequest) {
       address: String(form.get("business_address") ?? ""),
       contact: String(form.get("business_contact") ?? ""),
       postageSize: "large-letter"
-    });
+    }, { shareSku: withSku.shared });
     if (!saved.saved) return NextResponse.json({ error: saved.error, skipped: parsed.issues.slice(0, 20) }, { status: 400 });
     return NextResponse.json({ saved: saved.saved, updated: saved.updated, skipped: parsed.issues.slice(0, 20), error: saved.error || undefined });
   } catch (error) {
