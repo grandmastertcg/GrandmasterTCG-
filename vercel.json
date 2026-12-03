@@ -4,5 +4,12 @@
       "path": "/api/cron/payouts",
       "schedule": "0 7 * * *"
     }
-  ]
+  ],
+  "schedules": {
+    "payouts": {
+      "schedule": "*/15 * * * *",
+      "path": "/api/cron/payouts",
+      "requestMethod": "GET"
+    }
+  }
 }

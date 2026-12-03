@@ -563,9 +563,12 @@ async function takeOrderStock(orderId: string) {
     groups.set(key, lines);
   }
   for (const [key, lines] of groups) {
+    const combined = new Map<string, number>();
+    for (const line of lines) combined.set(line.productId, (combined.get(line.productId) ?? 0) + line.quantity);
     const taken: { productId: string; quantity: number }[] = [];
     let short = false;
-    for (const line of lines) {
+    for (const [productId, quantity] of combined) {
+      const line = { productId, quantity };
       const ok = await takeStock(line.productId, line.quantity);
       if (!ok) {
         short = true;

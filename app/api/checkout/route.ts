@@ -13,10 +13,24 @@ export async function POST(req: NextRequest) {
     if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 50) {
       return NextResponse.json({ error: "Your basket is empty or invalid." }, { status: 400 });
     }
-    const ids = body.items.map((x: any) => String(x.product_id));
-    if (ids.some((id: string) => !/^[0-9a-f-]{36}$/i.test(id))) {
-      return NextResponse.json({ error: "Sample listings cannot be purchased. Add real products in the database first." }, { status: 400 });
+    const quantities = new Map<string, number>();
+    for (const item of body.items as { product_id?: unknown; quantity?: unknown }[]) {
+      const productId = String(item?.product_id ?? "");
+      const quantity = Number(item?.quantity);
+      if (!/^[0-9a-f-]{36}$/i.test(productId)) {
+        return NextResponse.json({ error: "Sample listings cannot be purchased. Add real products in the database first." }, { status: 400 });
+      }
+      if (!Number.isInteger(quantity) || quantity < 1) {
+        return NextResponse.json({ error: "A card is no longer available in that quantity." }, { status: 400 });
+      }
+      const total = (quantities.get(productId) ?? 0) + quantity;
+      if (!Number.isSafeInteger(total)) {
+        return NextResponse.json({ error: "A card is no longer available in that quantity." }, { status: 400 });
+      }
+      quantities.set(productId, total);
     }
+    const lines = [...quantities.entries()].map(([product_id, quantity]) => ({ product_id, quantity }));
+    const ids = lines.map((line) => line.product_id);
     const buyer = await userFromRequest(req);
     if (!buyer?.email) {
       return NextResponse.json({ error: "Sign in before you check out." }, { status: 401 });
@@ -42,10 +56,10 @@ export async function POST(req: NextRequest) {
     if (products.some((product) => product.seller_id === buyer.id)) {
       return NextResponse.json({ error: "You cannot buy a card you listed." }, { status: 400 });
     }
-    const cardItems = body.items.map((item: { product_id?: string; quantity?: number }) => {
+    const cardItems = lines.map((item) => {
       const p = products.find(x => x.id === item.product_id);
-      const qty = Number(item.quantity);
-      if (!p || !p.active || !Number.isInteger(qty) || qty < 1 || qty > p.stock) throw new Error("A card is no longer available in that quantity.");
+      const qty = item.quantity;
+      if (!p || !p.active || qty > p.stock) throw new Error("A card is no longer available in that quantity.");
       const title = p.bundle_size > 1 ? `${p.name} (${p.bundle_size} cards)` : p.name;
       return { price_data: { currency: "gbp", product_data: { name: `${title} (${p.condition})` }, unit_amount: p.price_pence }, quantity: qty, sellerKey: sellerKey(p.seller_id), sellerName: p.seller_name || "GrandmasterTCG", postageSize: postageSize(p.postage_size).id, graded: saleCondition(p.condition) == null, cardsInListing: p.bundle_size };
     });
@@ -88,16 +102,12 @@ export async function POST(req: NextRequest) {
         seller_proceeds_pence: String(salePence - commissionPence + postagePence)
       }
     });
-    const quantities = body.items.map((item: { product_id?: string; quantity?: number }) => ({
-      product_id: String(item.product_id),
-      quantity: Number(item.quantity)
-    }));
     await createPendingOrder({
       sessionId: session.id,
       buyerId: buyer.id,
       email: buyer.email,
       products,
-      items: quantities,
+      items: lines,
       commissionPence,
       totalPence: salePence + postagePence
     });

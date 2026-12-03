@@ -1,8 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { userFromRequest } from "@/lib/require-user";
 import { CARRIERS, carrierTrackUrl, deliveryMoment, lookupTracking, validTracking } from "@/lib/shipping";
-import { recordDelivery, saveTracking } from "@/lib/fulfillment";
+import { recordDelivery, saveTracking, settleAccountPayouts } from "@/lib/fulfillment";
 import { sendHoldEmail, sendTrackingEmail } from "@/lib/mail";
 
 export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -22,6 +22,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
   const isSeller = shipment.seller_id === user.id || (shipment.seller_key === "shop" && Boolean(admin));
   const isBuyer = order?.buyer_id === user.id;
   if (!isSeller && !isBuyer) return NextResponse.json({ error: "You cannot view this parcel." }, { status: 403 });
+  after(() => settleAccountPayouts(user.id));
   if (!shipment.tracking_number) return NextResponse.json({ error: "This parcel has no tracking number yet." }, { status: 400 });
 
   const { data: items } = await db.from("order_items").select("product_name,quantity,seller_id").eq("order_id", shipment.order_id);
@@ -91,7 +92,6 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       tracking_status?: null;
       tracking_events?: null;
       tracked_at?: null;
-      delivered_at?: null;
     } = {
       carrier,
       tracking_number: trackingNumber,
@@ -101,7 +101,6 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       update.tracking_status = null;
       update.tracking_events = null;
       update.tracked_at = null;
-      if (!shipment.transfer_id && !shipment.released_at) update.delivered_at = null;
     }
     const { error } = await db.from("shipments").update(update).eq("id", id);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });

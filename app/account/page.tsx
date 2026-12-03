@@ -131,6 +131,20 @@ export default function AccountPage() {
     });
   }, [router]);
 
+  useEffect(() => {
+    if (!token) return;
+    const due = [...sales, ...purchases].flatMap((parcel) => {
+      if (parcel.paid || parcel.refundedAt || parcel.holdKind) return [];
+      if (parcel.receivedAt) return [new Date(parcel.receivedAt).getTime() + 60 * 60 * 1000];
+      if (parcel.deliveredAt) return [new Date(parcel.deliveredAt).getTime() + 2 * 24 * 60 * 60 * 1000];
+      return [];
+    }).filter((time) => time > Date.now());
+    const next = due.sort((a, b) => a - b)[0];
+    if (!next) return;
+    const timer = window.setTimeout(() => { void refresh(token); }, Math.min(next - Date.now() + 2000, 2_147_000_000));
+    return () => window.clearTimeout(timer);
+  }, [sales, purchases, token]);
+
   async function refresh(accessToken: string) {
     try {
       const response = await fetch("/api/account/listings", {
