@@ -3,7 +3,7 @@ create extension if not exists pgcrypto;
 create table if not exists public.products (
   id uuid primary key default gen_random_uuid(),
   name text not null,
-  game text not null check (game in ('Pokémon','Yu-Gi-Oh!','One Piece','Magic: The Gathering','Lorcana','Other')),
+  game text not null,
   set_name text,
   card_number text,
   sku text,

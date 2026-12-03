@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { CONDITIONS, GAMES, SALE_GAMES, POKEMON_NOTES, cardLanguage, conditionNote, gameHue, gameLabel, gbp, languagesFor, saleCondition, sameListingLanguage, type Product } from "@/lib/catalog";
-import { setsFor } from "@/lib/sets";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CONDITIONS, GAMES, POKEMON_NOTES, cardLanguage, conditionNote, gameHue, gameLabel, gbp, languagesFor, saleCondition, sameListingLanguage, type Product } from "@/lib/catalog";
 import { commissionOnBasket } from "@/lib/commission";
 import { PostageRates } from "@/components/postage-rates";
 import { bundleSize, parcelQuote, type ParcelCard } from "@/lib/shipping";
@@ -116,14 +115,60 @@ export default function Home() {
   }, []);
 
   const [setsReady, setSetsReady] = useState(false);
-  useEffect(() => { setSetsReady(true); }, []);
+  const [knownSets, setKnownSets] = useState<string[]>([]);
+  const [sellerFacts, setSellerFacts] = useState<Record<string, { legalName: string; address: string; contact: string } | null>>({});
+  const sellerLoads = useRef(new Set<string>());
+  useEffect(() => {
+    if (game === "All games") {
+      setKnownSets([]);
+      setSetsReady(true);
+      return;
+    }
+    let active = true;
+    setSetsReady(false);
+    fetch(`/api/sets?game=${encodeURIComponent(game)}`)
+      .then((response) => response.json())
+      .then((data) => {
+        if (!active) return;
+        setKnownSets(Array.isArray(data.sets) ? data.sets.filter((set: unknown) => typeof set === "string") : []);
+        setSetsReady(true);
+      })
+      .catch(() => {
+        if (!active) return;
+        setKnownSets([]);
+        setSetsReady(true);
+      });
+    return () => { active = false; };
+  }, [game]);
+
+  useEffect(() => {
+    const wanted = new Set<string>();
+    if (selectedId) wanted.add(selectedId);
+    if (basketOpen) {
+      for (const [id, qty] of Object.entries(cart)) if (qty > 0) wanted.add(id);
+    }
+    for (const id of wanted) {
+      const product = products.find((item) => item.id === id);
+      if (!product || !product.seller_name || !product.seller_business || sellerLoads.current.has(id)) continue;
+      sellerLoads.current.add(id);
+      fetch(`/api/products/${id}`)
+        .then(async (response) => {
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.error || "The seller details could not be loaded.");
+          setSellerFacts((current) => ({ ...current, [id]: data.seller ?? null }));
+        })
+        .catch(() => {
+          setSellerFacts((current) => ({ ...current, [id]: null }));
+        });
+    }
+  }, [selectedId, basketOpen, cart, products]);
 
   const sets = useMemo(() => {
-    const known = setsReady ? (game === "All games" ? SALE_GAMES.flatMap((item) => setsFor(item)) : setsFor(game)) : [];
+    const known = setsReady ? knownSets : [];
     const listed = products.filter((product) => game === "All games" || product.game === game).map((product) => product.set_name);
     const values = new Set([...known, ...listed].filter((value): value is string => Boolean(value)));
     return ["Any set", ...Array.from(values).sort((a, b) => a.localeCompare(b, "en"))];
-  }, [products, game, setsReady]);
+  }, [products, game, setsReady, knownSets]);
 
   const rarities = useMemo(() => {
     const values = new Set(products.map((product) => product.rarity).filter((value): value is string => Boolean(value)));
@@ -177,6 +222,10 @@ export default function Home() {
 
   const count = Object.values(cart).reduce((sum, qty) => sum + qty, 0);
   const total = products.reduce((sum, product) => sum + (cart[product.id] || 0) * product.price_pence, 0);
+  const sellersReady = products.filter((product) => cart[product.id] && product.seller_name && product.seller_business).every((product) => sellerFacts[product.id] !== undefined);
+  function sellerLine(product: Product) {
+    return describeSeller(product, sellerFacts[product.id]);
+  }
   const postageGroups = [...products.filter((product) => cart[product.id]).reduce((groups, product) => {
     const key = product.seller_id || "shop";
     const current = groups.get(key) ?? { name: product.seller_name || "GrandmasterTCG", cards: [] as ParcelCard[] };
@@ -440,7 +489,6 @@ export default function Home() {
                         <strong>{product.name}</strong>
                         <small className="mk-sub">{[product.rarity, product.finish, languagesFor(product.game).length > 1 ? cardLanguage(product.game, product.language) : product.language].filter(Boolean).join(" · ") || product.game}</small>
                         <small>Sold by {product.seller_name || "GrandmasterTCG"} · {!product.seller_name || product.seller_business ? "Business seller" : "Private seller"}{sellerRecord(product.completed_parcels)}{bundleSize(product.bundle_size) > 1 ? ` · ${bundleSize(product.bundle_size)} cards` : ""}</small>
-                        {sellerIdentity(product) && <small>{sellerIdentity(product)}</small>}
                         <small className="mk-mobile-meta">{product.condition}</small>
                         {otherCopies(product) > 0 && <em>{otherCopies(product)} other {otherCopies(product) === 1 ? "copy" : "copies"}</em>}
                       </div>
@@ -514,7 +562,7 @@ export default function Home() {
               {[selected.set_name, selected.card_number, selected.rarity, selected.finish].filter(Boolean).join(" · ")}
             </p>
             <p className="mk-meta">Sold by {selected.seller_name || "GrandmasterTCG"} · {!selected.seller_name || selected.seller_business ? "Business seller" : "Private seller"}{sellerRecord(selected.completed_parcels)}{languagesFor(selected.game).length > 1 ? ` · ${cardLanguage(selected.game, selected.language)}` : ""}{bundleSize(selected.bundle_size) > 1 ? ` · bundle of ${bundleSize(selected.bundle_size)} cards` : ""}</p>
-            {sellerIdentity(selected) && <p className="mk-meta">{sellerIdentity(selected)}</p>}
+            {sellerLine(selected) && <p className="mk-meta">{sellerLine(selected)}</p>}
             <p className="mk-fine">This card on its own is {parcelQuote([{ postageSize: selected.postage_size, quantity: 1, unitPricePence: selected.price_pence, graded: saleCondition(selected.condition) == null, cardsInListing: bundleSize(selected.bundle_size) }]).label}, {gbp(parcelQuote([{ postageSize: selected.postage_size, quantity: 1, unitPricePence: selected.price_pence, graded: saleCondition(selected.condition) == null, cardsInListing: bundleSize(selected.bundle_size) }]).pence)}. Up to 7 raw cards from the same seller stay a Large Letter. An 8th raw card, a 3rd graded card, or a thicker mix moves the parcel to a Small Parcel, still charged once. Cards from that seller over £75 are sent Special Delivery by 1pm, with cover up to £750. The seller has 5 days to add a tracking number. If they do not, you are refunded. If the card sells out before payment finishes, you are refunded. {!selected.seller_name || selected.seller_business ? "You can cancel for 14 days after the parcel arrives. You pay the return postage unless the card was not as listed." : "This is a private sale, so there is no 14-day cancellation. The card still has to match the listing."}</p>
             <PostageRates />
             {selected.description && <p>{selected.description}</p>}
@@ -569,6 +617,7 @@ export default function Home() {
                       <div>
                         <strong>{product.name}{bundleSize(product.bundle_size) > 1 ? ` · ${bundleSize(product.bundle_size)} cards` : ""}</strong>
                         <small>{product.condition} · {gbp(product.price_pence)}</small>
+                        {sellerLine(product) && <small>{sellerLine(product)}</small>}
                       </div>
                       <div className="mk-qty">
                         <button onClick={() => setQty(product, (cart[product.id] || 0) - 1)} aria-label={`Remove one ${product.name}`}>−</button>
@@ -585,8 +634,8 @@ export default function Home() {
                 <p className="mk-total"><span>You pay</span><strong>{gbp(total + postage)}</strong></p>
                 <PostageRates />
                 <p className="mk-fine">Each seller is one parcel, charged once. Up to 7 raw cards stay a Large Letter. An 8th raw card, a 3rd graded card, or a thicker mix moves the parcel to a Small Parcel. A seller’s cards over £75 are sent Special Delivery by 1pm instead, with cover up to £750. GrandmasterTCG keeps {gbp(fee)} from the cards. That is 3.5% of the basket, once, and never more than £150. The seller also pays the card processing fee. The seller must add tracking within 5 days. Sellers are paid an hour after you confirm the tracked parcel arrived, or 2 days after the courier shows it delivered, unless you dispute or request a refund. A missing delivery scan does not pay the seller. You can undo that confirmation for an hour.</p>
-                <button className="mk-checkout" disabled={busy} onClick={checkout}>
-                  {busy ? "Starting checkout…" : "Secure checkout"}
+                <button className="mk-checkout" disabled={busy || !sellersReady} onClick={checkout}>
+                  {busy ? "Starting checkout…" : sellersReady ? "Secure checkout" : "Loading seller details…"}
                 </button>
                 <p className="mk-fine">Sign in to check out. Stripe collects the UK shipping address. A business seller, including GrandmasterTCG, can be cancelled for 14 days after the parcel arrives. A private seller is not covered by that right. The card still has to match the listing. Paying the seller does not remove a legal right. Email orders@grandmastertcg.co.uk after a payout.</p>
               </>
@@ -598,10 +647,13 @@ export default function Home() {
   );
 }
 
-function sellerIdentity(product: Product) {
+function describeSeller(product: Product, facts?: { legalName: string; address: string; contact: string } | null) {
   if (product.seller_name && !product.seller_business) return "";
   if (!product.seller_name) return "GrandmasterTCG · orders@grandmastertcg.co.uk";
-  return [product.business_legal_name, product.business_address, product.business_contact].filter(Boolean).join(" · ");
+  if (facts === undefined) return "";
+  if (facts === null) return "The seller's legal details could not be loaded. Refresh the page before paying.";
+  const line = [facts.legalName, facts.address, facts.contact].filter(Boolean).join(" · ");
+  return line || "This business seller has not saved a legal name and address.";
 }
 
 function sellerRecord(count: number | undefined) {

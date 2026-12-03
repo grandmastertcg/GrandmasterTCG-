@@ -8,7 +8,6 @@ import { commissionOnSale } from "@/lib/commission";
 import { PostageRates } from "@/components/postage-rates";
 import { CARRIERS } from "@/lib/shipping";
 import { GRADERS, GRADES } from "@/lib/grades";
-import { setsFor } from "@/lib/sets";
 
 type Parcel = {
   id: string;
@@ -328,9 +327,24 @@ export default function AccountPage() {
 }
 
 function SetField({ game, value, onChange }: { game: string; value: string; onChange: (value: string) => void }) {
-  const known = setsFor(game);
+  const [known, setKnown] = useState<string[] | null>(null);
   const [custom, setCustom] = useState(false);
-  useEffect(() => { setCustom(false); }, [game]);
+  useEffect(() => {
+    let active = true;
+    setCustom(false);
+    setKnown(null);
+    fetch(`/api/sets?game=${encodeURIComponent(game)}`)
+      .then((response) => response.json())
+      .then((data) => {
+        if (!active) return;
+        setKnown(Array.isArray(data.sets) ? data.sets.filter((set: unknown) => typeof set === "string") : []);
+      })
+      .catch(() => {
+        if (active) setKnown([]);
+      });
+    return () => { active = false; };
+  }, [game]);
+  if (known === null) return <label>Set<input value={value} disabled placeholder="Loading sets" /></label>;
   if (known.length === 0) {
     return <label>Set<input value={value} onChange={(event) => onChange(event.target.value)} required /></label>;
   }
@@ -608,14 +622,13 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
                 const game = event.target.value;
                 const options = languagesFor(game);
                 const conditions = conditionsFor(game);
-                const knownSets = setsFor(game);
                 setForm({
                   ...form,
                   game,
                   language: options.includes(form.language) ? form.language : (options[0] ?? "English"),
                   condition: conditions.includes(form.condition) ? form.condition : "Near Mint (NM)",
                   condition_note: game === "Pokémon" ? form.condition_note : "",
-                  set_name: knownSets.length === 0 || knownSets.includes(form.set_name) ? form.set_name : ""
+                  set_name: ""
                 });
               }}>
                 {SALE_GAMES.map((game) => <option key={game}>{game}</option>)}
