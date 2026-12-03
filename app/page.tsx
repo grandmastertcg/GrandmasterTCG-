@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CONDITIONS, GAMES, POKEMON_NOTES, cardLanguage, conditionNote, gameHue, gameLabel, gbp, languagesFor, saleCondition, sameListingLanguage, type Product } from "@/lib/catalog";
+import { CONDITIONS, GAMES, POKEMON_NOTES, cardLanguage, conditionNote, gameHue, gameLabel, gbp, languagesFor, saleCondition, sameListingLanguage, setMatchesLanguage, type Product } from "@/lib/catalog";
 import { commissionOnBasket } from "@/lib/commission";
 import { PostageRates } from "@/components/postage-rates";
 import { bundleSize, parcelQuote, type ParcelCard } from "@/lib/shipping";
@@ -164,11 +164,16 @@ export default function Home() {
   }, [selectedId, basketOpen, cart, products]);
 
   const sets = useMemo(() => {
-    const known = setsReady ? knownSets : [];
-    const listed = products.filter((product) => game === "All games" || product.game === game).map((product) => product.set_name);
+    const languages = languagesFor(game);
+    const known = (setsReady ? knownSets : []).filter((name) => setMatchesLanguage(name, language, languages));
+    const listed = products.filter((product) => {
+      if (game !== "All games" && product.game !== game) return false;
+      if (languages.length > 1 && language !== "Any language" && cardLanguage(game, product.language) !== language) return false;
+      return Boolean(product.set_name);
+    }).map((product) => product.set_name);
     const values = new Set([...known, ...listed].filter((value): value is string => Boolean(value)));
     return ["Any set", ...Array.from(values).sort((a, b) => a.localeCompare(b, "en"))];
-  }, [products, game, setsReady, knownSets]);
+  }, [products, game, language, setsReady, knownSets]);
 
   const rarities = useMemo(() => {
     const values = new Set(products.map((product) => product.rarity).filter((value): value is string => Boolean(value)));
@@ -399,7 +404,11 @@ export default function Home() {
             {languagesFor(game).length > 1 && (
               <label>
                 Language
-                <select value={language} onChange={(event) => setLanguage(event.target.value)}>
+                <select value={language} onChange={(event) => {
+                  const next = event.target.value;
+                  setLanguage(next);
+                  if (setName !== "Any set" && !setMatchesLanguage(setName, next, languagesFor(game))) setSetName("Any set");
+                }}>
                   <option>Any language</option>
                   {languagesFor(game).map((item) => <option key={item}>{item}</option>)}
                 </select>

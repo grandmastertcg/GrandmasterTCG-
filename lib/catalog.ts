@@ -121,6 +121,12 @@ export function languagesFor(game: string) {
   return GAME_LANGUAGES[game as keyof typeof GAME_LANGUAGES] ?? [];
 }
 
+export function setMatchesLanguage(name: string, language: string, languages: readonly string[]) {
+  if (!language || language === "Any language" || languages.length <= 1) return true;
+  const marked = languages.find((item) => item !== "English" && name.includes(` (${item})`));
+  return (marked ?? "English") === language;
+}
+
 export function cardLanguage(game: string, value: string | null | undefined) {
   const options = languagesFor(game);
   if (!options.length) return null;

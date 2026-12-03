@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase-browser";
-import { POKEMON_NOTES, SALE_GAMES, cardLanguage, conditionLabel, conditionNote, conditionsFor, gbp, languagesFor, saleCondition } from "@/lib/catalog";
+import { POKEMON_NOTES, SALE_GAMES, cardLanguage, conditionLabel, conditionNote, conditionsFor, gbp, languagesFor, saleCondition, setMatchesLanguage } from "@/lib/catalog";
 import { commissionOnSale } from "@/lib/commission";
 import { PostageRates } from "@/components/postage-rates";
 import { CARRIERS } from "@/lib/shipping";
@@ -326,7 +326,7 @@ export default function AccountPage() {
   return { fee, net: pence - fee };
 }
 
-function SetField({ game, value, onChange }: { game: string; value: string; onChange: (value: string) => void }) {
+function SetField({ game, language, value, onChange }: { game: string; language: string; value: string; onChange: (value: string) => void }) {
   const [known, setKnown] = useState<string[] | null>(null);
   const [custom, setCustom] = useState(false);
   useEffect(() => {
@@ -344,11 +344,17 @@ function SetField({ game, value, onChange }: { game: string; value: string; onCh
       });
     return () => { active = false; };
   }, [game]);
+  const visible = (known ?? []).filter((name) => setMatchesLanguage(name, language, languagesFor(game)));
+  useEffect(() => {
+    if (!known || !value || !known.includes(value)) return;
+    if (setMatchesLanguage(value, language, languagesFor(game))) return;
+    onChange("");
+  }, [known, language, game, value, onChange]);
   if (known === null) return <label>Set<input value={value} disabled placeholder="Loading sets" /></label>;
-  if (known.length === 0) {
+  if (visible.length === 0) {
     return <label>Set<input value={value} onChange={(event) => onChange(event.target.value)} required /></label>;
   }
-  const listed = known.includes(value);
+  const listed = visible.includes(value);
   return (
     <>
       <label>Set
@@ -366,7 +372,7 @@ function SetField({ game, value, onChange }: { game: string; value: string; onCh
           required={!custom}
         >
           <option value="">Choose a set</option>
-          {known.map((set) => <option key={set}>{set}</option>)}
+          {visible.map((set) => <option key={set}>{set}</option>)}
           <option value="__custom">A set that is not in this list</option>
         </select>
       </label>
@@ -641,7 +647,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
                 </select>
               </label>
             )}
-            <SetField game={form.game} value={form.set_name} onChange={(set_name) => setForm({ ...form, set_name })} />
+            <SetField game={form.game} language={form.language} value={form.set_name} onChange={(set_name) => setForm({ ...form, set_name })} />
             <label>Number<input value={form.card_number} onChange={(event) => setForm({ ...form, card_number: event.target.value })} /></label>
             <label>Rarity<input value={form.rarity} onChange={(event) => setForm({ ...form, rarity: event.target.value })} /></label>
             <label className="check-row"><input type="checkbox" checked={form.graded} onChange={(event) => setForm({ ...form, graded: event.target.checked, stock: event.target.checked ? "1" : form.stock })} /> This card is graded</label>
