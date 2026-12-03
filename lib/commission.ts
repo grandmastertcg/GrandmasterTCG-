@@ -2,6 +2,9 @@ export const COMMISSION_RATE = 0.035;
 export const COMMISSION_CAP_PENCE = 15000;
 /** A seller's cards in one parcel above this are paid only after the shop approves. */
 export const PAYOUT_REVIEW_PENCE = 50000;
+/** Royal Mail Special Delivery cover stops here. */
+export const MAX_CARD_PENCE = 250000;
+export const MAX_CARD_MESSAGE = "A card, and one seller’s cards in a parcel, cannot be more than £2,500. That is the most the postage cover pays.";
 
 /** 3.5% of the card prices in one basket, never more than £150. Postage is not included. */
 export function commissionOnBasket(cardPence: number) {

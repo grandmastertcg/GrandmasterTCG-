@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { conditionLabel } from "@/lib/catalog";
+import { MAX_CARD_PENCE } from "@/lib/commission";
 import { supabase } from "../../../lib/supabase-browser";
 
 type Product = {
@@ -52,8 +53,8 @@ function ProductEditor({
         Number(pennies.padEnd(2, "0"));
       const quantity = Number(stockText);
 
-      if (pricePence < 1 || pricePence > 999999999) {
-        throw new Error("Invalid price.");
+      if (pricePence < 1 || pricePence > MAX_CARD_PENCE) {
+        throw new Error("A card cannot be more than £2,500.");
       }
 
       if (

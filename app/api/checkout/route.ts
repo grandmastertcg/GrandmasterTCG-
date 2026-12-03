@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { stripeClient } from "@/lib/stripe";
 import { userFromRequest } from "@/lib/require-user";
-import { commissionOnBasket } from "@/lib/commission";
+import { MAX_CARD_MESSAGE, MAX_CARD_PENCE, commissionOnBasket } from "@/lib/commission";
 import { createPendingOrder, sellerKey } from "@/lib/fulfillment";
 import { bundleSize, parcelQuote, postageSize, type ParcelCard } from "@/lib/shipping";
 import { saleCondition } from "@/lib/catalog";
@@ -68,6 +68,12 @@ export async function POST(req: NextRequest) {
       const current = postageGroups.get(item.sellerKey) ?? { sellerName: item.sellerName, cards: [] as ParcelCard[] };
       current.cards.push({ postageSize: item.postageSize, quantity: item.quantity, unitPricePence: item.price_data.unit_amount, graded: item.graded, cardsInListing: item.cardsInListing });
       postageGroups.set(item.sellerKey, current);
+    }
+    for (const group of postageGroups.values()) {
+      const cards = group.cards.reduce((sum, card) => sum + card.unitPricePence * card.quantity, 0);
+      if (cards > MAX_CARD_PENCE) {
+        return NextResponse.json({ error: `${group.sellerName}: ${MAX_CARD_MESSAGE}` }, { status: 400 });
+      }
     }
     const postageItems = [...postageGroups.values()].map((group) => {
       const quote = parcelQuote(group.cards);

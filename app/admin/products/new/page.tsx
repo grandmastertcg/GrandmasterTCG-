@@ -363,7 +363,7 @@ if (accessStatus === "denied") {
         >
           <h2 style={{ margin: "8px 0 0" }}>Upload a batch</h2>
           <p style={{ margin: 0, color: "#4b5563" }}>
-            These cards are sold by GrandmasterTCG. On Card Uploader, export a Basic, eBay, TCGplayer, Shopify or Whatnot CSV. Prices are read as pounds, and each row needs a front photo link. Choose No SKU to list the cards without one. Or type a SKU and give each card its own, with -2 and -3 when more than one row needs it, or use that same SKU on every card.
+            These cards are sold by GrandmasterTCG. On Card Uploader, export a Basic, eBay, TCGplayer, Shopify or Whatnot CSV. Prices are read as pounds, and each row needs a front photo link. The cards in the file can add up to more than £2,500. A single card over £2,500 is left out and the rest are listed. Choose No SKU to list the cards without one. Or type a SKU and give each card its own, with -2 and -3 when more than one row needs it, or use that same SKU on every card.
           </p>
           <label style={labelStyle}>
             CSV file

@@ -1,4 +1,5 @@
 import { SALE_GAMES, languagesFor } from "@/lib/catalog";
+import { MAX_CARD_PENCE } from "@/lib/commission";
 import { GRADERS, GRADES, gradeLabel } from "@/lib/grades";
 
 export type BatchCard = {
@@ -324,6 +325,10 @@ export function parseBatchCsv(text: string, fallbackGame: string, fallbackLangua
     const pence = pricePence(firstFilled(row, priceAt));
     if (!pence) {
       issues.push({ row: line, message: `${name} has no price in pounds.` });
+      continue;
+    }
+    if (pence > MAX_CARD_PENCE) {
+      issues.push({ row: line, message: `${name} is over £2,500, so that card was left out. The other cards in the file are still listed.` });
       continue;
     }
     const front = photos.front;

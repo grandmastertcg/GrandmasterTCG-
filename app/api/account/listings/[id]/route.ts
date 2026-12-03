@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { userFromRequest } from "@/lib/require-user";
 import { conditionNote, languagesFor, saleCondition, withConditionNote } from "@/lib/catalog";
+import { MAX_CARD_MESSAGE, MAX_CARD_PENCE } from "@/lib/commission";
 
 function pricePence(price: string) {
   if (!/^\d{1,7}(\.\d{1,2})?$/.test(price)) return null;
@@ -23,6 +24,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
     const body = await request.json();
     const pence = pricePence(String(body.price ?? "").trim());
     if (pence == null) return NextResponse.json({ error: "Enter a valid price in pounds." }, { status: 400 });
+    if (pence > MAX_CARD_PENCE) return NextResponse.json({ error: MAX_CARD_MESSAGE }, { status: 400 });
 
     const db = supabaseAdmin();
     const loaded = await db.from("products").select("id,active,condition,grader,stock,game").eq("id", id).eq("seller_id", user.id).maybeSingle();

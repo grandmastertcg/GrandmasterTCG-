@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase-browser";
 import { POKEMON_NOTES, SALE_GAMES, cardLanguage, conditionLabel, conditionNote, conditionsFor, gbp, languagesFor, saleCondition, setMatchesLanguage } from "@/lib/catalog";
-import { PAYOUT_REVIEW_PENCE, commissionOnSale } from "@/lib/commission";
+import { MAX_CARD_MESSAGE, MAX_CARD_PENCE, PAYOUT_REVIEW_PENCE, commissionOnSale } from "@/lib/commission";
 import { PostageRates } from "@/components/postage-rates";
 import { CARRIERS } from "@/lib/shipping";
 import { GRADERS, GRADES } from "@/lib/grades";
@@ -238,6 +238,8 @@ export default function AccountPage() {
       let imageUrl = "";
       let backImageUrl = "";
       if (!frontPhoto || !backPhoto) throw new Error("Add a photo of the front and the back.");
+      const asked = priceSplit(form.price);
+      if (asked && asked.net + asked.fee > MAX_CARD_PENCE) throw new Error(MAX_CARD_MESSAGE);
       imageUrl = await uploadPhoto(frontPhoto);
       backImageUrl = await uploadPhoto(backPhoto);
       const response = await fetch("/api/account/listings", {
@@ -725,7 +727,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
             <label>Price (£)<input inputMode="decimal" value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} required /></label>
             <PostageRates />
             <p>You do not choose the postage. The shop adds it for the buyer. Cards from you in the same order go in one parcel and the buyer pays postage once. A Large Letter can be no more than 25mm thick. Up to 7 raw cards stay a Large Letter. An 8th raw card, a 3rd graded card, or a mix that is too thick, such as 5 raw cards and 1 graded card, moves the parcel to a Small Parcel. If your cards in the order are over £75, the buyer pays Special Delivery by 1pm instead, at the 100g price when the parcel is under 100g, or the 500g price when it is thicker or heavier. That includes cover up to £750. Buy the label online. For tracked postage, a Post Office counter costs more, and that difference is yours. The postage the buyer paid is added to your payout.</p>
-            {priceSplit(form.price) && <p>You receive {gbp(priceSplit(form.price)!.net)} before the card processing fee when this is the only card in the basket. The shop keeps 3.5% of the cards in the basket, once, and never more than £150. Postage is added on top when the buyer pays, and it is included in your payout.</p>}
+            {priceSplit(form.price) && <p>You receive {gbp(priceSplit(form.price)!.net)} before the card processing fee when this is the only card in the basket. The shop keeps 3.5% of the cards in the basket, once, and never more than £150. Postage is added on top when the buyer pays, and it is included in your payout. A card cannot be more than £2,500.</p>}
             <label>Cards in this listing<input type="number" min={1} max={40} value={form.graded ? "1" : form.bundle_size} onChange={(event) => setForm({ ...form, bundle_size: event.target.value })} required disabled={form.graded} /></label>
             <p>Use 1 for a single card. Use 10 to sell ten commons as one bundle, for one price. A bundle is posted as one stack, with one tracking number. The buyer pays postage once for all of your cards in the order.</p>
             <label>Quantity<input type="number" min={1} max={99} value={form.graded ? "1" : form.stock} onChange={(event) => setForm({ ...form, stock: event.target.value })} required disabled={form.graded} /></label>
@@ -734,7 +736,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
         </section>
         <section className="account-panel">
           <h2>Upload a batch</h2>
-          <p>On Card Uploader, open List / Export, then Export CSV, and choose Export Basic. An eBay, TCGplayer, Shopify or Whatnot CSV works as well. Prices in the file are read as pounds, and each row needs a front photo link. Choose No SKU to list the cards without one. Or type a SKU and give each card its own, with -2 and -3 when more than one row needs it, or use that same SKU on every card.</p>
+          <p>On Card Uploader, open List / Export, then Export CSV, and choose Export Basic. An eBay, TCGplayer, Shopify or Whatnot CSV works as well. Prices in the file are read as pounds, and each row needs a front photo link. The cards in the file can add up to more than £2,500. A single card over £2,500 is left out and the rest are listed. Choose No SKU to list the cards without one. Or type a SKU and give each card its own, with -2 and -3 when more than one row needs it, or use that same SKU on every card.</p>
           <form className="sell-form" onSubmit={uploadBatch}>
             <label>CSV file<input name="batch" type="file" accept=".csv,text/csv" required /></label>
             <label>SKU for this batch

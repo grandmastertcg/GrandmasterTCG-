@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { sellerName, userFromRequest } from "@/lib/require-user";
 import { SALE_GAMES, conditionLabel, conditionNote, languagesFor, saleCondition, withConditionNote } from "@/lib/catalog";
+import { MAX_CARD_MESSAGE, MAX_CARD_PENCE } from "@/lib/commission";
 import { GRADERS, GRADES, gradeLabel } from "@/lib/grades";
 import { ownCardPhoto } from "@/lib/photos";
 import { bundleSize } from "@/lib/shipping";
@@ -110,6 +111,9 @@ export async function POST(request: NextRequest) {
     const pricePence = Number(pounds) * 100 + Number(pennies.padEnd(2, "0"));
     if (pricePence <= 0) {
       return NextResponse.json({ error: "Price must be greater than zero." }, { status: 400 });
+    }
+    if (pricePence > MAX_CARD_PENCE) {
+      return NextResponse.json({ error: MAX_CARD_MESSAGE }, { status: 400 });
     }
     if (!Number.isInteger(stock) || stock < 1 || stock > 99) {
       return NextResponse.json({ error: "Stock must be between 1 and 99." }, { status: 400 });

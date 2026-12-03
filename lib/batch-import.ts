@@ -1,4 +1,5 @@
 import type { BatchCard } from "@/lib/batch-csv";
+import { MAX_CARD_PENCE } from "@/lib/commission";
 import { postageSize } from "@/lib/shipping";
 import { supabaseAdmin } from "@/lib/supabase";
 
@@ -78,19 +79,20 @@ async function insertCards(cards: BatchCard[], owner: Owner) {
 }
 
 export async function saveBatchListings(cards: BatchCard[], owner: Owner, options?: { shareSku?: boolean }) {
-  if (!cards.length) return { saved: 0, updated: 0, error: "No cards in that file could be listed." };
+  const priced = cards.filter((card) => card.price_pence <= MAX_CARD_PENCE);
+  if (!priced.length) return { saved: 0, updated: 0, error: cards.length ? "Every card in that file is over £2,500. A single card cannot be listed for more than that." : "No cards in that file could be listed." };
   if (options?.shareSku) {
-    if (cards.length > LIMIT) return { saved: 0, updated: 0, error: `A batch can list ${LIMIT} cards. This file has ${cards.length}. Split it and upload the rest.` };
+    if (priced.length > LIMIT) return { saved: 0, updated: 0, error: `A batch can list ${LIMIT} cards. This file has ${priced.length}. Split it and upload the rest.` };
     if (owner.userId && owner.business && ((owner.legalName ?? "").trim().length < 2 || (owner.address ?? "").trim().length < 8 || !(owner.contact ?? "").includes("@"))) {
       return { saved: 0, updated: 0, error: "A business listing needs the legal name, postal address and contact email." };
     }
-    const inserted = await insertCards(cards, owner);
+    const inserted = await insertCards(priced, owner);
     const error = inserted.error || (inserted.skuMissing ? "The cards were listed, but a SKU cannot be saved until that column is added to the database." : "");
     return { saved: inserted.saved, updated: 0, error };
   }
   const chosen = new Map<string, BatchCard>();
   const fresh: BatchCard[] = [];
-  for (const card of cards) {
+  for (const card of priced) {
     if (card.sku) chosen.set(card.sku, card);
     else fresh.push(card);
   }

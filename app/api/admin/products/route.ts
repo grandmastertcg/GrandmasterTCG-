@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { languagesFor, saleCondition } from "@/lib/catalog";
+import { MAX_CARD_MESSAGE, MAX_CARD_PENCE } from "@/lib/commission";
 import { userFromRequest } from "@/lib/require-user";
 import { supabaseAdmin } from "@/lib/supabase";
 import { createClient } from "@supabase/supabase-js";
@@ -151,6 +152,9 @@ export async function POST(request: NextRequest) {
         { error: "Price must be greater than zero." },
         { status: 400 }
       );
+    }
+    if (pricePence > MAX_CARD_PENCE) {
+      return NextResponse.json({ error: MAX_CARD_MESSAGE }, { status: 400 });
     }
 
     if (

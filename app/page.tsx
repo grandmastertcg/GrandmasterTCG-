@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CONDITIONS, GAMES, POKEMON_NOTES, cardLanguage, conditionNote, gameHue, gameLabel, gbp, languagesFor, saleCondition, sameListingLanguage, setMatchesLanguage, type Product } from "@/lib/catalog";
-import { commissionOnBasket } from "@/lib/commission";
+import { commissionOnBasket, MAX_CARD_PENCE } from "@/lib/commission";
 import { PostageRates } from "@/components/postage-rates";
 import { bundleSize, parcelQuote, type ParcelCard } from "@/lib/shipping";
 import { supabase } from "@/lib/supabase-browser";
@@ -248,6 +248,11 @@ export default function Home() {
     return { name: group.name, label: quote.label, pence: quote.pence };
   });
   const postage = postageGroups.reduce((sum, group) => sum + group.pence, 0);
+  const overCover = [...products.filter((product) => cart[product.id]).reduce((groups, product) => {
+    const key = product.seller_id || "shop";
+    groups.set(key, (groups.get(key) ?? 0) + product.price_pence * (cart[product.id] || 0));
+    return groups;
+  }, new Map<string, number>()).values()].some((pence) => pence > MAX_CARD_PENCE);
   const fee = commissionOnBasket(products.reduce((sum, product) => sum + product.price_pence * (cart[product.id] || 0), 0));
   const cheapest = visible.length ? Math.min(...visible.map((product) => product.price_pence)) : 0;
   const picks = products
@@ -642,9 +647,9 @@ export default function Home() {
                 ))}
                 <p className="mk-total"><span>You pay</span><strong>{gbp(total + postage)}</strong></p>
                 <PostageRates />
-                <p className="mk-fine">Each seller is one parcel, charged once. Up to 7 raw cards stay a Large Letter. An 8th raw card, a 3rd graded card, or a thicker mix moves the parcel to a Small Parcel. A seller’s cards over £75 are sent Special Delivery by 1pm instead, with cover up to £750. GrandmasterTCG keeps {gbp(fee)} from the cards. That is 3.5% of the basket, once, and never more than £150. The seller also pays the card processing fee. The seller must add tracking within 5 days. Sellers are paid an hour after you confirm the tracked parcel arrived, or 2 days after the courier shows it delivered, unless you dispute or request a refund. A seller’s cards over £500 in one parcel are paid only after the shop approves that payout. A missing delivery scan does not pay the seller. You can undo that confirmation for an hour.</p>
-                <button className="mk-checkout" disabled={busy || !sellersReady} onClick={checkout}>
-                  {busy ? "Starting checkout…" : sellersReady ? "Secure checkout" : "Loading seller details…"}
+                <p className="mk-fine">Each seller is one parcel, charged once. Up to 7 raw cards stay a Large Letter. An 8th raw card, a 3rd graded card, or a thicker mix moves the parcel to a Small Parcel. A seller’s cards over £75 are sent Special Delivery by 1pm instead, with cover up to £750. GrandmasterTCG keeps {gbp(fee)} from the cards. That is 3.5% of the basket, once, and never more than £150. The seller also pays the card processing fee. The seller must add tracking within 5 days. Sellers are paid an hour after you confirm the tracked parcel arrived, or 2 days after the courier shows it delivered, unless you dispute or request a refund. A seller’s cards over £500 in one parcel are paid only after the shop approves that payout. One seller’s cards cannot add up to more than £2,500, because that is the most the postage cover pays. A missing delivery scan does not pay the seller. You can undo that confirmation for an hour.</p>
+                <button className="mk-checkout" disabled={busy || !sellersReady || overCover} onClick={checkout}>
+                  {busy ? "Starting checkout…" : overCover ? "Over the £2,500 cover" : sellersReady ? "Secure checkout" : "Loading seller details…"}
                 </button>
                 <p className="mk-fine">Sign in to check out. Stripe collects the UK shipping address. A business seller, including GrandmasterTCG, can be cancelled for 14 days after the parcel arrives. A private seller is not covered by that right. The card still has to match the listing. Paying the seller does not remove a legal right. Email orders@grandmastertcg.co.uk after a payout.</p>
               </>
