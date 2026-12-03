@@ -220,7 +220,7 @@ img.mk-face { background: #edf1f5; }
 .account-top { display: flex; justify-content: space-between; gap: 16px; align-items: center; }
 .account-top div:last-child { display: flex; gap: 16px; align-items: center; }
 .account h1 { margin: 0; font: 700 36px/1 "Space Grotesk", sans-serif; }
-.account-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 18px; }
+.account-grid { display: grid; grid-template-columns: 1fr; gap: 16px; margin-top: 18px; }
 .account-panel { background: white; border: 1px solid var(--line); border-radius: 16px; padding: 18px; }
 .account-panel h2 { margin: 0 0 12px; font: 700 20px "Space Grotesk", sans-serif; }
 .my-listing { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }

@@ -697,6 +697,8 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
             <label>Quantity<input type="number" min={1} max={99} value={form.graded ? "1" : form.stock} onChange={(event) => setForm({ ...form, stock: event.target.value })} required disabled={form.graded} /></label>
             <button type="submit" disabled={saving}>{saving ? "Saving..." : "List this card"}</button>
           </form>
+        </section>
+        <section className="account-panel">
           <h2>Upload a batch</h2>
           <p>On Card Uploader, open List / Export, then Export CSV, and choose Export Basic. An eBay, TCGplayer, Shopify or Whatnot CSV works as well. Prices in the file are read as pounds, and each row needs a front photo link.</p>
           <form className="sell-form" onSubmit={uploadBatch}>
