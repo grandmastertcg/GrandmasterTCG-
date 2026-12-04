@@ -6,6 +6,7 @@ import { MAX_CARD_MESSAGE, MAX_CARD_PENCE, commissionOnBasket } from "@/lib/comm
 import { createPendingOrder, sellerKey } from "@/lib/fulfillment";
 import { bundleSize, parcelQuote, postageSize, type ParcelCard } from "@/lib/shipping";
 import { saleCondition } from "@/lib/catalog";
+import { sellerPayoutsReady } from "@/lib/seller-payout";
 
 export async function POST(req: NextRequest) {
   try {
@@ -55,6 +56,12 @@ export async function POST(req: NextRequest) {
     }));
     if (products.some((product) => product.seller_id === buyer.id)) {
       return NextResponse.json({ error: "You cannot buy a card you listed." }, { status: 400 });
+    }
+    const sellerIds = [...new Set(products.flatMap((product) => product.seller_id ? [product.seller_id] : []))];
+    for (const sellerId of sellerIds) {
+      if (await sellerPayoutsReady(sellerId)) continue;
+      const sellerName = products.find((product) => product.seller_id === sellerId)?.seller_name || "That seller";
+      return NextResponse.json({ error: `${sellerName} has not finished the Stripe identity and bank check, so that card cannot be bought yet.` }, { status: 400 });
     }
     const cardItems = lines.map((item) => {
       const p = products.find(x => x.id === item.product_id);

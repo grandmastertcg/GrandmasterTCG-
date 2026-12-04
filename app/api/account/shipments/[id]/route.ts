@@ -153,7 +153,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     return NextResponse.json({
       ok: true,
       message: await parcelNeedsReview(shipment.order_id, shipment.seller_id)
-        ? "Marked as received. You can undo this for an hour. This parcel is over £500, so the seller is paid when the shop approves the payout."
+        ? "Marked as received. You can undo this for an hour. This parcel is over £500, so the shop also has to approve it. The seller is paid after the hour once it is approved."
         : "Marked as received. You can undo this for an hour. The seller is paid after that."
     });
   }

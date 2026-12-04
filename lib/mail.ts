@@ -1,4 +1,4 @@
-import { PAYOUT_REVIEW_PENCE } from "@/lib/commission";
+import { DELIVERY_PAYOUT_DAYS, PAYOUT_REVIEW_PENCE } from "@/lib/commission";
 import { supabaseAdmin } from "@/lib/supabase";
 
 const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://grandmastertcg.co.uk";
@@ -31,7 +31,7 @@ async function userEmail(userId: string) {
 const DAY = 24 * 60 * 60 * 1000;
 
 function payDate(deliveredAt: string) {
-  return new Date(new Date(deliveredAt).getTime() + 2 * DAY).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
+  return new Date(new Date(deliveredAt).getTime() + DELIVERY_PAYOUT_DAYS * DAY).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
 }
 
 async function adminEmails() {
@@ -240,7 +240,7 @@ export async function sendSaleEmails(orderId: string) {
       const cards = related.map((item) => `${item.quantity} × ${item.product_name}`).join("\n");
       const cardPence = related.reduce((sum, item) => sum + item.unit_price_pence * item.quantity, 0);
       const review = cardPence > PAYOUT_REVIEW_PENCE
-        ? "\n\nThe cards in this parcel are over £500. The shop approves the payout. It is not paid on the normal timer."
+        ? "\n\nThe cards in this parcel are over £500. The shop has to approve the payout. Approval still waits until an hour after the buyer confirms, or 14 days after delivery."
         : "";
       const text = shipment.hold_kind === "oversold"
         ? `This sale cannot be posted. The card sold out before payment finished.\n\n${cards || lines.join("\n")}\n\n${shipment.refunded_at ? "The buyer has been refunded." : "The buyer is being refunded."} You are not paid for this parcel.\n\n${SITE}/account`
@@ -262,7 +262,7 @@ export async function sendSaleEmails(orderId: string) {
       if (review && shipment.seller_id) {
         for (const admin of admins ?? []) {
           const email = await userEmail(admin.user_id);
-          if (email) await deliver(email, "A GrandmasterTCG sale over £500 needs approval", `${shipment.seller_name || "A seller"} sold cards over £500.\n\n${cards}\n\nThe payout waits until you approve it on the admin page.\n\n${SITE}/admin`);
+          if (email) await deliver(email, "A GrandmasterTCG sale over £500 needs approval", `${shipment.seller_name || "A seller"} sold cards over £500.\n\n${cards}\n\nApprove it on the admin page. The seller is still paid an hour after the buyer confirms, or 14 days after delivery.\n\n${SITE}/admin`);
         }
       }
     }

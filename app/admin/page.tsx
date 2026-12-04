@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase-browser";
 import { gbp } from "@/lib/catalog";
+import { DELIVERY_PAYOUT_DAYS } from "@/lib/commission";
 
 type RefundRequest = {
   id: string;
@@ -210,7 +211,7 @@ function TransactionsScreen({
 
       <section className="desk-table">
         <h2>Refunds and disputes</h2>
-        <p>Read the buyer’s message. If the card did not arrive, or it is not the card they bought, refund them. A parcel with no tracking number is refunded on its own after 5 days. The seller is paid an hour after the buyer confirms, or 2 days after the courier shows the parcel delivered. A parcel whose cards are over £500 waits until you approve it. A tracked parcel with no delivery scan is not paid because the buyer stays silent. After you have checked it, you can pay the seller.</p>
+        <p>Read the buyer’s message. If the card did not arrive, or it is not the card they bought, refund them. A parcel with no tracking number is refunded on its own after 5 days. The seller is paid an hour after the buyer confirms, or {DELIVERY_PAYOUT_DAYS} days after the courier shows the parcel delivered. A parcel whose cards are over £500 waits until you approve it, and approving it still waits for that timer. A tracked parcel with no delivery scan is not paid because the buyer stays silent. After you have checked it, you can pay the seller.</p>
         {requests.length === 0 ? <p className="desk-empty">No open refund or dispute requests.</p> : requests.map((request) => (
           <article key={request.id}>
             <div>

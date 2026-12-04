@@ -1,4 +1,5 @@
-import { PAYOUT_REVIEW_PENCE, commissionOnBasket, splitCommission } from "@/lib/commission";
+import { DELIVERY_PAYOUT_DAYS, PAYOUT_REVIEW_PENCE, commissionOnBasket, splitCommission } from "@/lib/commission";
+import { sellerPayoutsReady } from "@/lib/seller-payout";
 import { sendArrivalEmail, sendDeliveredEmail, sendPaidEmail, sendSaleEmails, sendUnpostedRefundEmail } from "@/lib/mail";
 import { saleCondition } from "@/lib/catalog";
 import { bundleSize, deliveryMoment, lookupTracking, parcelQuote } from "@/lib/shipping";
@@ -9,7 +10,7 @@ export function sellerKey(sellerId: string | null | undefined) {
   return sellerId || "shop";
 }
 
-const INSPECTION_MS = 2 * 24 * 60 * 60 * 1000;
+const INSPECTION_MS = DELIVERY_PAYOUT_DAYS * 24 * 60 * 60 * 1000;
 const POST_DEADLINE_MS = 5 * 24 * 60 * 60 * 1000;
 const RECEIVE_UNDO_MS = 60 * 60 * 1000;
 const STALL_ASK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -28,11 +29,10 @@ type DueShipment = {
 
 function payoutDue(shipment: DueShipment) {
   if (shipment.refunded_at) return false;
-  if (shipment.payout_approved_at) return true;
-  if (shipment.needsReview) return false;
+  if (shipment.needsReview && !shipment.payout_approved_at) return false;
   if (shipment.received_at) return Date.now() - new Date(shipment.received_at).getTime() >= RECEIVE_UNDO_MS;
   if (shipment.delivered_at) return Date.now() - new Date(shipment.delivered_at).getTime() >= INSPECTION_MS;
-  return false;
+  return Boolean(shipment.payout_approved_at && !shipment.needsReview);
 }
 
 export async function parcelNeedsReview(orderId: string, sellerId: string | null) {
@@ -221,9 +221,12 @@ export async function paySeller(shipmentId: string) {
   }
   const needsReview = await parcelNeedsReview(shipment.order_id, shipment.seller_id);
   if (!payoutDue({ ...shipment, needsReview })) {
-    if (needsReview && !shipment.payout_approved_at) {
-      await db.from("shipments").update({ payout_error: "This parcel is over £500. The shop approves the payout." }).eq("id", shipment.id);
-    }
+    const waiting = needsReview && shipment.payout_approved_at
+      ? `Approved. This payout waits until an hour after the buyer confirms, or ${DELIVERY_PAYOUT_DAYS} days after the courier shows it delivered.`
+      : needsReview
+        ? "This parcel is over £500. The shop approves the payout."
+        : null;
+    if (waiting) await db.from("shipments").update({ payout_error: waiting }).eq("id", shipment.id);
     return;
   }
   if (shipment.seller_key === "shop") {
@@ -250,6 +253,10 @@ export async function paySeller(shipmentId: string) {
   const { data: account } = await db.from("seller_payout_accounts").select("stripe_account_id").eq("user_id", current.seller_id).maybeSingle();
   if (!account) {
     await db.from("shipments").update({ payout_error: "Connect a Stripe payout account to receive this sale." }).eq("id", current.id);
+    return;
+  }
+  if (!(await sellerPayoutsReady(current.seller_id))) {
+    await db.from("shipments").update({ payout_error: "Stripe has not confirmed this payout account yet." }).eq("id", current.id);
     return;
   }
 

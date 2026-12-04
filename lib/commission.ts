@@ -4,6 +4,8 @@ export const COMMISSION_CAP_PENCE = 15000;
 export const PAYOUT_REVIEW_PENCE = 50000;
 /** Royal Mail Special Delivery cover stops here. */
 export const MAX_CARD_PENCE = 250000;
+/** A delivery scan pays the seller only after this many days, unless the buyer confirms sooner. */
+export const DELIVERY_PAYOUT_DAYS = 14;
 export const MAX_CARD_MESSAGE = "A card, and one seller’s cards in a parcel, cannot be more than £2,500. That is the most the postage cover pays.";
 
 /** 3.5% of the card prices in one basket, never more than £150. Postage is not included. */

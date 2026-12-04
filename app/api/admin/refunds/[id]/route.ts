@@ -22,11 +22,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     if (action === "release") {
       await releaseHold(id);
       await paySeller(id);
-      return NextResponse.json({ ok: true, message: "The request is closed. The seller is paid an hour after the buyer confirms, or 2 days after the courier shows the parcel delivered." });
+      return NextResponse.json({ ok: true, message: "The request is closed. The seller is paid an hour after the buyer confirms, or 14 days after the courier shows the parcel delivered." });
     }
     if (action === "approve") {
       await approvePayout(id);
-      return NextResponse.json({ ok: true, message: "The shop has approved this payout after checking the parcel." });
+      return NextResponse.json({ ok: true, message: "Approved. A parcel over £500 is still paid an hour after the buyer confirms, or 14 days after delivery. A parcel with no delivery scan is paid now." });
     }
     return NextResponse.json({ error: "Unknown action." }, { status: 400 });
   } catch (error) {

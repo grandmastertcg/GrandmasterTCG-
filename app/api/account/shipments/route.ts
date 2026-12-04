@@ -2,6 +2,7 @@ import { after, NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { userFromRequest } from "@/lib/require-user";
 import { settleAccountPayouts } from "@/lib/fulfillment";
+import { sellerPayoutsReady } from "@/lib/seller-payout";
 
 export async function GET(request: NextRequest) {
   const user = await userFromRequest(request);
@@ -86,6 +87,7 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json({
     payoutsConnected: Boolean(payout),
+    payoutsReady: Boolean(payout) && await sellerPayoutsReady(user.id),
     sales: view.filter((shipment) => shipment.role === "sale"),
     purchases: view.filter((shipment) => shipment.role === "purchase")
   });
