@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { stripeClient } from "@/lib/stripe";
-import { finalizeCheckout, holdChargeback, recoverPaidSellers, repayChargeback } from "@/lib/fulfillment";
+import { finalizeCheckout, holdChargeback, recoverPaidSellers, repayChargeback, syncDisputeFee } from "@/lib/fulfillment";
 
 export async function POST(request: NextRequest) {
   const secret = process.env.STRIPE_WEBHOOK_SECRET;
@@ -24,11 +24,16 @@ export async function POST(request: NextRequest) {
     if (chargeId) {
       try {
         if (event.type === "charge.dispute.created") await holdChargeback(chargeId);
-        if (event.type === "charge.dispute.funds_withdrawn") await recoverPaidSellers(chargeId, dispute.amount);
+        if (event.type === "charge.dispute.funds_withdrawn") {
+          await recoverPaidSellers(chargeId, dispute.amount);
+          await syncDisputeFee(chargeId, dispute.id);
+        }
         const won = dispute.status === "won" || dispute.status === "warning_closed";
         if (event.type === "charge.dispute.funds_reinstated" || (event.type === "charge.dispute.closed" && won)) {
           await repayChargeback(chargeId, dispute.id);
+          await syncDisputeFee(chargeId, dispute.id);
         }
+        if (event.type === "charge.dispute.closed" && dispute.status === "lost") await syncDisputeFee(chargeId, dispute.id);
       } catch (error) {
         const message = error instanceof Error ? error.message : "The seller payout could not be recovered.";
         return NextResponse.json({ error: message }, { status: 500 });

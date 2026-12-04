@@ -328,6 +328,25 @@ async function reverseSellerTransfer(transferId: string, shipmentId: string, amo
   }
 }
 
+const DISPUTE_FEE_TEXT = "Stripe's chargeback fee comes off the next payout.";
+
+function recordedFee(payoutError: string | null | undefined, shipmentId: string) {
+  const match = payoutError?.match(new RegExp(`fee:${shipmentId}:(\\d+)`));
+  const amount = match ? Number(match[1]) : 0;
+  return Number.isInteger(amount) && amount > 0 ? amount : 0;
+}
+
+function disputeFeeNote(shipmentId: string, amount: number) {
+  return amount > 0 ? `fee:${shipmentId}:${amount} ${DISPUTE_FEE_TEXT}` : null;
+}
+
+function replaceFeeNote(payoutError: string | null | undefined, shipmentId: string, amount: number) {
+  const stripped = (payoutError ?? "").replace(new RegExp(`\\s*fee:${shipmentId}:\\d+ ${DISPUTE_FEE_TEXT.replace(".", "\\.")}`, "g"), "").trim();
+  const note = disputeFeeNote(shipmentId, amount);
+  if (!note) return stripped || null;
+  return stripped ? `${stripped} ${note}` : note;
+}
+
 async function rememberUncollected(transferId: string, shipmentId: string, amount: number) {
   const db = supabaseAdmin();
   const { data: shipment } = await db.from("shipments").select("payout_error").eq("id", shipmentId).maybeSingle();
@@ -339,7 +358,7 @@ async function rememberUncollected(transferId: string, shipmentId: string, amoun
   const owed = await sellerOwedPence(accountId);
   await setSellerOwedPence(accountId, owed + amount);
   await db.from("shipments").update({
-    payout_error: `${marker} Stripe could not take this payout back. It comes off the next payout.`
+    payout_error: replaceFeeNote(`${marker} Stripe could not take this payout back. It comes off the next payout.`, shipmentId, recordedFee(shipment?.payout_error, shipmentId))
   }).eq("id", shipmentId);
 }
 
@@ -347,9 +366,50 @@ async function shipmentsForCharge(chargeId: string) {
   const db = supabaseAdmin();
   const { data: order } = await db.from("orders").select("id").eq("charge_id", chargeId).maybeSingle();
   if (!order) return [];
-  const { data: shipments, error } = await db.from("shipments").select("id,seller_id,seller_key,proceeds_pence,transfer_id,payout_error").eq("order_id", order.id);
+  const { data: shipments, error } = await db.from("shipments").select("id,seller_id,seller_key,proceeds_pence,transfer_id,payout_error,refunded_at").eq("order_id", order.id);
   if (error) throw new Error(error.message);
   return shipments ?? [];
+}
+
+/** What Stripe has charged the shop for this dispute and not returned. The disputed card payment itself is separate. */
+async function netDisputeFeePence(disputeId: string) {
+  const dispute = await stripeClient().disputes.retrieve(disputeId, { expand: ["balance_transactions"] });
+  let fee = 0;
+  for (const entry of dispute.balance_transactions ?? []) {
+    const transaction = typeof entry === "string" ? await stripeClient().balanceTransactions.retrieve(entry) : entry;
+    if (transaction.currency !== "gbp" || !Number.isInteger(transaction.fee)) continue;
+    fee += transaction.fee;
+  }
+  return Math.max(0, fee);
+}
+
+async function setShipmentFeeDebt(shipment: { id: string; seller_id: string; payout_error: string | null }, nextFee: number) {
+  const previous = recordedFee(shipment.payout_error, shipment.id);
+  if (previous === nextFee) return;
+  const db = supabaseAdmin();
+  const { data: account } = await db.from("seller_payout_accounts").select("stripe_account_id").eq("user_id", shipment.seller_id).maybeSingle();
+  if (!account?.stripe_account_id) throw new Error("The seller payout account is missing.");
+  const owed = await sellerOwedPence(account.stripe_account_id);
+  const delta = nextFee - previous;
+  await setSellerOwedPence(account.stripe_account_id, delta >= 0 ? owed + delta : Math.max(0, owed + delta));
+  const { error } = await db.from("shipments").update({
+    payout_error: replaceFeeNote(shipment.payout_error, shipment.id, nextFee)
+  }).eq("id", shipment.id);
+  if (error) throw new Error(error.message);
+}
+
+/** Split Stripe's chargeback fee across the parcels in the payment. The shop keeps the share of a parcel it sold itself. */
+export async function syncDisputeFee(chargeId: string, disputeId: string) {
+  const fee = await netDisputeFeePence(disputeId);
+  const parcels = (await shipmentsForCharge(chargeId)).filter((shipment) => shipment.proceeds_pence > 0 && !shipment.refunded_at);
+  if (parcels.length === 0) return;
+  const shares = splitCommission(fee, parcels.map((shipment) => shipment.proceeds_pence));
+  for (let index = 0; index < parcels.length; index += 1) {
+    const parcel = parcels[index];
+    if (parcel.seller_key === "shop" || !parcel.seller_id) continue;
+    if (shares[index] === 0 && recordedFee(parcel.payout_error, parcel.id) === 0) continue;
+    await setShipmentFeeDebt({ id: parcel.id, seller_id: parcel.seller_id, payout_error: parcel.payout_error }, shares[index]);
+  }
 }
 
 /** Stop a payout that has not been sent once the card payment is charged back. */
@@ -384,6 +444,7 @@ export async function repayChargeback(chargeId: string, disputeId: string) {
   const db = supabaseAdmin();
   for (const shipment of await shipmentsForCharge(chargeId)) {
     if (shipment.seller_key === "shop") continue;
+    const feeKept = disputeFeeNote(shipment.id, recordedFee(shipment.payout_error, shipment.id));
     const owedMatch = shipment.payout_error?.match(new RegExp(`owed:${shipment.id}:(\\d+)`));
     if (owedMatch && shipment.seller_id) {
       const { data: account } = await db.from("seller_payout_accounts").select("stripe_account_id").eq("user_id", shipment.seller_id).maybeSingle();
@@ -391,7 +452,7 @@ export async function repayChargeback(chargeId: string, disputeId: string) {
         const owed = await sellerOwedPence(account.stripe_account_id);
         await setSellerOwedPence(account.stripe_account_id, Math.max(0, owed - Number(owedMatch[1])));
       }
-      await db.from("shipments").update({ payout_error: null }).eq("id", shipment.id);
+      await db.from("shipments").update({ payout_error: feeKept }).eq("id", shipment.id);
     }
     if (shipment.transfer_id?.startsWith("tr_")) {
       const transfer = await stripeClient().transfers.retrieve(shipment.transfer_id);
@@ -404,14 +465,14 @@ export async function repayChargeback(chargeId: string, disputeId: string) {
           destination,
           metadata: { shipment_id: shipment.id, dispute_id: disputeId }
         }, { idempotencyKey: `reinstate_${shipment.id}_${disputeId}` });
-        await db.from("shipments").update({ transfer_id: next.id, payout_error: null }).eq("id", shipment.id);
+        await db.from("shipments").update({ transfer_id: next.id, payout_error: feeKept }).eq("id", shipment.id);
       }
     }
     await db.from("shipments").update({
       hold_at: null,
       hold_kind: null,
       hold_reason: null,
-      payout_error: null
+      payout_error: feeKept
     }).eq("id", shipment.id).eq("hold_kind", "chargeback").is("transfer_id", null);
   }
 }
