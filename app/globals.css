@@ -109,6 +109,8 @@ a { color: inherit; }
 .mk-add, .mk-checkout, .mk-empty button { background: var(--navy); color: white; border-radius: 10px; padding: 10px 12px; font-weight: 800; }
 .mk-add:hover, .mk-checkout:hover { background: #1c3654; }
 .mk-checkout { width: 100%; padding: 14px; }
+.mk-checkout-error { margin: 12px 0 0; color: #c62828; font-size: 15px; font-weight: 800; line-height: 1.4; }
+.mk-basket small.mk-yours { color: #c62828; font-weight: 800; }
 .mk-checkout:disabled { opacity: 0.6; cursor: wait; }
 
 .mk-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }

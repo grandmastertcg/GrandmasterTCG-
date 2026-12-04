@@ -45,7 +45,9 @@ export default function Home() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [checkoutError, setCheckoutError] = useState("");
   const [accountLabel, setAccountLabel] = useState("Sign in");
+  const [userId, setUserId] = useState<string | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -57,9 +59,13 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setAccountLabel(accountLabelFor(data.session?.user)));
+    supabase.auth.getSession().then(({ data }) => {
+      setAccountLabel(accountLabelFor(data.session?.user));
+      setUserId(data.session?.user.id ?? null);
+    });
     const { data } = supabase.auth.onAuthStateChange((_event, session) => {
       setAccountLabel(accountLabelFor(session?.user));
+      setUserId(session?.user.id ?? null);
     });
     return () => data.subscription.unsubscribe();
   }, []);
@@ -81,6 +87,10 @@ export default function Home() {
       })
       .catch(() => setSource("unavailable"));
   }, []);
+
+  useEffect(() => {
+    setCheckoutError("");
+  }, [cart]);
 
   useEffect(() => {
     if (!cartReady) return;
@@ -254,6 +264,7 @@ export default function Home() {
     return groups;
   }, new Map<string, number>()).values()].some((pence) => pence > MAX_CARD_PENCE);
   const fee = commissionOnBasket(products.reduce((sum, product) => sum + product.price_pence * (cart[product.id] || 0), 0));
+  const ownInBasket = products.filter((product) => cart[product.id] && userId && product.seller_id === userId);
   const cheapest = visible.length ? Math.min(...visible.map((product) => product.price_pence)) : 0;
   const picks = products
     .filter((product) => product.stock > 0 && product.price_pence <= 500 && (game === "All games" || product.game === game))
@@ -295,6 +306,7 @@ export default function Home() {
   async function checkout() {
     setBusy(true);
     setNotice("");
+    setCheckoutError("");
     try {
       const session = (await supabase.auth.getSession()).data.session;
       if (!session) {
@@ -314,7 +326,7 @@ export default function Home() {
       if (data.url) window.location.href = data.url;
       else throw new Error("Payment service is not configured yet.");
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Checkout error");
+      setCheckoutError(error instanceof Error ? error.message : "Checkout could not be started.");
     } finally {
       setBusy(false);
     }
@@ -631,6 +643,7 @@ export default function Home() {
                       <div>
                         <strong>{product.name}{bundleSize(product.bundle_size) > 1 ? ` · ${bundleSize(product.bundle_size)} cards` : ""}</strong>
                         <small>{product.condition} · {gbp(product.price_pence)}</small>
+                        {userId && product.seller_id === userId && <small className="mk-yours">Your listing</small>}
                         {sellerLine(product) && <small>{sellerLine(product)}</small>}
                       </div>
                       <div className="mk-qty">
@@ -648,6 +661,13 @@ export default function Home() {
                 <p className="mk-total"><span>You pay</span><strong>{gbp(total + postage)}</strong></p>
                 <PostageRates />
                 <p className="mk-fine">Each seller is one parcel, charged once. Up to 7 raw cards stay a Large Letter. An 8th raw card, a 3rd graded card, or a thicker mix moves the parcel to a Small Parcel. A seller’s cards over £75 are sent Special Delivery by 1pm instead, with cover up to £750. GrandmasterTCG keeps {gbp(fee)} from the cards. That is 3.5% of the basket, once, and never more than £150. The seller also pays the card processing fee. The seller must add tracking within 5 days. Sellers are paid an hour after you confirm the tracked parcel arrived, or {DELIVERY_PAYOUT_DAYS} days after the courier shows it delivered, unless you dispute or request a refund. A member can be bought only after Stripe has confirmed their identity and bank account. A seller’s cards over £500 in one parcel also need the shop to approve that payout, and approval still waits for the same timer. One seller’s cards cannot add up to more than £2,500, because that is the most the postage cover pays. A missing delivery scan does not pay the seller. You can undo that confirmation for an hour.</p>
+                {(checkoutError || ownInBasket.length > 0) && (
+                  <p className="mk-checkout-error" role="alert">
+                    {checkoutError || (ownInBasket.length === 1
+                      ? `You cannot buy a card you listed: ${ownInBasket[0].name}.`
+                      : `You cannot buy these cards you listed: ${ownInBasket.map((product) => product.name).join("; ")}.`)}
+                  </p>
+                )}
                 <button className="mk-checkout" disabled={busy || !sellersReady || overCover} onClick={checkout}>
                   {busy ? "Starting checkout…" : overCover ? "Over the £2,500 cover" : sellersReady ? "Secure checkout" : "Loading seller details…"}
                 </button>

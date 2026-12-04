@@ -54,8 +54,12 @@ export async function POST(req: NextRequest) {
       postage_size: "postage_size" in product && typeof product.postage_size === "string" ? product.postage_size : null,
       bundle_size: "bundle_size" in product && typeof product.bundle_size === "number" ? bundleSize(product.bundle_size) : 1
     }));
-    if (products.some((product) => product.seller_id === buyer.id)) {
-      return NextResponse.json({ error: "You cannot buy a card you listed." }, { status: 400 });
+    const ownListings = products.filter((product) => product.seller_id === buyer.id);
+    if (ownListings.length === 1) {
+      return NextResponse.json({ error: `You cannot buy a card you listed: ${ownListings[0].name}.` }, { status: 400 });
+    }
+    if (ownListings.length > 1) {
+      return NextResponse.json({ error: `You cannot buy these cards you listed: ${ownListings.map((product) => product.name).join("; ")}.` }, { status: 400 });
     }
     const sellerIds = [...new Set(products.flatMap((product) => product.seller_id ? [product.seller_id] : []))];
     for (const sellerId of sellerIds) {
