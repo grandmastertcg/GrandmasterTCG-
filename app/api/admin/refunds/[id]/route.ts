@@ -17,7 +17,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   try {
     if (action === "refund") {
       await refundShipment(id);
-      return NextResponse.json({ ok: true, message: "The buyer has been refunded. The seller will not be paid for this parcel." });
+      return NextResponse.json({ ok: true, message: "The buyer has been refunded. If the seller was already paid, Stripe takes that payout back from their balance or their bank." });
     }
     if (action === "release") {
       await releaseHold(id);

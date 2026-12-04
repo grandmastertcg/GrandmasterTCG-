@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase";
 import { stripeClient } from "@/lib/stripe";
 import { userFromRequest } from "@/lib/require-user";
 import { releaseSellerPayouts } from "@/lib/fulfillment";
+import { ensureSellerBankDebit } from "@/lib/seller-payout";
 
 export async function POST(request: NextRequest) {
   const user = await userFromRequest(request);
@@ -24,12 +25,15 @@ export async function POST(request: NextRequest) {
         email: user.email,
         capabilities: { transfers: { requested: true } },
         business_type: "individual",
+        settings: { payouts: { debit_negative_balances: true } },
         metadata: { user_id: user.id }
       });
       accountId = account.id;
       const { error } = await db.from("seller_payout_accounts").insert({ user_id: user.id, stripe_account_id: accountId });
       if (error) throw new Error(error.message);
     }
+
+    await ensureSellerBankDebit(accountId);
 
     const onboarding = {
       account: accountId,

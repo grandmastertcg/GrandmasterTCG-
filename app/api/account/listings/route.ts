@@ -3,7 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase";
 import { sellerName, userFromRequest } from "@/lib/require-user";
 import { SALE_GAMES, conditionLabel, conditionNote, languagesFor, saleCondition, withConditionNote } from "@/lib/catalog";
 import { MAX_CARD_MESSAGE, MAX_CARD_PENCE } from "@/lib/commission";
-import { SELLER_READY_MESSAGE, sellerPayoutsReady } from "@/lib/seller-payout";
+import { SELLER_READY_MESSAGE, sellerPayoutsReady, sellerStillOwes } from "@/lib/seller-payout";
 import { GRADERS, GRADES, gradeLabel } from "@/lib/grades";
 import { ownCardPhoto } from "@/lib/photos";
 import { bundleSize } from "@/lib/shipping";
@@ -50,6 +50,7 @@ export async function POST(request: NextRequest) {
     const user = await userFromRequest(request);
     if (!user) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
     if (!(await sellerPayoutsReady(user.id))) return NextResponse.json({ error: SELLER_READY_MESSAGE }, { status: 400 });
+    if (await sellerStillOwes(user.id)) return NextResponse.json({ error: "A refund or chargeback is still unpaid. New listings stay off until that amount is taken from a payout." }, { status: 400 });
 
     const body = await request.json();
     const name = String(body.name ?? "").trim();

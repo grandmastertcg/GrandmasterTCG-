@@ -25,6 +25,8 @@ type ParcelLine = {
   trackingNumber: string | null;
   status: string;
   refunded: boolean;
+  paid?: boolean;
+  canRefund?: boolean;
   open: boolean;
 };
 
@@ -215,7 +217,7 @@ function TransactionsScreen({
         {requests.length === 0 ? <p className="desk-empty">No open refund or dispute requests.</p> : requests.map((request) => (
           <article key={request.id}>
             <div>
-              <strong>{request.kind === "refund" ? "Refund request" : request.kind === "unposted" ? "Not posted in 5 days" : request.kind === "oversold" ? "Sold out at payment" : request.kind === "review" ? "Over £500" : request.kind === "check" ? "No delivery scan" : "Dispute"}</strong>
+              <strong>{request.kind === "refund" ? "Refund request" : request.kind === "unposted" ? "Not posted in 5 days" : request.kind === "oversold" ? "Sold out at payment" : request.kind === "review" ? "Over £500" : request.kind === "check" ? "No delivery scan" : request.kind === "chargeback" ? "Chargeback" : "Dispute"}</strong>
               <span>{request.email || "No email"} · seller {request.sellerName}</span>
               <span>{request.reason}</span>
               {request.trackingNumber && <span>{request.carrier} {request.trackingNumber}</span>}
@@ -225,10 +227,14 @@ function TransactionsScreen({
             </ul>
             <div>
               <b>{gbp(request.refundPence)}</b>
-              <button type="button" onClick={() => onDecide(request.id, "refund")}>Refund the buyer</button>
-              {request.kind === "check" || request.kind === "review"
-                ? <button type="button" onClick={() => onDecide(request.id, "approve")}>{request.kind === "review" ? "Approve the payout" : "Pay after a check"}</button>
-                : <button type="button" onClick={() => onDecide(request.id, "release")}>Release the payout</button>}
+              {request.kind === "chargeback" ? <span>Stripe has returned this payment to the buyer’s bank. The seller is not paid.</span> : (
+                <>
+                  <button type="button" onClick={() => onDecide(request.id, "refund")}>Refund the buyer</button>
+                  {request.kind === "check" || request.kind === "review"
+                    ? <button type="button" onClick={() => onDecide(request.id, "approve")}>{request.kind === "review" ? "Approve the payout" : "Pay after a check"}</button>
+                    : <button type="button" onClick={() => onDecide(request.id, "release")}>Release the payout</button>}
+                </>
+              )}
             </div>
           </article>
         ))}
@@ -267,7 +273,12 @@ function TransactionsScreen({
                 <span>{transaction.name || "Customer"}</span>
                 <span>{transaction.email || "No email"}</span>
                 {transaction.address && <span>{transaction.address}</span>}
-                {transaction.parcels.map((parcel) => <span key={parcel.id}>{parcel.sellerName}: {parcel.status}{parcel.trackingNumber ? ` · ${parcel.carrier || ""} ${parcel.trackingNumber}` : ""}</span>)}
+                {transaction.parcels.map((parcel) => (
+                  <span key={parcel.id}>
+                    {parcel.sellerName}: {parcel.status}{parcel.trackingNumber ? ` · ${parcel.carrier || ""} ${parcel.trackingNumber}` : ""}
+                    {parcel.canRefund ? <button type="button" onClick={() => onDecide(parcel.id, "refund")}>Refund the buyer</button> : null}
+                  </span>
+                ))}
               </div>
               <ul>
                 {transaction.items.length === 0 ? (

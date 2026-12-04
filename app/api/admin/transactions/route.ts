@@ -122,6 +122,8 @@ export async function GET(request: NextRequest) {
         trackingNumber: shipment.tracking_number,
         status: parcelState(shipment),
         refunded: Boolean(shipment.refunded_at),
+        paid: Boolean(shipment.transfer_id),
+        canRefund: !shipment.refunded_at && Boolean(shipment.transfer_id),
         open: !shipment.refunded_at && !shipment.received_at && !shipment.delivered_at
       }))
     };

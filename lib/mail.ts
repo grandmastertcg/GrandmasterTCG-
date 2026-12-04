@@ -191,7 +191,7 @@ export async function remindUnpostedSales() {
   }
 }
 
-export async function sendPaidEmail(shipmentId: string) {
+export async function sendPaidEmail(shipmentId: string, paidPence?: number) {
   try {
     const context = await parcelContext(shipmentId);
     if (!context) return;
@@ -199,10 +199,15 @@ export async function sendPaidEmail(shipmentId: string) {
     if (context.shipment.seller_id) {
       const email = await userEmail(context.shipment.seller_id);
       if (!email) return;
+      const sale = context.shipment.proceeds_pence;
+      const paid = paidPence == null ? sale : paidPence;
+      const repayment = paid < sale ? ` ${gbp(sale - paid)} of this sale repaid an earlier refund or chargeback.` : "";
       await deliver(
         email,
-        "You have been paid for a GrandmasterTCG sale",
-        `This sale has been paid.\n\n${cards}\n\n${gbp(context.shipment.proceeds_pence)} has been sent to your Stripe payout account. Stripe then pays your bank on its own schedule.\n\n${SITE}/account`
+        paid > 0 ? "You have been paid for a GrandmasterTCG sale" : "A GrandmasterTCG sale repaid a refund",
+        paid > 0
+          ? `This sale has been paid.\n\n${cards}\n\n${gbp(paid)} has been sent to your Stripe payout account. Stripe then pays your bank on its own schedule.${repayment}\n\n${SITE}/account`
+          : `This sale repaid an earlier refund or chargeback.\n\n${cards}\n\nNothing from this sale was sent to your bank. ${gbp(sale)} covered the amount still owed.\n\n${SITE}/account`
       );
       return;
     }
