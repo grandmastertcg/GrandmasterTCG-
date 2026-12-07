@@ -146,6 +146,11 @@ img.mk-face { background: #edf1f5; }
 .is-lorcana { background: linear-gradient(160deg, #3d8fbf, #1b3f66); }
 
 .mk-empty { padding: 36px 16px; text-align: center; background: var(--mk-panel); border: 1px dashed var(--mk-line); border-radius: 16px; }
+.mk-pages { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 16px; }
+.mk-pages button { min-width: 40px; }
+.mk-pages button[aria-current="page"] { outline: 2px solid var(--mk-gold); }
+.mk-suggest { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.mk-suggest button { color: var(--mk-text); background: var(--mk-panel); border: 1px solid var(--mk-line); border-radius: 999px; padding: 6px 10px; }
 .mk-steps { margin-top: 28px; background: var(--mk-panel); border: 1px solid var(--mk-line); border-radius: 16px; padding: 18px 20px; }
 .mk-steps ol { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 12px 0 0; padding: 0; list-style: none; }
 .mk-steps li { color: var(--mk-muted); line-height: 1.45; }

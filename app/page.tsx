@@ -1,43 +1,25 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { listingBelongsOnCard } from "@/lib/catalogue-language";
-import { CONDITIONS, GAMES, POKEMON_NOTES, cardLanguage, conditionNote, gameHue, gameLabel, gbp, languagesFor, saleCondition, sameListingLanguage, setMatchesLanguage, type Product } from "@/lib/catalog";
+import { CONDITIONS, GAMES, POKEMON_NOTES, cardLanguage, gameHue, gameLabel, gbp, languagesFor, saleCondition, setMatchesLanguage, type Product } from "@/lib/catalog";
 import { DELIVERY_PAYOUT_DAYS, commissionOnBasket, MAX_CARD_PENCE } from "@/lib/commission";
 import { PostageRates } from "@/components/postage-rates";
+import {
+  PAGE_SIZES,
+  SPORTS_GAMES,
+  defaultMarketFilters,
+  filtersAreHome,
+  readMarketFilters,
+  writeMarketFilters,
+  type MarketFilters,
+  type MarketGroup,
+  type MarketSort
+} from "@/lib/market-query";
 import { bundleSize, parcelQuote, type ParcelCard } from "@/lib/shipping";
 import { supabase } from "@/lib/supabase-browser";
 
-type SortKey = "price-asc" | "price-desc" | "name" | "stock";
-
 const BASKET_KEY = "gmtcg-basket";
 const FEATURED_GAMES = ["Pokémon", "One Piece", "Magic: The Gathering", "Yu-Gi-Oh!", "Lorcana"] as const;
-const SPORTS_GAMES = new Set([
-  "Football",
-  "American Football",
-  "Basketball",
-  "Baseball",
-  "Ice Hockey",
-  "Formula 1",
-  "UFC",
-  "Wrestling",
-  "Boxing",
-  "Cricket",
-  "Rugby",
-  "Golf",
-  "Tennis",
-  "Australian Football",
-  "Motorsport",
-  "Multi-Sport"
-]);
-
-type Lane = "all" | "singles" | "graded" | "sealed" | "sports";
-
-function isSealedListing(product: Product) {
-  const text = `${product.name} ${product.description ?? ""}`.toLowerCase();
-  return /\b(booster box|booster pack|elite trainer box|\betb\b|sealed box|sealed product|blister pack|display box|booster bundle)\b/.test(text);
-}
-
 function readBasket() {
   try {
     const saved = localStorage.getItem(BASKET_KEY);
@@ -54,20 +36,23 @@ function readBasket() {
 }
 
 export default function Home() {
-  const [products, setProducts] = useState<Product[]>([]);
+  const [filters, setFilters] = useState<MarketFilters>(defaultMarketFilters);
+  const [qInput, setQInput] = useState("");
+  const [groups, setGroups] = useState<MarketGroup[]>([]);
+  const [totalGroups, setTotalGroups] = useState(0);
+  const [totalListings, setTotalListings] = useState(0);
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [rails, setRails] = useState<{ recent: Product[]; underFive: Product[]; sealed: Product[]; popularSets: { name: string; game: string; count: number }[] }>({ recent: [], underFive: [], sealed: [], popularSets: [] });
+  const [facetRarities, setFacetRarities] = useState<string[]>([]);
+  const [facetSets, setFacetSets] = useState<string[]>([]);
+  const [basketItems, setBasketItems] = useState<Product[]>([]);
+  const [mates, setMates] = useState<Product[]>([]);
+  const [offerPage, setOfferPage] = useState(1);
+  const [offersTotal, setOffersTotal] = useState(0);
   const [source, setSource] = useState<"loading" | "live" | "unavailable">("loading");
-  const [q, setQ] = useState("");
-  const [game, setGame] = useState<string>("All games");
-  const [lane, setLane] = useState<Lane>("all");
-  const [productType, setProductType] = useState("Any type");
+  const [searching, setSearching] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [gamesOpen, setGamesOpen] = useState(false);
-  const [language, setLanguage] = useState("Any language");
-  const [condition, setCondition] = useState<string>("Any condition");
-  const [rarity, setRarity] = useState("Any rarity");
-  const [setName, setSetName] = useState("Any set");
-  const [maxPounds, setMaxPounds] = useState("");
-  const [sort, setSort] = useState<SortKey>("price-asc");
   const [view, setView] = useState<"list" | "grid">("list");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [cart, setCart] = useState<Record<string, number>>({});
@@ -79,6 +64,25 @@ export default function Home() {
   const [checkoutError, setCheckoutError] = useState("");
   const [accountLabel, setAccountLabel] = useState("Sign in");
   const [userId, setUserId] = useState<string | null>(null);
+  const [urlReady, setUrlReady] = useState(false);
+  const searchRequest = useRef(0);
+  const historyMode = useRef<"replace" | "push">("replace");
+  const facetGame = useRef("");
+  const q = filters.q;
+  const game = filters.game;
+  const lane = filters.lane;
+  const productType = filters.productType;
+  const language = filters.language;
+  const condition = filters.condition;
+  const rarity = filters.rarity;
+  const setName = filters.setName;
+  const maxPounds = filters.maxPounds;
+  const minPounds = filters.minPounds;
+  const sort = filters.sort;
+
+  function patchFilters(partial: Partial<MarketFilters>, resetPage = true) {
+    setFilters((current) => ({ ...current, ...partial, page: resetPage ? 1 : (partial.page ?? current.page) }));
+  }
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -86,8 +90,12 @@ export default function Home() {
     if (params.get("checkout") === "cancelled") setNotice("Checkout was cancelled. Your basket is unchanged.");
     if (params.get("basket") === "saved") setNotice("You are signed in. Your basket is still here.");
     if (params.get("added") === "1") setNotice("Added to your basket.");
+    const next = readMarketFilters(params);
+    setFilters(next);
+    setQInput(next.q);
     setCart(readBasket());
     setCartReady(true);
+    setUrlReady(true);
   }, []);
 
   useEffect(() => {
@@ -103,22 +111,84 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    fetch("/api/products")
+    const timer = window.setTimeout(() => {
+      setFilters((current) => current.q === qInput ? current : { ...current, q: qInput, page: 1 });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [qInput]);
+
+  useEffect(() => {
+    if (!urlReady) return;
+    const params = writeMarketFilters(filters, new URLSearchParams(window.location.search));
+    const query = params.toString();
+    const next = `${window.location.pathname}${query ? `?${query}` : ""}`;
+    const current = `${window.location.pathname}${window.location.search}`;
+    if (next === current) return;
+    window.history[historyMode.current === "replace" ? "replaceState" : "pushState"](null, "", next);
+    historyMode.current = "push";
+  }, [filters, urlReady]);
+
+  useEffect(() => {
+    function onPop() {
+      historyMode.current = "replace";
+      const next = readMarketFilters(new URLSearchParams(window.location.search));
+      setFilters(next);
+      setQInput(next.q);
+    }
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  useEffect(() => {
+    if (!urlReady) return;
+    const requestId = ++searchRequest.current;
+    const controller = new AbortController();
+    setSearching(true);
+    const params = writeMarketFilters(filters);
+    if (filtersAreHome(filters)) params.set("rails", "1");
+    if (facetGame.current !== filters.game) {
+      params.set("facets", "1");
+      facetGame.current = filters.game;
+    }
+    fetch(`/api/products?${params.toString()}`, { signal: controller.signal })
       .then(async (response) => {
+        if (requestId !== searchRequest.current) return;
         if (!response.ok) {
           setSource("unavailable");
+          setSearching(false);
           return;
         }
         const data = await response.json();
-        if (!Array.isArray(data.products)) {
+        if (!Array.isArray(data.groups)) {
           setSource("unavailable");
+          setSearching(false);
           return;
         }
-        setProducts(data.products);
+        setGroups(data.groups);
+        setTotalGroups(Number(data.totalGroups) || 0);
+        setTotalListings(Number(data.totalListings) || 0);
+        setSuggestions(Array.isArray(data.suggestions) ? data.suggestions.filter((item: unknown) => typeof item === "string") : []);
+        if (data.rails) setRails({
+          recent: Array.isArray(data.rails.recent) ? data.rails.recent : [],
+          underFive: Array.isArray(data.rails.underFive) ? data.rails.underFive : [],
+          sealed: Array.isArray(data.rails.sealed) ? data.rails.sealed : [],
+          popularSets: Array.isArray(data.rails.popularSets) ? data.rails.popularSets : []
+        });
+        if (data.facets) {
+          setFacetRarities(Array.isArray(data.facets.rarities) ? data.facets.rarities : []);
+          setFacetSets(Array.isArray(data.facets.sets) ? data.facets.sets : []);
+        }
         setSource("live");
+        setSearching(false);
       })
-      .catch(() => setSource("unavailable"));
-  }, []);
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        if (requestId !== searchRequest.current) return;
+        setSource("unavailable");
+        setSearching(false);
+      });
+    return () => controller.abort();
+  }, [filters, urlReady]);
 
   useEffect(() => {
     setCheckoutError("");
@@ -126,23 +196,34 @@ export default function Home() {
 
   useEffect(() => {
     if (!cartReady) return;
-    if (source !== "live") {
+    const ids = Object.entries(cart).filter(([, qty]) => qty > 0).map(([id]) => id);
+    if (ids.length === 0) {
+      setBasketItems([]);
       localStorage.setItem(BASKET_KEY, JSON.stringify(cart));
       return;
     }
-    const next: Record<string, number> = {};
-    for (const [id, qty] of Object.entries(cart)) {
-      const product = products.find((item) => item.id === id);
-      if (!product || product.stock <= 0) continue;
-      next[id] = Math.min(qty, product.stock);
-    }
-    const same = Object.keys(next).length === Object.keys(cart).length && Object.entries(next).every(([id, qty]) => cart[id] === qty);
-    if (!same) {
-      setCart(next);
-      return;
-    }
-    localStorage.setItem(BASKET_KEY, JSON.stringify(next));
-  }, [cart, cartReady, source, products]);
+    const controller = new AbortController();
+    fetch(`/api/products?ids=${ids.join(",")}`, { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const data = await response.json();
+        const rows = Array.isArray(data.products) ? data.products as Product[] : [];
+        setBasketItems(rows);
+        const next: Record<string, number> = {};
+        for (const [id, qty] of Object.entries(cart)) {
+          const product = rows.find((item) => item.id === id);
+          if (!product || product.stock <= 0) continue;
+          next[id] = Math.min(qty, product.stock);
+        }
+        const same = Object.keys(next).length === Object.keys(cart).length && Object.entries(next).every(([id, qty]) => cart[id] === qty);
+        if (!same) setCart(next);
+        else localStorage.setItem(BASKET_KEY, JSON.stringify(next));
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+      });
+    return () => controller.abort();
+  }, [cart, cartReady]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -192,7 +273,7 @@ export default function Home() {
       for (const [id, qty] of Object.entries(cart)) if (qty > 0) wanted.add(id);
     }
     for (const id of wanted) {
-      const product = products.find((item) => item.id === id);
+      const product = basketItems.find((item) => item.id === id) ?? groups.flatMap((group) => group.offers ?? [group.product]).find((item) => item.id === id) ?? rails.recent.find((item) => item.id === id);
       if (!product || !product.seller_name || !product.seller_business || sellerLoads.current.has(id)) continue;
       sellerLoads.current.add(id);
       fetch(`/api/products/${id}`)
@@ -205,94 +286,39 @@ export default function Home() {
           setSellerFacts((current) => ({ ...current, [id]: null }));
         });
     }
-  }, [selectedId, basketOpen, cart, products]);
+  }, [selectedId, basketOpen, cart, basketItems, groups, rails.recent]);
+
+  useEffect(() => {
+    if (!selectedId) {
+      setMates([]);
+      return;
+    }
+    const controller = new AbortController();
+    setOfferPage(1);
+    fetch(`/api/products?listing=${selectedId}&offerPage=1`, { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const data = await response.json();
+        setMates(Array.isArray(data.mates) ? data.mates : []);
+        if (data.group?.offers) {
+          setOffersTotal(Number(data.group.offersTotal) || data.group.offers.length);
+          setGroups((current) => current.map((group) => group.product.id === selectedId || group.offers?.some((offer) => offer.id === selectedId) ? { ...group, offers: data.group.offers } : group));
+        }
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+      });
+    return () => controller.abort();
+  }, [selectedId]);
 
   const sets = useMemo(() => {
     const languages = languagesFor(game);
     const known = (setsReady ? knownSets : []).filter((name) => setMatchesLanguage(name, language, languages));
-    const listed = products.filter((product) => {
-      if (game !== "All games" && product.game !== game) return false;
-      if (languages.length > 1 && language !== "Any language" && cardLanguage(game, product.language) !== language) return false;
-      return Boolean(product.set_name);
-    }).map((product) => product.set_name);
-    const values = new Set([...known, ...listed].filter((value): value is string => Boolean(value)));
+    const values = new Set([...known, ...facetSets].filter((value): value is string => Boolean(value)));
     return ["Any set", ...Array.from(values).sort((a, b) => a.localeCompare(b, "en"))];
-  }, [products, game, language, setsReady, knownSets]);
+  }, [game, language, setsReady, knownSets, facetSets]);
 
-  const rarities = useMemo(() => {
-    const values = new Set(products.map((product) => product.rarity).filter((value): value is string => Boolean(value)));
-    return ["Any rarity", ...Array.from(values).sort()];
-  }, [products]);
-
-  const visible = useMemo(() => {
-    const query = q.trim().toLowerCase();
-    const maxPence = maxPounds.trim() === "" || Number.isNaN(Number(maxPounds))
-      ? Infinity
-      : Math.round(Number(maxPounds) * 100);
-
-    const list = products.filter((product) => {
-      if (product.stock <= 0) return false;
-      if (lane === "graded" && !product.grader) return false;
-      if (lane === "sealed" && !isSealedListing(product)) return false;
-      if (lane === "singles" && (Boolean(product.grader) || isSealedListing(product))) return false;
-      if (lane === "sports" && !SPORTS_GAMES.has(product.game)) return false;
-      if (productType === "Graded" && !product.grader) return false;
-      if (productType === "Sealed" && product.product_type !== "sealed" && !isSealedListing(product)) return false;
-      if (productType === "Bundle" && (product.bundle_size ?? 1) <= 1 && product.product_type !== "bundle") return false;
-      if (productType === "Single" && (Boolean(product.grader) || isSealedListing(product) || (product.bundle_size ?? 1) > 1 || product.product_type === "sealed" || product.product_type === "bundle")) return false;
-      if (game !== "All games" && product.game !== game) return false;
-      if (languagesFor(game).length > 1 && language !== "Any language" && cardLanguage(game, product.language) !== language) return false;
-      if (condition === "Graded" && !product.grader) return false;
-      if (condition !== "Any condition" && condition !== "Graded" && product.condition !== condition && conditionNote(product.condition) !== condition) return false;
-      if (rarity !== "Any rarity" && (product.rarity || "Unspecified") !== rarity) return false;
-      if (setName !== "Any set" && product.set_name !== setName) return false;
-      if (product.price_pence > maxPence) return false;
-      if (!query) return true;
-      const haystack = [product.name, product.set_name, product.card_number, product.rarity, product.game, product.language, product.finish]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      return haystack.includes(query);
-    });
-
-    return list.sort((a, b) => {
-      if (sort === "price-desc") return b.price_pence - a.price_pence;
-      if (sort === "name") return a.name.localeCompare(b.name) || a.price_pence - b.price_pence;
-      if (sort === "stock") return b.stock - a.stock;
-      return a.price_pence - b.price_pence;
-    });
-  }, [products, q, game, lane, productType, language, condition, rarity, setName, maxPounds, sort]);
-
-  const groups = useMemo(() => {
-    const grouped = new Map<string, Product[]>();
-    for (const product of visible) {
-      const catalogueLanguage = "catalogue_language" in product ? product.catalogue_language : undefined;
-      const key = product.catalogue_id && (catalogueLanguage === undefined || listingBelongsOnCard(catalogueLanguage, product.language))
-        ? product.catalogue_id
-        : `listing:${product.id}`;
-      const rows = grouped.get(key) ?? [];
-      rows.push(product);
-      grouped.set(key, rows);
-    }
-    return [...grouped.values()].map((rows) => {
-      const sorted = [...rows].sort((a, b) => a.price_pence - b.price_pence);
-      const cheapest = sorted[0];
-      const sellers = new Set(rows.map((product) => product.seller_id || "shop")).size;
-      return {
-        key: cheapest.catalogue_id || cheapest.id,
-        slug: cheapest.catalogue_slug || null,
-        product: cheapest.catalogue_slug && cheapest.image_url ? cheapest : { ...cheapest, image_url: cheapest.image_url },
-        sellers,
-        stock: rows.reduce((sum, product) => sum + product.stock, 0),
-        low: cheapest.price_pence
-      };
-    }).sort((a, b) => {
-      if (sort === "price-desc") return b.low - a.low;
-      if (sort === "name") return a.product.name.localeCompare(b.product.name, "en");
-      if (sort === "stock") return b.stock - a.stock;
-      return a.low - b.low;
-    });
-  }, [visible, sort]);
+  const rarities = useMemo(() => ["Any rarity", ...facetRarities], [facetRarities]);
 
   function openGroup(group: { slug: string | null; product: Product }) {
     if (group.slug) {
@@ -302,27 +328,21 @@ export default function Home() {
     openListing(group.product.id);
   }
 
-  const selected = products.find((product) => product.id === selectedId) ?? null;
-  const cheapMates = selected && selected.price_pence <= 500 && saleCondition(selected.condition) != null
-    ? products
-        .filter((product) => product.id !== selected.id && product.stock > 0 && (product.seller_id || "shop") === (selected.seller_id || "shop") && product.price_pence <= 500 && saleCondition(product.condition) != null)
-        .sort((a, b) => a.price_pence - b.price_pence)
-        .slice(0, 6)
-    : [];
-  const postageNote = selected && selected.price_pence <= 500 && saleCondition(selected.condition) != null ? postageForSeller(products, cart, selected) : null;
+  const catalogue = [...groups.flatMap((group) => group.offers?.length ? group.offers : [group.product]), ...rails.recent, ...rails.underFive, ...rails.sealed, ...basketItems];
+  const selected = catalogue.find((product) => product.id === selectedId) ?? null;
+  const cheapMates = mates;
+  const postageNote = selected && selected.price_pence <= 500 && saleCondition(selected.condition) != null ? postageForSeller(basketItems, cart, selected) : null;
   const copies = selected
-    ? products
-        .filter((product) => product.stock > 0 && product.name === selected.name && product.game === selected.game && sameListingLanguage(product.game, product.language, selected.language))
-        .sort((a, b) => a.price_pence - b.price_pence)
+    ? (groups.find((group) => group.product.id === selected.id || group.offers?.some((offer) => offer.id === selected.id))?.offers ?? [selected])
     : [];
 
   const count = Object.values(cart).reduce((sum, qty) => sum + qty, 0);
-  const total = products.reduce((sum, product) => sum + (cart[product.id] || 0) * product.price_pence, 0);
-  const sellersReady = products.filter((product) => cart[product.id] && product.seller_name && product.seller_business).every((product) => sellerFacts[product.id] !== undefined);
+  const total = basketItems.reduce((sum, product) => sum + (cart[product.id] || 0) * product.price_pence, 0);
+  const sellersReady = basketItems.filter((product) => cart[product.id] && product.seller_name && product.seller_business).every((product) => sellerFacts[product.id] !== undefined);
   function sellerLine(product: Product) {
     return describeSeller(product, sellerFacts[product.id]);
   }
-  const postageGroups = [...products.filter((product) => cart[product.id]).reduce((groups, product) => {
+  const postageGroups = [...basketItems.filter((product) => cart[product.id]).reduce((groups, product) => {
     const key = product.seller_id || "shop";
     const current = groups.get(key) ?? { name: product.seller_name || "GrandmasterTCG", cards: [] as ParcelCard[] };
     current.cards.push({
@@ -339,35 +359,23 @@ export default function Home() {
     return { name: group.name, label: quote.label, pence: quote.pence };
   });
   const postage = postageGroups.reduce((sum, group) => sum + group.pence, 0);
-  const overCover = [...products.filter((product) => cart[product.id]).reduce((groups, product) => {
+  const overCover = [...basketItems.filter((product) => cart[product.id]).reduce((groups, product) => {
     const key = product.seller_id || "shop";
     groups.set(key, (groups.get(key) ?? 0) + product.price_pence * (cart[product.id] || 0));
     return groups;
   }, new Map<string, number>()).values()].some((pence) => pence > MAX_CARD_PENCE);
-  const fee = commissionOnBasket(products.reduce((sum, product) => sum + product.price_pence * (cart[product.id] || 0), 0));
-  const ownInBasket = products.filter((product) => cart[product.id] && userId && product.seller_id === userId);
-  const recent = products.filter((product) => product.stock > 0).slice(0, 8);
-  const sealedListings = products.filter((product) => product.stock > 0 && isSealedListing(product));
-  const underFive = products
-    .filter((product) => product.stock > 0 && product.price_pence <= 500)
-    .sort((a, b) => a.price_pence - b.price_pence)
-    .slice(0, 8);
-  const popularSets = useMemo(() => {
-    const counts = new Map<string, { name: string; game: string; count: number }>();
-    for (const product of products) {
-      if (product.stock <= 0 || !product.set_name) continue;
-      const key = `${product.game}\u0000${product.set_name}`;
-      const current = counts.get(key) ?? { name: product.set_name, game: product.game, count: 0 };
-      current.count += 1;
-      counts.set(key, current);
-    }
-    return [...counts.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "en")).slice(0, 8);
-  }, [products]);
-  const homeBrowse = source === "live" && lane === "all" && game === "All games" && !q.trim() && language === "Any language" && condition === "Any condition" && rarity === "Any rarity" && setName === "Any set" && maxPounds.trim() === "";
+  const fee = commissionOnBasket(basketItems.reduce((sum, product) => sum + product.price_pence * (cart[product.id] || 0), 0));
+  const ownInBasket = basketItems.filter((product) => cart[product.id] && userId && product.seller_id === userId);
+  const recent = rails.recent;
+  const sealedListings = rails.sealed;
+  const underFive = rails.underFive;
+  const popularSets = rails.popularSets;
+  const homeBrowse = source === "live" && filtersAreHome(filters);
   const otherGames = GAMES.filter((item) => item !== "All games" && !FEATURED_GAMES.includes(item as (typeof FEATURED_GAMES)[number]));
 
   function otherCopies(product: Product) {
-    return products.filter((item) => item.id !== product.id && item.stock > 0 && item.name === product.name && item.game === product.game && sameListingLanguage(product.game, item.language, product.language)).length;
+    const group = groups.find((item) => item.product.id === product.id || item.offers?.some((offer) => offer.id === product.id));
+    return group ? Math.max(0, group.listings - 1) : 0;
   }
 
   function add(product: Product) {
@@ -388,19 +396,24 @@ export default function Home() {
   }
 
   function chooseGame(item: string) {
-    setGame(item);
-    setSetName("Any set");
+    patchFilters({
+      game: item,
+      setName: "Any set",
+      lane: item === "All games" ? lane : "all",
+      language: language !== "Any language" && !languagesFor(item).includes(language) ? "Any language" : language,
+      condition: (POKEMON_NOTES as readonly string[]).includes(condition) && item !== "Pokémon" && item !== "All games" ? "Any condition" : condition
+    });
     setGamesOpen(false);
     setNavOpen(false);
-    if (item !== "All games") setLane("all");
-    if (language !== "Any language" && !languagesFor(item).includes(language)) setLanguage("Any language");
-    if ((POKEMON_NOTES as readonly string[]).includes(condition) && item !== "Pokémon" && item !== "All games") setCondition("Any condition");
   }
 
-  function chooseLane(next: Lane) {
-    setLane(next);
+  function chooseLane(next: MarketFilters["lane"]) {
     setNavOpen(false);
-    if (next === "sports" && game !== "All games" && !SPORTS_GAMES.has(game)) chooseGame("All games");
+    if (next === "sports" && game !== "All games" && !SPORTS_GAMES.includes(game as (typeof SPORTS_GAMES)[number])) {
+      patchFilters({ lane: next, game: "All games" });
+      return;
+    }
+    patchFilters({ lane: next });
   }
 
   function openListing(id: string) {
@@ -409,17 +422,12 @@ export default function Home() {
   }
 
   function resetFilters() {
-    setQ("");
-    setLane("all");
-    setProductType("Any type");
-    setGame("All games");
-    setLanguage("Any language");
-    setCondition("Any condition");
-    setRarity("Any rarity");
-    setSetName("Any set");
-    setMaxPounds("");
-    setSort("price-asc");
+    setQInput("");
+    setFilters(defaultMarketFilters());
   }
+
+  const pageCount = Math.max(1, Math.ceil(totalGroups / filters.pageSize));
+  const pageNumbers = [...new Set([1, pageCount, filters.page - 2, filters.page - 1, filters.page, filters.page + 1, filters.page + 2])].filter((number) => number >= 1 && number <= pageCount).sort((a, b) => a - b);
 
   async function checkout() {
     setBusy(true);
@@ -472,9 +480,10 @@ export default function Home() {
           <label className="mk-search">
             <span className="sr">Search cards, sets or collector numbers</span>
             <input
-              value={q}
-              onChange={(event) => setQ(event.target.value)}
+              value={qInput}
+              onChange={(event) => setQInput(event.target.value)}
               placeholder="Search cards, sets or collector numbers"
+              aria-controls="search-suggestions"
             />
           </label>
           <div className="mk-nav-actions">
@@ -523,11 +532,22 @@ export default function Home() {
           <label className="mk-search mk-search-hero">
             <span className="sr">Search cards, sets or collector numbers</span>
             <input
-              value={q}
-              onChange={(event) => setQ(event.target.value)}
+              value={qInput}
+              onChange={(event) => setQInput(event.target.value)}
               placeholder="Search cards, sets or collector numbers"
+              aria-controls="search-suggestions"
+              aria-autocomplete="list"
             />
           </label>
+          {suggestions.length > 0 && qInput.trim().length >= 2 && (
+            <ul id="search-suggestions" className="mk-suggest" role="listbox" aria-label="Search suggestions">
+              {suggestions.map((name) => (
+                <li key={name} role="option">
+                  <button type="button" onClick={() => { setQInput(name); setFilters((current) => ({ ...current, q: name, page: 1 })); }}>{name}</button>
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="mk-hero-actions">
             <a className="mk-cta" href="#market">Buy cards</a>
             <a className="mk-cta mk-cta-gold" href={userId ? "/account" : "/signup"}>Start selling</a>
@@ -569,7 +589,7 @@ export default function Home() {
             <h2>Popular sets</h2>
             <div className="mk-rail-row">
               {popularSets.map((item) => (
-                <button key={`${item.game}-${item.name}`} type="button" onClick={() => { chooseGame(item.game); setSetName(item.name); }}>
+                <button key={`${item.game}-${item.name}`} type="button" onClick={() => patchFilters({ game: item.game, setName: item.name, lane: "all" })}>
                   <strong>{item.name}</strong>
                   <span>{gameLabel(item.game)}</span>
                   <b>{item.count} listing{item.count === 1 ? "" : "s"}</b>
@@ -622,8 +642,10 @@ export default function Home() {
                 Language
                 <select value={language} onChange={(event) => {
                   const next = event.target.value;
-                  setLanguage(next);
-                  if (setName !== "Any set" && !setMatchesLanguage(setName, next, languagesFor(game))) setSetName("Any set");
+                  patchFilters({
+                    language: next,
+                    setName: setName !== "Any set" && !setMatchesLanguage(setName, next, languagesFor(game)) ? "Any set" : setName
+                  });
                 }}>
                   <option>Any language</option>
                   {languagesFor(game).map((item) => <option key={item}>{item}</option>)}
@@ -632,27 +654,31 @@ export default function Home() {
             )}
             <label>
               Condition
-              <select value={condition} onChange={(event) => setCondition(event.target.value)}>
+              <select value={condition} onChange={(event) => patchFilters({ condition: event.target.value })}>
                 {(game === "Pokémon" || game === "All games" ? [...CONDITIONS, ...POKEMON_NOTES] : CONDITIONS).map((item) => <option key={item}>{item}</option>)}
               </select>
             </label>
             <label>
               Set
-              <select value={sets.includes(setName) ? setName : "Any set"} onChange={(event) => setSetName(event.target.value)}>
+              <select value={sets.includes(setName) ? setName : "Any set"} onChange={(event) => patchFilters({ setName: event.target.value })}>
                 {sets.map((item) => <option key={item}>{item}</option>)}
               </select>
             </label>
             <label>
               Rarity
-              <select value={rarity} onChange={(event) => setRarity(event.target.value)}>
+              <select value={rarity} onChange={(event) => patchFilters({ rarity: event.target.value })}>
                 {rarities.map((item) => <option key={item}>{item}</option>)}
               </select>
             </label>
             <label>
               Product type
-              <select value={productType} onChange={(event) => setProductType(event.target.value)}>
+              <select value={productType} onChange={(event) => patchFilters({ productType: event.target.value })}>
                 {["Any type", "Single", "Graded", "Sealed", "Bundle"].map((item) => <option key={item}>{item}</option>)}
               </select>
+            </label>
+            <label>
+              Min price (£)
+              <input inputMode="decimal" value={minPounds} placeholder="Any" onChange={(event) => patchFilters({ minPounds: event.target.value })} />
             </label>
             <label>
               Max price (£)
@@ -660,8 +686,24 @@ export default function Home() {
                 inputMode="decimal"
                 value={maxPounds}
                 placeholder="Any"
-                onChange={(event) => setMaxPounds(event.target.value)}
+                onChange={(event) => patchFilters({ maxPounds: event.target.value })}
               />
+            </label>
+            <label>
+              Finish
+              <input value={filters.finish} placeholder="Any" onChange={(event) => patchFilters({ finish: event.target.value })} />
+            </label>
+            <label>
+              Edition
+              <input value={filters.edition} placeholder="Any" onChange={(event) => patchFilters({ edition: event.target.value })} />
+            </label>
+            <label>
+              Grading company
+              <input value={filters.grader} placeholder="Any" onChange={(event) => patchFilters({ grader: event.target.value })} />
+            </label>
+            <label>
+              Grade
+              <input value={filters.grade} placeholder="Any" onChange={(event) => patchFilters({ grade: event.target.value })} />
             </label>
             <ul className="mk-promise">
               <li>Condition written in full, not a code</li>
@@ -670,11 +712,11 @@ export default function Home() {
             </ul>
           </aside>
 
-          <section className="mk-results" id="market">
+          <section className="mk-results" id="market" aria-busy={searching}>
             <div className="mk-toolbar">
               <div>
                 <h2>{marketTitle}</h2>
-                <p>{groups.length} card{groups.length === 1 ? "" : "s"} · {visible.length} listing{visible.length === 1 ? "" : "s"}</p>
+                <p>{searching || source === "loading" ? "Loading results." : source !== "live" ? "Results are unavailable." : `${totalGroups} card${totalGroups === 1 ? "" : "s"} · ${totalListings} listing${totalListings === 1 ? "" : "s"}`}</p>
               </div>
               <div className="mk-toolbar-actions">
                 <button className="mk-text-btn" onClick={() => setFiltersOpen((open) => !open)}>
@@ -682,11 +724,19 @@ export default function Home() {
                 </button>
                 <label>
                   <span className="sr">Sort</span>
-                  <select value={sort} onChange={(event) => setSort(event.target.value as SortKey)}>
+                  <select value={sort} onChange={(event) => patchFilters({ sort: event.target.value as MarketSort })}>
+                    <option value="relevance">Relevance</option>
                     <option value="price-asc">Price: low to high</option>
                     <option value="price-desc">Price: high to low</option>
+                    <option value="newest">Recently listed</option>
                     <option value="name">Name</option>
                     <option value="stock">Most in stock</option>
+                  </select>
+                </label>
+                <label>
+                  <span className="sr">Results per page</span>
+                  <select value={String(filters.pageSize)} onChange={(event) => patchFilters({ pageSize: Number(event.target.value) })}>
+                    {PAGE_SIZES.map((size) => <option key={size} value={size}>{size} per page</option>)}
                   </select>
                 </label>
                 <div className="mk-view" role="group" aria-label="Layout">
@@ -695,8 +745,20 @@ export default function Home() {
                 </div>
               </div>
             </div>
+            {!filtersAreHome(filters) && (
+              <div className="mk-suggest" aria-label="Active filters">
+                {filters.q ? <button type="button" onClick={() => { setQInput(""); patchFilters({ q: "" }); }}>{filters.q} ×</button> : null}
+                {filters.game !== "All games" ? <button type="button" onClick={() => patchFilters({ game: "All games" })}>{filters.game} ×</button> : null}
+                {filters.lane !== "all" ? <button type="button" onClick={() => patchFilters({ lane: "all" })}>{filters.lane} ×</button> : null}
+                {filters.language !== "Any language" ? <button type="button" onClick={() => patchFilters({ language: "Any language" })}>{filters.language} ×</button> : null}
+                {filters.condition !== "Any condition" ? <button type="button" onClick={() => patchFilters({ condition: "Any condition" })}>{filters.condition} ×</button> : null}
+                {filters.setName !== "Any set" ? <button type="button" onClick={() => patchFilters({ setName: "Any set" })}>{filters.setName} ×</button> : null}
+                {filters.rarity !== "Any rarity" ? <button type="button" onClick={() => patchFilters({ rarity: "Any rarity" })}>{filters.rarity} ×</button> : null}
+                <button type="button" onClick={resetFilters}>Clear filters</button>
+              </div>
+            )}
 
-            {source !== "live" ? null : visible.length === 0 ? (
+            {source === "loading" || (searching && groups.length === 0) ? <p className="mk-banner">Loading results.</p> : source !== "live" ? null : totalGroups === 0 ? (
               <div className="mk-empty">
                 <p>{homeBrowse ? "No cards are listed right now." : "No listings match those filters."}</p>
                 <button onClick={resetFilters}>Clear filters</button>
@@ -757,6 +819,18 @@ export default function Home() {
                   </article>
                 ))}
               </div>
+            )}
+            {source === "live" && totalGroups > filters.pageSize && (
+              <nav className="mk-pages" aria-label="Pages">
+                <button type="button" disabled={filters.page <= 1} onClick={() => patchFilters({ page: filters.page - 1 }, false)}>Previous</button>
+                {pageNumbers.map((number, index) => (
+                  <span key={number}>
+                    {index > 0 && pageNumbers[index - 1] !== number - 1 ? <span aria-hidden="true">…</span> : null}
+                    <button type="button" aria-current={number === filters.page ? "page" : undefined} onClick={() => patchFilters({ page: number }, false)}>{number}</button>
+                  </span>
+                ))}
+                <button type="button" disabled={filters.page >= pageCount} onClick={() => patchFilters({ page: filters.page + 1 }, false)}>Next</button>
+              </nav>
             )}
           </section>
         </div>
@@ -826,7 +900,7 @@ export default function Home() {
               </div>
               <button className="mk-add" onClick={() => add(selected)}>Add to basket</button>
             </div>
-            {copies.length > 1 && (
+            {copies.length > 0 && (
               <div className="mk-copies">
                 <h3>All copies of this card</h3>
                 {copies.map((copy) => (
@@ -836,6 +910,24 @@ export default function Home() {
                     <b>{gbp(copy.price_pence)}</b>
                   </button>
                 ))}
+                {copies.length < offersTotal && (
+                  <button type="button" onClick={() => {
+                    const nextPage = offerPage + 1;
+                    fetch(`/api/products?listing=${selected.id}&offerPage=${nextPage}`)
+                      .then(async (response) => {
+                        if (!response.ok) return;
+                        const data = await response.json();
+                        const more = Array.isArray(data.group?.offers) ? data.group.offers as Product[] : [];
+                        setOfferPage(nextPage);
+                        setGroups((current) => current.map((group) => {
+                          if (group.product.id !== selected.id && !group.offers?.some((offer) => offer.id === selected.id)) return group;
+                          const seen = new Set((group.offers ?? []).map((offer) => offer.id));
+                          return { ...group, offers: [...(group.offers ?? []), ...more.filter((offer) => !seen.has(offer.id))] };
+                        }));
+                      })
+                      .catch(() => undefined);
+                  }}>Load more sellers</button>
+                )}
               </div>
             )}
           </aside>
@@ -852,7 +944,7 @@ export default function Home() {
             ) : (
               <>
                 <ul>
-                  {products.filter((product) => cart[product.id]).map((product) => (
+                  {basketItems.filter((product) => cart[product.id]).map((product) => (
                     <li key={product.id}>
                       <div>
                         <strong>{product.name}{bundleSize(product.bundle_size) > 1 ? ` · ${bundleSize(product.bundle_size)} cards` : ""}</strong>

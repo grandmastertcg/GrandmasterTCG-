@@ -1,10 +1,36 @@
 import { NextRequest, NextResponse } from "next/server";
 import { conditionLabel } from "@/lib/catalog";
+import {
+  marketPayload,
+  MAX_BASKET_IDS,
+  readMarketFilters,
+  type MarketGroup,
+  type MarketOffer
+} from "@/lib/market-query";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { supabaseAdmin } from "@/lib/supabase";
 
-async function completedParcelCounts(db: ReturnType<typeof supabaseAdmin>) {
-  const loaded = await db.from("shipments").select("seller_id,seller_key").is("refunded_at", null).or("received_at.not.is.null,delivered_at.not.is.null,transfer_id.not.is.null,released_at.not.is.null");
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function missingSearch(message: string) {
+  return /market_search|market_offer|market_text_ids/i.test(message) && /does not exist|schema cache|could not find|relation/i.test(message);
+}
+
+function labelled(product: MarketOffer): MarketOffer {
+  return { ...product, condition: conditionLabel(product.condition) };
+}
+
+function labelGroup(group: MarketGroup): MarketGroup {
+  return {
+    ...group,
+    product: labelled(group.product),
+    offers: (group.offers ?? []).map(labelled)
+  };
+}
+
+async function parcelCounts(db: ReturnType<typeof supabaseAdmin>, sellerIds: string[]) {
+  if (sellerIds.length === 0) return new Map<string, number>();
+  const loaded = await db.from("shipments").select("seller_id,seller_key").is("refunded_at", null).or("received_at.not.is.null,delivered_at.not.is.null,transfer_id.not.is.null,released_at.not.is.null").in("seller_id", sellerIds);
   if (loaded.error) return null;
   const counts = new Map<string, number>();
   for (const row of loaded.data ?? []) {
@@ -15,58 +41,73 @@ async function completedParcelCounts(db: ReturnType<typeof supabaseAdmin>) {
   return counts;
 }
 
+function applyCounts<T extends { seller_id?: string | null; completed_parcels?: number }>(rows: T[], counts: Map<string, number> | null) {
+  if (!counts) return rows;
+  return rows.map((row) => ({ ...row, completed_parcels: counts.get(row.seller_id || "shop") ?? 0 }));
+}
+
+function applyGroupCounts(groups: MarketGroup[], counts: Map<string, number> | null) {
+  return groups.map((group) => ({
+    ...labelGroup(group),
+    product: applyCounts([group.product], counts)[0],
+    offers: applyCounts(group.offers ?? [], counts)
+  }));
+}
+
 export async function GET(request: NextRequest) {
   try {
     const limited = await enforceRateLimit(request, "market-read");
     if (limited) return limited;
     const db = supabaseAdmin();
-    const listed = "id,name,game,set_name,card_number,rarity,condition,grader,grade,cert_number,price_pence,image_url,back_image_url,stock,description,seller_id,seller_name,seller_business,language";
-    const withCatalogue = await db.from("products").select(`${listed},postage_size,bundle_size,catalogue_id,catalogue_cards(slug,finish,edition,product_type,set_code,image_url,language)`).eq("active", true).gt("stock", 0).order("created_at", { ascending: false });
-    const full = withCatalogue.error && /language/.test(withCatalogue.error.message)
-      ? await db.from("products").select(`${listed},postage_size,bundle_size,catalogue_id,catalogue_cards(slug,finish,edition,product_type,set_code,image_url)`).eq("active", true).gt("stock", 0).order("created_at", { ascending: false })
-      : withCatalogue.error && /catalogue/.test(withCatalogue.error.message)
-      ? await db.from("products").select(`${listed},postage_size,bundle_size`).eq("active", true).gt("stock", 0).order("created_at", { ascending: false })
-      : withCatalogue;
-    const withSeller = full.error && /bundle_size|postage_size/.test(full.error.message)
-      ? await db.from("products").select(listed).eq("active", true).gt("stock", 0).order("created_at", { ascending: false })
-      : full;
-    if (withSeller.error && /seller_id|seller_name|seller_business|grader|grade|cert_number|back_image_url|language/.test(withSeller.error.message)) {
-      const fallback = await db.from("products").select("id,name,game,set_name,card_number,rarity,condition,price_pence,image_url,stock,description").eq("active", true).gt("stock", 0).order("created_at", { ascending: false });
-      if (fallback.error) throw fallback.error;
+    const params = request.nextUrl.searchParams;
+    const ids = (params.get("ids") ?? "").split(",").map((id) => id.trim()).filter((id) => UUID.test(id)).slice(0, MAX_BASKET_IDS);
+    const listing = params.get("listing");
+    const filters = readMarketFilters(params);
+    const home = params.get("rails") === "1";
+    const facets = params.get("facets") === "1";
+    const offerPage = Math.max(1, Number(params.get("offerPage")) || 1);
+    const payload = ids.length
+      ? { ids }
+      : listing && UUID.test(listing)
+        ? { listing, offerPage, offerPageSize: 24 }
+        : marketPayload(filters, { rails: home, facets });
+
+    const searched = await db.rpc("market_search", { payload });
+    if (searched.error && missingSearch(searched.error.message)) {
       return NextResponse.json(
-        { products: (fallback.data ?? []).map((product) => ({ ...product, condition: conditionLabel(product.condition) })) },
-        { headers: { "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60" } }
+        { error: "Marketplace search is not available yet. Please try again shortly.", groups: [], products: [], totalGroups: 0, totalListings: 0 },
+        { status: 503, headers: { "Cache-Control": "no-store" } }
       );
     }
-    if (withSeller.error) throw withSeller.error;
+    if (searched.error) throw searched.error;
 
-    const counts = await completedParcelCounts(db);
+    const body = searched.data ?? {};
+    if (Array.isArray(body.products)) {
+      const counts = await parcelCounts(db, body.products.map((product: MarketOffer) => product.seller_id).filter(Boolean));
+      return NextResponse.json({ products: applyCounts(body.products.map(labelled), counts) }, { headers: { "Cache-Control": "no-store" } });
+    }
+    if (listing) {
+      const group = body.group ? applyGroupCounts([body.group], await parcelCounts(db, [body.group.product?.seller_id].filter(Boolean)))[0] : null;
+      const sellerId = group?.product.seller_id;
+      let mates: MarketOffer[] = [];
+      if (sellerId) {
+        const loaded = await db.from("products").select("id,name,game,set_name,card_number,condition,grader,price_pence,image_url,stock,seller_id,seller_name,postage_size,bundle_size,language").eq("seller_id", sellerId).eq("active", true).gt("stock", 0).lte("price_pence", 500).neq("id", listing).order("price_pence").limit(12);
+        mates = ((loaded.data ?? []) as MarketOffer[]).filter((product) => !product.grader).slice(0, 6).map(labelled);
+      }
+      return NextResponse.json({ group, mates }, { headers: { "Cache-Control": "no-store" } });
+    }
+
+    const groups = Array.isArray(body.groups) ? body.groups as MarketGroup[] : [];
+    const sellerIds = groups.flatMap((group) => [group.product, ...(group.offers ?? [])].map((product) => product?.seller_id)).filter((id): id is string => Boolean(id));
+    const counted = applyGroupCounts(groups, await parcelCounts(db, sellerIds));
     return NextResponse.json({
-      products: (withSeller.data ?? []).map((product) => {
-        const linked = "catalogue_cards" in product ? product.catalogue_cards : null;
-        const catalogue = Array.isArray(linked) ? linked[0] : linked;
-        const { catalogue_cards: _catalogue, ...row } = product as typeof product & { catalogue_cards?: unknown };
-        return {
-          ...row,
-          condition: conditionLabel(product.condition),
-          ...(catalogue && typeof catalogue === "object" ? {
-            catalogue_slug: "slug" in catalogue ? catalogue.slug : null,
-            finish: "finish" in catalogue ? catalogue.finish : null,
-            edition: "edition" in catalogue ? catalogue.edition : null,
-            product_type: "product_type" in catalogue ? catalogue.product_type : null,
-            set_code: "set_code" in catalogue ? catalogue.set_code : null,
-            image_url: product.image_url || ("image_url" in catalogue ? catalogue.image_url : null),
-            ...("language" in catalogue ? { catalogue_language: catalogue.language ?? null } : {})
-          } : {}),
-          ...(counts ? { completed_parcels: counts.get(("seller_id" in product && product.seller_id) || "shop") ?? 0 } : {})
-        };
-      })
-    }, { headers: { "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60" } });
+      ...body,
+      groups: counted
+    }, { headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=30" } });
   } catch (error) {
     console.error("SUPABASE PRODUCTS ERROR:", error);
-
     return NextResponse.json(
-      { products: [] },
+      { error: "The market could not be loaded. Please try again shortly.", groups: [], products: [], totalGroups: 0, totalListings: 0 },
       { status: 503, headers: { "Cache-Control": "no-store" } }
     );
   }

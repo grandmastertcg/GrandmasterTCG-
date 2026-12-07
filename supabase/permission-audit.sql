@@ -79,6 +79,33 @@ begin
     end if;
   end if;
 
+  if to_regprocedure('public.market_search(jsonb)') is not null then
+    if has_function_privilege('anon', 'public.market_search(jsonb)', 'EXECUTE')
+       or has_function_privilege('authenticated', 'public.market_search(jsonb)', 'EXECUTE')
+       or has_function_privilege('anon', 'public.market_offer(public.products, public.catalogue_cards)', 'EXECUTE')
+       or has_function_privilege('authenticated', 'public.market_offer(public.products, public.catalogue_cards)', 'EXECUTE')
+       or has_function_privilege('anon', 'public.market_facets(text)', 'EXECUTE')
+       or has_function_privilege('authenticated', 'public.market_facets(text)', 'EXECUTE')
+       or has_function_privilege('anon', 'public.market_rails()', 'EXECUTE')
+       or has_function_privilege('authenticated', 'public.market_rails()', 'EXECUTE') then
+      raise exception 'Shop permission audit failed: a public role can execute market search';
+    end if;
+    if not has_function_privilege('service_role', 'public.market_search(jsonb)', 'EXECUTE')
+       or not has_function_privilege('service_role', 'public.market_offer(public.products, public.catalogue_cards)', 'EXECUTE') then
+      raise exception 'Shop permission audit failed: service_role cannot execute market search';
+    end if;
+  end if;
+
+  if to_regprocedure('public.market_text_ids(text[])') is not null then
+    if has_function_privilege('anon', 'public.market_text_ids(text[])', 'EXECUTE')
+       or has_function_privilege('authenticated', 'public.market_text_ids(text[])', 'EXECUTE') then
+      raise exception 'Shop permission audit failed: a public role can execute market text search';
+    end if;
+    if not has_function_privilege('service_role', 'public.market_text_ids(text[])', 'EXECUTE') then
+      raise exception 'Shop permission audit failed: service_role cannot execute market text search';
+    end if;
+  end if;
+
   if to_regprocedure('public.catalogue_identity_guard()') is not null then
     if has_function_privilege('anon', 'public.catalogue_identity_guard()', 'EXECUTE')
        or has_function_privilege('authenticated', 'public.catalogue_identity_guard()', 'EXECUTE') then

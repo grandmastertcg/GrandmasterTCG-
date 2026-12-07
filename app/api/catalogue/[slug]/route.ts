@@ -63,6 +63,58 @@ export async function GET(request: NextRequest, context: { params: Promise<{ slu
   }
   if (!card.data) return NextResponse.json({ error: "That card is not in the catalogue." }, { status: 404 });
 
+  const params = request.nextUrl.searchParams;
+  const offerPage = Math.max(1, Number(params.get("page")) || 1);
+  const offerPageSize = Number(params.get("size")) === 48 ? 48 : 24;
+  const offerSort = ["price", "condition", "grade", "newest"].includes(params.get("sort") || "") ? params.get("sort") : "price";
+  const minPounds = Number(params.get("min"));
+  const maxPounds = Number(params.get("max"));
+  const searched = await db.rpc("market_search", {
+    payload: {
+      catalogue: card.data.id,
+      offerPage,
+      offerPageSize,
+      offerSort,
+      offerCondition: params.get("condition") || null,
+      offerLanguage: params.get("language") || null,
+      offerGrader: params.get("grader") || null,
+      offerGrade: params.get("grade") || null,
+      offerMinPence: Number.isFinite(minPounds) && params.get("min") ? Math.round(minPounds * 100) : null,
+      offerMaxPence: Number.isFinite(maxPounds) && params.get("max") ? Math.round(maxPounds * 100) : null
+    }
+  });
+  const searchMissing = Boolean(searched.error && /market_search|does not exist|schema cache|could not find/i.test(searched.error.message));
+  if (searched.error && !searchMissing) return NextResponse.json({ error: "The listings could not be loaded." }, { status: 500 });
+  if (!searched.error && Array.isArray(searched.data?.offers)) {
+    const pageOffers = searched.data.offers as Array<{ seller_id?: string | null; condition?: string }>;
+    const counts = await db.from("shipments").select("seller_id,seller_key").is("refunded_at", null).or("received_at.not.is.null,delivered_at.not.is.null,transfer_id.not.is.null,released_at.not.is.null");
+    const completed = new Map<string, number>();
+    if (!counts.error) {
+      for (const row of counts.data ?? []) {
+        const key = row.seller_id || (row.seller_key === "shop" ? "shop" : "");
+        if (!key) continue;
+        completed.set(key, (completed.get(key) ?? 0) + 1);
+      }
+    }
+    const listings = pageOffers.map((product) => ({
+      ...product,
+      condition: conditionLabel(product.condition || ""),
+      completed_parcels: completed.get(product.seller_id || "shop") ?? 0
+    }));
+    const sales = await completedSales(card.data.id);
+    return NextResponse.json({
+      card: card.data,
+      listings,
+      lowPence: searched.data.totalOffers ? searched.data.low : null,
+      stock: searched.data.stock ?? 0,
+      sellers: searched.data.sellers ?? 0,
+      totalOffers: searched.data.totalOffers ?? listings.length,
+      page: searched.data.page ?? offerPage,
+      pageSize: searched.data.pageSize ?? offerPageSize,
+      sales: sales ?? []
+    });
+  }
+
   const offers = await db.from("products").select("id,name,game,set_name,card_number,rarity,condition,grader,grade,cert_number,price_pence,image_url,back_image_url,stock,language,seller_id,seller_name,seller_business,postage_size,bundle_size,description").eq("catalogue_id", card.data.id).eq("active", true).gt("stock", 0);
   if (offers.error) return NextResponse.json({ error: "The listings could not be loaded." }, { status: 500 });
 
@@ -90,6 +142,9 @@ export async function GET(request: NextRequest, context: { params: Promise<{ slu
   return NextResponse.json({
     card: card.data,
     listings,
+    totalOffers: listings.length,
+    page: 1,
+    pageSize: listings.length || 24,
     lowPence: prices.length ? Math.min(...prices) : null,
     stock: listings.reduce((sum, product) => sum + product.stock, 0),
     sellers: new Set(listings.map((product) => product.seller_id || "shop")).size,

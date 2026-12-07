@@ -9,10 +9,9 @@ import { tcgdexImage } from "@/lib/tcgdex";
 
 type Offer = Product & { completed_parcels?: number };
 type Sale = CompletedSale;
-type SortKey = "price" | "condition" | "seller" | "landed";
+type SortKey = "price" | "condition" | "grade" | "seller" | "landed";
 
 const BASKET_KEY = "gmtcg-basket";
-const CONDITION_RANK = ["Near Mint (NM)", "Lightly Played (LP)", "Moderately Played (MP)", "Heavily Played (HP)", "Damaged (DMG)"];
 
 function landed(offer: Offer) {
   const quote = parcelQuote([{
@@ -48,9 +47,29 @@ export function CardScreen({ slug }: { slug: string }) {
   const [sort, setSort] = useState<SortKey>("price");
   const [history, setHistory] = useState("");
   const [error, setError] = useState("");
+  const [condition, setCondition] = useState("");
+  const [language, setLanguage] = useState("");
+  const [grader, setGrader] = useState("");
+  const [grade, setGrade] = useState("");
+  const [totalOffers, setTotalOffers] = useState(0);
+  const [page, setPage] = useState(1);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  function offerQuery(nextPage: number) {
+    const params = new URLSearchParams();
+    params.set("page", String(nextPage));
+    params.set("size", "24");
+    params.set("sort", sort === "condition" || sort === "grade" ? sort : "price");
+    if (condition) params.set("condition", condition);
+    if (language) params.set("language", language);
+    if (grader) params.set("grader", grader);
+    if (grade) params.set("grade", grade);
+    return params;
+  }
 
   useEffect(() => {
-    fetch(`/api/catalogue/${encodeURIComponent(slug)}`)
+    const controller = new AbortController();
+    fetch(`/api/catalogue/${encodeURIComponent(slug)}?${offerQuery(1).toString()}`, { signal: controller.signal })
       .then(async (response) => {
         const body = await response.json();
         if (!response.ok) throw new Error(body.error || "That card could not be loaded.");
@@ -60,17 +79,39 @@ export function CardScreen({ slug }: { slug: string }) {
         setLow(typeof body.lowPence === "number" ? body.lowPence : null);
         setStock(body.stock ?? 0);
         setSellers(body.sellers ?? 0);
+        setTotalOffers(Number(body.totalOffers) || (Array.isArray(body.listings) ? body.listings.length : 0));
+        setPage(1);
       })
-      .catch((loadError) => setError(loadError instanceof Error ? loadError.message : "That card could not be loaded."));
-  }, [slug]);
+      .catch((loadError) => {
+        if (loadError instanceof DOMException && loadError.name === "AbortError") return;
+        setError(loadError instanceof Error ? loadError.message : "That card could not be loaded.");
+      });
+    return () => controller.abort();
+  }, [slug, condition, language, grader, grade, sort === "condition" || sort === "grade" ? sort : "price"]);
+
+  function loadMoreOffers() {
+    const nextPage = page + 1;
+    setLoadingMore(true);
+    fetch(`/api/catalogue/${encodeURIComponent(slug)}?${offerQuery(nextPage).toString()}`)
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || "More sellers could not be loaded.");
+        const more = Array.isArray(body.listings) ? body.listings as Offer[] : [];
+        setOffers((current) => {
+          const seen = new Set(current.map((offer) => offer.id));
+          return [...current, ...more.filter((offer) => !seen.has(offer.id))];
+        });
+        setPage(nextPage);
+        setTotalOffers(Number(body.totalOffers) || totalOffers);
+      })
+      .catch((loadError) => setError(loadError instanceof Error ? loadError.message : "More sellers could not be loaded."))
+      .finally(() => setLoadingMore(false));
+  }
 
   const ordered = useMemo(() => {
-    return [...offers].sort((a, b) => {
-      if (sort === "condition") return (CONDITION_RANK.indexOf(a.condition) + 1 || 9) - (CONDITION_RANK.indexOf(b.condition) + 1 || 9) || a.price_pence - b.price_pence;
-      if (sort === "seller") return (b.completed_parcels ?? 0) - (a.completed_parcels ?? 0) || a.price_pence - b.price_pence;
-      if (sort === "landed") return landed(a).pence - landed(b).pence;
-      return a.price_pence - b.price_pence;
-    });
+    if (sort === "seller") return [...offers].sort((a, b) => (b.completed_parcels ?? 0) - (a.completed_parcels ?? 0) || a.price_pence - b.price_pence);
+    if (sort === "landed") return [...offers].sort((a, b) => landed(a).pence - landed(b).pence);
+    return offers;
   }, [offers, sort]);
 
   function add(offer: Offer) {
@@ -146,11 +187,19 @@ export function CardScreen({ slug }: { slug: string }) {
                   <select value={sort} onChange={(event) => setSort(event.target.value as SortKey)}>
                     <option value="price">Price</option>
                     <option value="condition">Condition</option>
+                    <option value="grade">Grade</option>
                     <option value="seller">Completed parcels</option>
                     <option value="landed">Price plus postage</option>
                   </select>
                 </label>
               </div>
+              <div className="mk-suggest">
+                <input value={condition} placeholder="Condition" aria-label="Filter by condition" onChange={(event) => setCondition(event.target.value)} />
+                <input value={language} placeholder="Language" aria-label="Filter by language" onChange={(event) => setLanguage(event.target.value)} />
+                <input value={grader} placeholder="Grading company" aria-label="Filter by grading company" onChange={(event) => setGrader(event.target.value)} />
+                <input value={grade} placeholder="Grade" aria-label="Filter by grade" onChange={(event) => setGrade(event.target.value)} />
+              </div>
+              <p>{totalOffers} seller offer{totalOffers === 1 ? "" : "s"} match. Showing {ordered.length}.</p>
               {ordered.length === 0 ? <p className="mk-empty">No copies are for sale.</p> : ordered.map((offer) => {
                 const quote = landed(offer);
                 const record = offer.completed_parcels ? `${offer.completed_parcels} completed parcel${offer.completed_parcels === 1 ? "" : "s"}` : "New seller";
@@ -170,6 +219,7 @@ export function CardScreen({ slug }: { slug: string }) {
                   </article>
                 );
               })}
+              {ordered.length < totalOffers && <button type="button" onClick={loadMoreOffers} disabled={loadingMore}>{loadingMore ? "Loading sellers…" : "Load more sellers"}</button>}
               <PostageRates />
             </section>
           </>
