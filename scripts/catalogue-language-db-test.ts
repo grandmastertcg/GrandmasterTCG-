@@ -299,7 +299,14 @@ async function main() {
   assert(new Set([korean?.identity_key, simplified?.identity_key, traditional?.identity_key, unspecified?.identity_key]).size === 4, "Those four cards do not share an identity.");
   const chineseListing = await scripts.query<{ catalogue_id: string | null; price_pence: number }>("select catalogue_id, price_pence from public.products where id = '20000000-0000-4000-8000-000000000032'");
   assert(chineseListing.rows[0].catalogue_id === "10000000-0000-4000-8000-000000000031" && chineseListing.rows[0].price_pence === 410, "Unspecified Chinese stays on the card and keeps its price.");
-  await scripts.exec("create role service_role bypassrls; grant insert, update on public.catalogue_cards to service_role;");
+  await scripts.exec(`
+    create role service_role bypassrls;
+    grant insert, update on public.catalogue_cards to service_role;
+    grant execute on function public.catalogue_fold(text) to service_role;
+    grant execute on function public.catalogue_language(text) to service_role;
+    grant execute on function public.catalogue_identity_key(text, text, text, text, text, text, text, text, text) to service_role;
+    grant execute on function public.catalogue_identity_guard() to service_role;
+  `);
   let staleRejected = false;
   try {
     await scripts.exec("set role service_role; insert into public.catalogue_cards (id, game, name, set_name, set_code, card_number, finish, edition, product_type, slug, identity_key) values ('10000000-0000-4000-8000-000000000035', 'Pokémon', 'Pikachu', 'Base', 'base1', '59', '', '', 'single', 'stale', 'old|key|without|language');");

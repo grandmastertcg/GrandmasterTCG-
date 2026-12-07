@@ -1,0 +1,82 @@
+-- Read-only shop permission audit. Run the whole file with ON_ERROR_STOP.
+-- It changes nothing. An empty run means the public shop tables match the intended privileges.
+-- Future shop migrations must enable row level security on every new public table,
+-- grant only the server privileges that table needs to service_role, and grant nothing to anon or authenticated.
+-- Do not grant TRUNCATE. Do not change supabase_admin; Supabase reserves that role and its default privileges.
+
+do $audit$
+declare
+  problem text;
+begin
+  select string_agg(format('%s %s %s', c.relname, role_name, priv), ', ' order by c.relname, role_name, priv)
+    into problem
+  from pg_class c
+  join pg_namespace n on n.oid = c.relnamespace
+  cross join (values ('anon'), ('authenticated')) as roles(role_name)
+  cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE')) as privileges(priv)
+  where n.nspname = 'public'
+    and c.relkind = 'r'
+    and has_table_privilege(role_name, c.oid, priv);
+  if problem is not null then
+    raise exception 'Shop permission audit failed: public role can use %', problem;
+  end if;
+
+  select string_agg(c.relname, ', ' order by c.relname)
+    into problem
+  from pg_class c
+  join pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = 'public'
+    and c.relkind = 'r'
+    and has_table_privilege('service_role', c.oid, 'TRUNCATE');
+  if problem is not null then
+    raise exception 'Shop permission audit failed: service_role can truncate %', problem;
+  end if;
+
+  if to_regclass('public.products') is not null and has_table_privilege('service_role', 'public.products', 'DELETE') then
+    raise exception 'Shop permission audit failed: service_role can delete products';
+  end if;
+  if to_regclass('public.products') is not null and not has_table_privilege('service_role', 'public.products', 'UPDATE') then
+    raise exception 'Shop permission audit failed: service_role cannot update products';
+  end if;
+  if to_regclass('public.products') is not null
+     and exists (
+       select 1 from information_schema.columns
+       where table_schema = 'public' and table_name = 'products' and column_name = 'business_address'
+     )
+     and has_column_privilege('anon', 'public.products', 'business_address', 'SELECT') then
+    raise exception 'Shop permission audit failed: anon can read business_address';
+  end if;
+
+  select string_agg(c.relname, ', ' order by c.relname)
+    into problem
+  from pg_class c
+  join pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity = false;
+  if problem is not null then
+    raise exception 'Shop permission audit failed: row level security is off for %', problem;
+  end if;
+
+  select string_agg(d.defaclacl::text, ', ')
+    into problem
+  from pg_default_acl d
+  join pg_roles r on r.oid = d.defaclrole
+  left join pg_namespace n on n.oid = d.defaclnamespace
+  where r.rolname = 'postgres'
+    and d.defaclobjtype = 'r'
+    and n.nspname = 'public'
+    and d.defaclacl::text ~ '(anon|authenticated|service_role)=';
+  if problem is not null then
+    raise exception 'Shop permission audit failed: future tables created by postgres inherit %', problem;
+  end if;
+
+  if to_regprocedure('public.catalogue_identity_guard()') is not null then
+    if has_function_privilege('anon', 'public.catalogue_identity_guard()', 'EXECUTE')
+       or has_function_privilege('authenticated', 'public.catalogue_identity_guard()', 'EXECUTE') then
+      raise exception 'Shop permission audit failed: a public role can execute the catalogue identity guard';
+    end if;
+    if not has_function_privilege('service_role', 'public.catalogue_identity_guard()', 'EXECUTE') then
+      raise exception 'Shop permission audit failed: service_role cannot execute the catalogue identity guard';
+    end if;
+  end if;
+end
+$audit$;

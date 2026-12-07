@@ -347,4 +347,20 @@ create trigger catalogue_identity_guard
   for each row
   execute function public.catalogue_identity_guard();
 
+revoke all on function public.catalogue_fold(text) from public;
+revoke all on function public.catalogue_language(text) from public;
+revoke all on function public.catalogue_identity_key(text, text, text, text, text, text, text, text, text) from public;
+revoke all on function public.catalogue_identity_guard() from public;
+
+do $catalogue_execute$
+begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant execute on function public.catalogue_fold(text) to service_role;
+    grant execute on function public.catalogue_language(text) to service_role;
+    grant execute on function public.catalogue_identity_key(text, text, text, text, text, text, text, text, text) to service_role;
+    grant execute on function public.catalogue_identity_guard() to service_role;
+  end if;
+end
+$catalogue_execute$;
+
 commit;
