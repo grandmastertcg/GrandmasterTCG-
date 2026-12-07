@@ -1,6 +1,6 @@
 # GrandmasterTCG production audit
 
-Updated 7 December 2026 after the security migration, application deployment, and catalogue language migration. This records what was checked on the live project. It does not claim that every legal or payment question is settled.
+Updated 7 December 2026. The security migration, catalogue language migration, and Stripe webhook event tracking are live. This does not claim that every legal or payment question is settled.
 
 ## Production security
 
@@ -80,6 +80,22 @@ The terms still do not print a legal name, postal address, company number, or VA
 ## Tests not completed
 
 No live charge, refund, or seller transfer was made. Stripe settings and the payout schedule were not changed. A new listing was not created. The catalogue has no cards yet, so catalogue matching had nothing to link. Price history has no completed sales to chart. The mobile layout was not measured as a separate viewport. Destructive privilege tests were not run against production. Effective privileges were read with PostgreSQL’s privilege functions instead.
+
+## Payment reliability
+
+`supabase/stripe-events.sql` ran once, as one transaction, after the fresh backup below. It added `public.stripe_events` and did not change listings, prices, stock, orders, commission, postage, or payouts. `supabase/permission-audit.sql` then passed.
+
+The table has row-level security. `anon` and `authenticated` cannot select, insert, update, delete, or truncate it. `service_role` can select, insert, and update it, and cannot delete or truncate it. The table was empty immediately after the migration and was still empty after the live checks: no failed, processing, or processed webhook rows.
+
+The application commit is `38675cc` (`Record each Stripe webhook before a payment is finalised.`). Vercel reported that commit deployed: https://vercel.com/grandtcg/grandmaster-tcg/7sz8R9t1TiMjhEMq22NMxtAFFCCQ. A webhook call with a bad signature was rejected before any event was recorded. A signed-out call to the webhook list was rejected. The homepage loaded 44 cards and 44 listings. The public product list still omits legal name, postal address, contact email, and the catalogue migration backup column.
+
+Local checks before the migration covered a duplicate event id, two claims of the same failed or interrupted row, a second delivery while processing is still underway, a retry that stays incomplete until the work finishes, dispute events arriving out of order, the existing Stripe idempotency keys, separate refunds for two sellers, and the permission audit on a separate local database. TypeScript and `npx next build` passed. The homepage bundle stayed 9.69 kB / 181 kB.
+
+The signed-in admin transactions screen was not opened after deployment. No live charge, refund, transfer, or valid webhook was sent. Stripe settings were not changed. If the application later has to be reverted, keep `public.stripe_events` and its rows. The previous application does not read that table, and the existing Stripe idempotency keys still stop a repeated transfer, reversal, or refund. Do not drop the table as part of an application rollback.
+
+Fresh backup, restored locally and matched to the live counts and fingerprints before the migration:
+
+`C:\Users\james\AppData\Local\gm-postgres\backups\grandmastertcg-20261207-210321.dump`
 
 ## Remaining priorities
 
