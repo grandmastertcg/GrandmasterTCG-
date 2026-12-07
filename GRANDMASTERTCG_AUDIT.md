@@ -1,6 +1,6 @@
 # GrandmasterTCG production audit
 
-Updated 7 December 2026. The security migration, catalogue language migration, Stripe webhook event tracking, and request limits are live. This does not claim that every legal or payment question is settled.
+Updated 7 December 2026. The security migration, catalogue language migration, Stripe webhook event tracking, request limits, and marketplace search are live. This does not claim that every legal or payment question is settled.
 
 ## Production security
 
@@ -158,6 +158,88 @@ These run when PostCSS compiles CSS. Visitors cannot submit CSS to this shop, an
 No Next.js 15 release through 15.5.29 pins a fixed PostCSS. The 15.x backport that would move it to 8.5.23 was not merged. Stay on 15.5.29. When a Next.js 15 release depends on PostCSS 8.5.23 or newer, upgrade inside the 15 line, then rerun the shop tests, TypeScript, and the production build. Do not move to Next.js 16 only to clear this audit.
 
 Git history has no `sk_live_`, `rk_live_`, `whsec_`, or `sk_test_` text, and no tracked environment file. The service-role key and Stripe secrets remain server environment variables.
+
+## Marketplace search
+
+Phase 3 is live. The shop commit is `820e0ae`, “Search and page the marketplace without loading every listing.” A follow-up, `ad451c1`, returns an empty seller page when a buyer asks for offers past the last one. The fresh backup is `C:\Users\james\AppData\Local\gm-postgres\backups\grandmastertcg-20261207-225820.dump`, 436,654 bytes. It was restored into the separate local database `gmphase3verify` and matched production: 44 listings, 44 catalogue reviews, 0 orders, 0 catalogue cards, 0 Stripe event rows, and 5 request-limit rows. The price, stock, photograph, and catalogue-link fingerprints were `78b04be1084eea40d3c9db9d6953cb95`, `6865fb8b7d2b651e9417c6142a8d8016`, `07e8aa2fec60f999577c7a0b34ada600`, and `12122e813d0e0aca9899de3a54d26c33` before the migration and again afterwards.
+
+The local database `gmsearch` on PostgreSQL 17.12, port 5433, has `supabase/market-search.sql`. That file creates `pg_trgm`, the search helpers, seven indexes, and `market_search(jsonb)`. `anon`, `authenticated`, and `PUBLIC` cannot execute `market_search`, `market_offer`, `market_facets`, `market_rails`, or `market_text_ids`. Only `service_role` can. The functions are `SECURITY INVOKER` and return the public listing fields. They do not return a business legal name, address, contact, or the previous catalogue id. Text helpers that do not read tables omit `search_path` so PostgreSQL can inline them. `market_search` and `market_text_ids` use `search_path = public, extensions` because Supabase installs `pg_trgm` in `extensions`, and `similarity` has to be visible while the function runs. `market_search` sets `work_mem` to 32MB for its own call so the group sort stays in memory.
+
+Search runs in the database before grouping and pagination. A catalogue card groups only when the listing language matches that card. A different language, finish, edition, or printing stays separate because it is a different catalogue card or an unlinked listing. A manually entered listing with no catalogue card stays its own result. Graded and raw copies of the same catalogue card stay one result, and the graded filter removes the raw copies before the count. Out-of-stock and inactive listings are left out of search. The basket asks for its own listing ids, including a copy whose stock has reached zero, so changing page or filters does not drop it. Checkout still reads price, stock, seller, fees, and postage from the database. Commission stays 3.5% with the £150 cap. Postage and payout rules are unchanged. There is no popularity sort. The existing popular-sets rail still counts current listings.
+
+Pagination is 24, 48, or 96 results. The server rejects any other size. Results are ordered with the group key as the tie-breaker. The total is an exact window count over the grouped keys, not an estimate. Page 100 of a 100,000-listing browse took 220 ms, the same band as page 1, so cursor pagination was not added. Filters and the search stay in the address, and an older response cannot replace a newer one.
+
+A result row previews at most 8 seller offers. The counts include every matching seller. The card page and the listing drawer load further offers in pages of 24, with the real listing ids, and a Load more control. Buyers can filter those offers by condition, language, grading company, and grade, and sort them by price, condition, or grade. Completed-parcel and postage sorts apply to the offers already loaded.
+
+If `market_search` is missing, `/api/products` returns HTTP 503 and says marketplace search is not available yet. It does not present 500 listings as the whole shop. Apply the SQL before the app.
+
+The first slow plans were not missing indexes. `EXPLAIN (ANALYZE, BUFFERS)` on the statements inside the search showed a hash join of 100,000 listings to 120 catalogue cards. The listing scan was about 12 ms. Calling `market_language` on every row, which used a regular expression and could not be inlined because of `search_path`, took about 4.9 seconds and wrote a sort of about 6 MB to disk. Carrying the whole product row through that grouping made the function take about 11 seconds. The replacement groups only the id, price, stock, seller, and name, then loads photographs and offer JSON for the 24 groups on the page. Seller counts are calculated for that page only. A name plus collector number uses separate trigram lookups, one for the listing text and one for the catalogue text, so both sides stay indexed. No summary table was added.
+
+Indexes, all partial to active in-stock listings except the catalogue name index:
+
+- `products_available_price_idx` on price and id
+- `products_available_created_idx` on created time and id
+- `products_available_game_price_idx` on game, price, and id
+- `products_available_seller_idx` on seller and price
+- `products_available_catalogue_idx` on catalogue id, price, and id
+- `products_market_trgm_idx` and `catalogue_cards_market_trgm_idx`, GIN trigram indexes on the lower-case search text
+
+The price index returns 24 priced rows in 0.164 ms. Two trigram conditions for Pikachu and 025 return 499 rows in 3.4 ms. A language index was not added. The language filter on 100,000 rows took about 98 ms without one.
+
+Measured on this Windows laptop, local trust-auth PostgreSQL, one connection, after `ANALYZE`. These are not production timings. The synthetic rows use 12 sellers, repeated names, English, Japanese, Korean, and French, graded and raw copies, sealed boxes, manual listings, and catalogue links. The 100,000-row mixed run leaves most listings ungrouped. A second 100,000-row run attached every listing to 100 English catalogue cards.
+
+| Inventory | Old full read | Old payload | New page, median | New payload |
+| --- | ---: | ---: | ---: | ---: |
+| 41-row fixture | 3 ms | 3 KB | 9 ms | 37 KB |
+| 1,000 mixed | 3–4 ms | 89 KB | 12 ms | 53 KB |
+| 10,000 mixed | 6 ms | 894 KB | 30 ms | 44 KB |
+| 100,000 mixed | 22–28 ms | 8.9 MB | 216 ms | 44 KB |
+| 100,000 linked | 28–39 ms | 8.9 MB | 219 ms | 169 KB |
+| 1,000,000 mixed | 220–231 ms | 89.5 MB | 2,740 ms | 44 KB |
+
+On the mixed 100,000-row set, five repeats gave a browse median of 216 ms (215–221), a Giovanni median of 356 ms (353–371) for 27,156 results, and a name plus collector number median of 502 ms (498–507) for 357 results. Page 2 was 205–209 ms. A Japanese filter was 97–99 ms. A price band was 50–52 ms. A set name present on almost every row was 374–448 ms. With every listing linked, Giovanni was 232–245 ms and the name plus number was 139–149 ms. Four overlapping clients on 10,000 rows finished the same script together in 225 ms. The homepage rails call, including the sealed scan, was 249 ms. The earlier function took 10,988 ms, 7,966 ms, and 3,427 ms for browse, Giovanni, and the name plus number. One million mostly ungrouped listings is outside the 500 ms target: browse 2,732–2,760 ms, Giovanni 2,146–2,216 ms, and a name plus number 815–864 ms. That is still one 44 KB page rather than an 89.5 MB download. These figures are PostgreSQL time and the JSON size. The Next.js route was not pointed at this database. No summary table was added. The live shop has 44 listings, where the same query takes about 9 ms.
+
+`scripts/market-search-check.sql` passed again after the final query change: Giovanni, Pikachu plus collector number, language, graded, sealed, sports, price bounds, page 1 and page 2 with no repeated keys, out-of-stock and inactive copies hidden, and the privilege split. A one-card lookup returns the three English non-foil copies and the cheapest listing id. `supabase/permission-audit.sql` passed on this local database after row-level security was enabled on the test tables. `scripts/market-query-check.ts` passed. The earlier security, Stripe event, permission, catalogue language, and audit-stage scripts passed. TypeScript passed. `npx next build` passed: 34 routes, homepage 11.5 kB and 183 kB first load. The result rows were checked in PostgreSQL. The homepage was not loaded against this database in the browser. When the market cannot load, the count says results are unavailable.
+
+Files in the repository for this phase:
+
+- `supabase/market-search.sql` and `supabase/market-search-rollback.sql`
+- `supabase/permission-audit.sql`
+- `app/api/products/route.ts`, `app/api/catalogue/[slug]/route.ts`, and `app/card/[slug]/card-screen.tsx`
+- `app/page.tsx` and `app/globals.css`
+- `lib/market-query.ts`
+- `scripts/market-search-check.sql`, `scripts/market-listing-check.sql`, and `scripts/market-query-check.ts`
+
+The synthetic load and explain scripts stayed on this computer. They are not part of the deployed shop. No new paid service. `pg_trgm` is a PostgreSQL extension. Supabase did not have it installed; the migration created it in the `extensions` schema. The indexes use the current database storage.
+
+The migration file ran once as a single transaction. The functions were present, and the permission audit passed, but the first search failed because `similarity` lives in `extensions` and the function’s search path was only `public`. A second transaction changed that search path to `public, extensions` for `market_search` and `market_text_ids`. It did not rebuild the indexes and did not change listings. After that correction, a production search reported 44 listings and the Giovanni search reported 1. `anon`, `authenticated`, and `PUBLIC` cannot execute the search functions. `service_role` can.
+
+The Next.js app talks to Supabase, not to a raw PostgreSQL address, so it was not pointed at the local copy. The restored copy was checked in PostgreSQL: 44 active listings, pages of 24 and 20 with no shared keys, Giovanni and “Giovanni 174” each returned one group, English, Near Mint, and Pokémon filters returned all 44, a basket id lookup returned the two requested active listings, and the seller drawer for Giovanni returned one offer. Every current listing is £0.99, so a price sort does not change the displayed price.
+
+Live checks on https://grandmastertcg.co.uk, after the app deploy, used ordinary browsing and a handful of requests. No load test was run, and no payment, refund, or seller transfer was created. The homepage loaded all 44 listings. Giovanni returned one card. “Giovanni 174” returned that same card. Pokémon, English, Near Mint, and a maximum of £1 kept that result, and sorting by price stayed in the address. Clearing the filters returned to `/` with 44 listings. Page 2 showed 20 different listings, and the browser Back button returned to the first page. The existing basket still held its one card after those changes. The seller drawer opened the Giovanni listing and showed its one seller; Load more stays hidden when there is nothing further to load. Asking the API for the next seller page now returns 200 with no further offers and the same total of 1. The signed-in seller dashboard opened, including the sell form and the 3.5% fee with the £150 cap. The catalogue page still shows 0 cached Pokémon printings and 44 listings that need a look. Import, linking, and checkout were not used. The live response headers still allow Stripe payment on this site and the Stripe payment pages, and they do not use an empty payment policy.
+
+These are single response times measured from this computer to the live site, including the network. They are not database-only times and they are not a load test.
+
+| Request | HTTP | Time |
+| --- | ---: | ---: |
+| Homepage | 200 | 180 ms |
+| First page of 24 | 200 | 191 ms |
+| Second page of 24 | 200 | 1,353 ms |
+| Giovanni | 200 | 1,113 ms |
+| Giovanni 174 | 200 | 891 ms |
+| English | 200 | 932 ms |
+| Near Mint | 200 | 849 ms |
+| Pokémon, lowest price | 200 | 770 ms |
+| £0.01 to £5 | 200 | 423 ms |
+| Catalogue list | 200 | 328 ms |
+| One seller’s first offer page | 200 | 1,873 ms |
+| That seller’s next offer page | 200 | 996 ms |
+
+None of those responses included a business legal name, address, or contact. The first products request during deployment was slower, about 3.4 seconds, while the new application was coming online. The times above are the later ordinary requests.
+
+The local limits still stand. A name plus collector number on 100,000 mostly ungrouped listings had a median of 502 ms. One million mostly ungrouped listings took about 2.7 seconds for a page. The live shop has 44 ungrouped listings, all at £0.99, so price sorting has no visible price difference. Completed-parcel and postage sorts on a catalogue card still reorder only the offers already loaded. No summary table was added. The PostCSS finding is unchanged: stay on Next.js 15.5.29 until a 15.x release depends on PostCSS 8.5.23 or newer.
+
+Rollback, if it is needed: deploy the previous application first and confirm the live code no longer calls `market_search`. Then run `supabase/market-search-rollback.sql`. That drops the new functions, including `market_text_ids`, and the seven indexes. It does not drop listings, orders, `stripe_events`, `rate_limits`, or `pg_trgm`.
 
 ## Remaining priorities
 
