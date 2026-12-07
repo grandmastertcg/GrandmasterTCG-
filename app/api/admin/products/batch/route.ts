@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { applyTypedSku, parseBatchCsv } from "@/lib/batch-csv";
 import { saveBatchListings } from "@/lib/batch-import";
 import { supabaseAdmin } from "@/lib/supabase";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { userFromRequest } from "@/lib/require-user";
 
 export async function POST(request: NextRequest) {
@@ -11,6 +12,8 @@ export async function POST(request: NextRequest) {
     const { data: admin, error: adminError } = await supabaseAdmin().from("admin_users").select("user_id").eq("user_id", user.id).maybeSingle();
     if (adminError) return NextResponse.json({ error: "Admin verification failed." }, { status: 500 });
     if (!admin) return NextResponse.json({ error: "Administrator access required." }, { status: 403 });
+    const limited = await enforceRateLimit(request, "csv-import", user.id);
+    if (limited) return limited;
 
     const form = await request.formData();
     const file = form.get("file");

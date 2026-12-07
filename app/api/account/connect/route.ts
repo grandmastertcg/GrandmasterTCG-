@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { stripeClient } from "@/lib/stripe";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { userFromRequest } from "@/lib/require-user";
 import { releaseSellerPayouts } from "@/lib/fulfillment";
 import { ensureSellerBankDebit } from "@/lib/seller-payout";
@@ -8,6 +9,8 @@ import { ensureSellerBankDebit } from "@/lib/seller-payout";
 export async function POST(request: NextRequest) {
   const user = await userFromRequest(request);
   if (!user?.email) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
+  const limited = await enforceRateLimit(request, "payout-connect", user.id);
+  if (limited) return limited;
 
   const db = supabaseAdmin();
   const base = process.env.NEXT_PUBLIC_SITE_URL;

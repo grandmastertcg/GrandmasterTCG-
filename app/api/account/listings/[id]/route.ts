@@ -4,6 +4,7 @@ import { userFromRequest } from "@/lib/require-user";
 import { conditionNote, languagesFor, saleCondition, withConditionNote } from "@/lib/catalog";
 import { normaliseLanguage } from "@/lib/language-normalise";
 import { MAX_CARD_MESSAGE, MAX_CARD_PENCE } from "@/lib/commission";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 function pricePence(price: string) {
   if (!/^\d{1,7}(\.\d{1,2})?$/.test(price)) return null;
@@ -16,6 +17,8 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
   try {
     const user = await userFromRequest(request);
     if (!user) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
+    const limited = await enforceRateLimit(request, "listing-update", user.id);
+    if (limited) return limited;
 
     const { id } = await context.params;
     if (!/^[0-9a-f-]{36}$/i.test(id)) {
@@ -117,6 +120,8 @@ export async function DELETE(request: NextRequest, context: { params: Promise<{ 
   try {
     const user = await userFromRequest(request);
     if (!user) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
+    const limited = await enforceRateLimit(request, "listing-update", user.id);
+    if (limited) return limited;
 
     const { id } = await context.params;
     if (!/^[0-9a-f-]{36}$/i.test(id)) {

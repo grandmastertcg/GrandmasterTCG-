@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { userFromRequest } from "@/lib/require-user";
 import { finalizeCheckout } from "@/lib/fulfillment";
 import { supabaseAdmin } from "@/lib/supabase";
@@ -6,6 +7,8 @@ import { supabaseAdmin } from "@/lib/supabase";
 export async function POST(request: NextRequest) {
   const user = await userFromRequest(request);
   if (!user) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
+  const limited = await enforceRateLimit(request, "checkout-confirm", user.id);
+  if (limited) return limited;
 
   const body = await request.json();
   const sessionId = String(body.sessionId ?? "");

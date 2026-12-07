@@ -7,6 +7,7 @@ import { MAX_CARD_MESSAGE, MAX_CARD_PENCE } from "@/lib/commission";
 import { SELLER_READY_MESSAGE, sellerPayoutsReady, sellerStillOwes } from "@/lib/seller-payout";
 import { GRADERS, GRADES, gradeLabel } from "@/lib/grades";
 import { ownCardPhoto } from "@/lib/photos";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { bundleSize } from "@/lib/shipping";
 
 const columns = "id,name,game,set_name,card_number,rarity,condition,grader,price_pence,stock,image_url,active,seller_business,language,postage_size,bundle_size,created_at";
@@ -50,6 +51,8 @@ export async function POST(request: NextRequest) {
   try {
     const user = await userFromRequest(request);
     if (!user) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
+    const limited = await enforceRateLimit(request, "listing-create", user.id);
+    if (limited) return limited;
     if (!(await sellerPayoutsReady(user.id))) return NextResponse.json({ error: SELLER_READY_MESSAGE }, { status: 400 });
     if (await sellerStillOwes(user.id)) return NextResponse.json({ error: "A refund or chargeback is still unpaid. New listings stay off until that amount is taken from a payout." }, { status: 400 });
 

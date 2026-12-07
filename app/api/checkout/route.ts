@@ -6,6 +6,7 @@ import { MAX_CARD_MESSAGE, MAX_CARD_PENCE, commissionOnBasket } from "@/lib/comm
 import { createPendingOrder, sellerKey } from "@/lib/fulfillment";
 import { bundleSize, parcelQuote, postageSize, type ParcelCard } from "@/lib/shipping";
 import { saleCondition } from "@/lib/catalog";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { sellerPayoutsReady } from "@/lib/seller-payout";
 
 export async function POST(req: NextRequest) {
@@ -36,6 +37,8 @@ export async function POST(req: NextRequest) {
     if (!buyer?.email) {
       return NextResponse.json({ error: "Sign in before you check out." }, { status: 401 });
     }
+    const limited = await enforceRateLimit(req, "checkout", buyer.id);
+    if (limited) return limited;
     const db = supabaseAdmin();
     const withBundle = await db.from("products").select("id,name,condition,price_pence,stock,active,seller_id,seller_name,postage_size,bundle_size").in("id", ids);
     const loaded = withBundle.error && /bundle_size|postage_size/.test(withBundle.error.message)

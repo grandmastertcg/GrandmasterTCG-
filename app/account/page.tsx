@@ -282,6 +282,11 @@ export default function AccountPage() {
     const params = new URLSearchParams({ game: form.game, name: findName, set: findSet, number: findNumber, language: form.language });
     const response = await fetch(`/api/catalogue?${params.toString()}`);
     const body = await response.json();
+    if (!response.ok) {
+      setCatalogueHits([]);
+      setCatalogueNote(body.error || "The catalogue could not be searched.");
+      return;
+    }
     const cards = Array.isArray(body.cards) ? body.cards : [];
     setCatalogueHits(cards);
     setCatalogueNote(cards.length ? (body.providerError ? "Cached cards are shown. The card provider could not be reached." : "") : body.ready === false ? "The catalogue is not switched on yet. You can still list the card." : "No card matches. You can request it, or list this copy anyway.");

@@ -1,5 +1,6 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { conditionLabel } from "@/lib/catalog";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { supabaseAdmin } from "@/lib/supabase";
 
 async function completedParcelCounts(db: ReturnType<typeof supabaseAdmin>) {
@@ -14,8 +15,10 @@ async function completedParcelCounts(db: ReturnType<typeof supabaseAdmin>) {
   return counts;
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
+    const limited = await enforceRateLimit(request, "market-read");
+    if (limited) return limited;
     const db = supabaseAdmin();
     const listed = "id,name,game,set_name,card_number,rarity,condition,grader,grade,cert_number,price_pence,image_url,back_image_url,stock,description,seller_id,seller_name,seller_business,language";
     const withCatalogue = await db.from("products").select(`${listed},postage_size,bundle_size,catalogue_id,catalogue_cards(slug,finish,edition,product_type,set_code,image_url,language)`).eq("active", true).gt("stock", 0).order("created_at", { ascending: false });

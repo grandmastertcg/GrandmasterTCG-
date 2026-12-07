@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { userFromRequest } from "@/lib/require-user";
+import { stripPersonalMetadata } from "@/lib/photo-metadata";
 import { photoKind } from "@/lib/photos";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 export async function POST(request: NextRequest) {
   const user = await userFromRequest(request);
   if (!user) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
+  const limited = await enforceRateLimit(request, "photo-upload", user.id);
+  if (limited) return limited;
 
   const form = await request.formData();
   const file = form.get("photo");
@@ -19,9 +23,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Use a JPG, PNG or WebP photo under 4 MB." }, { status: 400 });
   }
 
+  const cleaned = stripPersonalMetadata(bytes, kind);
+  if (!cleaned) return NextResponse.json({ error: "Use a JPG, PNG or WebP photo under 4 MB." }, { status: 400 });
   const path = `${user.id}/${crypto.randomUUID()}.${kind}`;
-  const { error } = await supabaseAdmin().storage.from("card-photos").upload(path, bytes, {
-    contentType: file.type,
+  const { error } = await supabaseAdmin().storage.from("card-photos").upload(path, cleaned, {
+    contentType: kind === "jpg" ? "image/jpeg" : kind === "png" ? "image/png" : "image/webp",
     upsert: false
   });
   if (error) {

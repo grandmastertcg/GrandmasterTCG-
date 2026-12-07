@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { importTcgdexCard } from "@/lib/catalogue-save";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { userFromRequest } from "@/lib/require-user";
 
 export const dynamic = "force-dynamic";
@@ -7,6 +8,8 @@ export const dynamic = "force-dynamic";
 export async function POST(request: NextRequest) {
   const user = await userFromRequest(request);
   if (!user) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
+  const limited = await enforceRateLimit(request, "catalogue-import", user.id);
+  if (limited) return limited;
   const body = await request.json().catch(() => null);
   const provider = body && typeof body === "object" ? String(body.provider ?? "") : "";
   const cardId = body && typeof body === "object" ? String(body.cardId ?? "").trim() : "";

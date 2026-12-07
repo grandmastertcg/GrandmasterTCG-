@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { languagesFor, saleCondition } from "@/lib/catalog";
 import { MAX_CARD_MESSAGE, MAX_CARD_PENCE } from "@/lib/commission";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { userFromRequest } from "@/lib/require-user";
 import { supabaseAdmin } from "@/lib/supabase";
 import { createClient } from "@supabase/supabase-js";
@@ -91,6 +92,8 @@ export async function POST(request: NextRequest) {
         { status: 403 }
       );
     }
+    const limited = await enforceRateLimit(request, "listing-create", userData.user.id);
+    if (limited) return limited;
 
     const body = await request.json();
 

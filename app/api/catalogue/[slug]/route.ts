@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { listingBelongsOnCard } from "@/lib/catalogue-language";
 import { conditionLabel } from "@/lib/catalog";
 import { saleFacts, type CompletedSale } from "@/lib/price-history";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { supabaseAdmin } from "@/lib/supabase";
 
 async function completedSales(cardId: string): Promise<CompletedSale[] | null> {
@@ -47,7 +48,9 @@ async function completedSales(cardId: string): Promise<CompletedSale[] | null> {
   return sales.sort((a, b) => a.paidAt.localeCompare(b.paidAt));
 }
 
-export async function GET(_request: NextRequest, context: { params: Promise<{ slug: string }> }) {
+export async function GET(request: NextRequest, context: { params: Promise<{ slug: string }> }) {
+  const limited = await enforceRateLimit(request, "market-read");
+  if (limited) return limited;
   const { slug } = await context.params;
   const db = supabaseAdmin();
   const withLanguage = await db.from("catalogue_cards").select("id,game,name,set_name,set_code,card_number,rarity,finish,edition,product_type,image_url,release_date,slug,language").eq("slug", slug).maybeSingle();

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { PRODUCT_TYPES, explicitLanguage } from "@/lib/catalogue";
 import { SALE_GAMES } from "@/lib/catalog";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { userFromRequest } from "@/lib/require-user";
 import { supabaseAdmin } from "@/lib/supabase";
 
@@ -11,6 +12,8 @@ function clean(value: unknown, max: number) {
 export async function POST(request: NextRequest) {
   const user = await userFromRequest(request);
   if (!user) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
+  const limited = await enforceRateLimit(request, "catalogue-request", user.id);
+  if (limited) return limited;
 
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object") return NextResponse.json({ error: "Enter the card you want added." }, { status: 400 });

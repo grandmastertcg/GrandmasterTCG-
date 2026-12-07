@@ -1,4 +1,5 @@
 import { SALE_GAMES } from "@/lib/catalog";
+import { spreadsheetFormula } from "@/lib/search-text";
 import { normaliseLanguage } from "@/lib/language-normalise";
 import { MAX_CARD_PENCE } from "@/lib/commission";
 import { GRADERS, GRADES, gradeLabel } from "@/lib/grades";
@@ -311,6 +312,10 @@ export function parseBatchCsv(text: string, fallbackGame: string, fallbackLangua
       continue;
     }
     if (!name) continue;
+    if ([name, firstFilled(row, setAt), firstFilled(row, rarityAt), firstFilled(row, gameAt), firstFilled(row, skuAt)].some(spreadsheetFormula)) {
+      issues.push({ row: line, message: "A cell starts with a spreadsheet formula, so that row was left out." });
+      continue;
+    }
     const pence = pricePence(firstFilled(row, priceAt));
     if (!pence) {
       issues.push({ row: line, message: `${name} has no price in pounds.` });

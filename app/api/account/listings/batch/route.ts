@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { applyTypedSku, parseBatchCsv } from "@/lib/batch-csv";
 import { saveBatchListings } from "@/lib/batch-import";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { sellerName, userFromRequest } from "@/lib/require-user";
 import { SELLER_READY_MESSAGE, sellerPayoutsReady, sellerStillOwes } from "@/lib/seller-payout";
 
@@ -8,6 +9,8 @@ export async function POST(request: NextRequest) {
   try {
     const user = await userFromRequest(request);
     if (!user) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
+    const limited = await enforceRateLimit(request, "csv-import", user.id);
+    if (limited) return limited;
     if (!(await sellerPayoutsReady(user.id))) return NextResponse.json({ error: SELLER_READY_MESSAGE }, { status: 400 });
     if (await sellerStillOwes(user.id)) return NextResponse.json({ error: "A refund or chargeback is still unpaid. New listings stay off until that amount is taken from a payout." }, { status: 400 });
 

@@ -69,6 +69,16 @@ begin
     raise exception 'Shop permission audit failed: future tables created by postgres inherit %', problem;
   end if;
 
+  if to_regprocedure('public.rate_limit_take(text, integer, integer)') is not null then
+    if has_function_privilege('anon', 'public.rate_limit_take(text, integer, integer)', 'EXECUTE')
+       or has_function_privilege('authenticated', 'public.rate_limit_take(text, integer, integer)', 'EXECUTE') then
+      raise exception 'Shop permission audit failed: a public role can execute rate_limit_take';
+    end if;
+    if not has_function_privilege('service_role', 'public.rate_limit_take(text, integer, integer)', 'EXECUTE') then
+      raise exception 'Shop permission audit failed: service_role cannot execute rate_limit_take';
+    end if;
+  end if;
+
   if to_regprocedure('public.catalogue_identity_guard()') is not null then
     if has_function_privilege('anon', 'public.catalogue_identity_guard()', 'EXECUTE')
        or has_function_privilege('authenticated', 'public.catalogue_identity_guard()', 'EXECUTE') then

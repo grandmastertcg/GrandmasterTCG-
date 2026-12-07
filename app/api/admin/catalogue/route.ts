@@ -3,6 +3,8 @@ import { catalogueSlug, explicitLanguage, fold, identityKey, PRODUCT_TYPES, type
 import { SALE_GAMES } from "@/lib/catalog";
 import { matchCatalogue } from "@/lib/catalogue-match";
 import { importTcgdexBatch } from "@/lib/tcgdex-import";
+import { enforceRateLimit } from "@/lib/rate-limit";
+import { marketplaceQuery } from "@/lib/search-text";
 import { userFromRequest } from "@/lib/require-user";
 import { supabaseAdmin } from "@/lib/supabase";
 
@@ -25,7 +27,10 @@ async function uniqueSlug(card: Parameters<typeof catalogueSlug>[0], key: string
 }
 
 export async function GET(request: NextRequest) {
-  if (!(await requireAdmin(request))) return NextResponse.json({ error: "Please sign in as the shop." }, { status: 401 });
+  const admin = await requireAdmin(request);
+  if (!admin) return NextResponse.json({ error: "Please sign in as the shop." }, { status: 401 });
+  const limited = await enforceRateLimit(request, "catalogue-search", admin.id);
+  if (limited) return limited;
   const db = supabaseAdmin();
   const requests = await db.from("catalogue_requests").select("id,game,name,set_name,set_code,card_number,rarity,finish,edition,product_type,note,status,created_at").eq("status", "pending").order("created_at", { ascending: true }).limit(100);
   const reviews = await db.from("catalogue_reviews").select("id,product_id,reason,status,created_at,products(name,game,set_name,card_number)").eq("status", "pending").order("created_at", { ascending: true }).limit(100);
@@ -34,10 +39,10 @@ export async function GET(request: NextRequest) {
     if (/catalogue_requests|catalogue_reviews|relation/.test(message)) return NextResponse.json({ ready: false, requests: [], reviews: [] });
     return NextResponse.json({ error: "The catalogue queue could not be loaded." }, { status: 500 });
   }
-  const cardQuery = request.nextUrl.searchParams.get("q")?.trim() ?? "";
+  const cardQuery = marketplaceQuery(request.nextUrl.searchParams.get("q") ?? "");
   let catalogueCards: unknown[] = [];
   if (cardQuery.length >= 2) {
-    const pattern = `%${cardQuery.replace(/[%_]/g, "")}%`;
+    const pattern = `%${cardQuery}%`;
     const found = await db.from("catalogue_cards").select("id,game,name,set_name,set_code,card_number,rarity,finish,edition,language,source,source_id,retired_at").is("retired_at", null).or(`name.ilike.${pattern},set_name.ilike.${pattern},card_number.ilike.${pattern},source_id.ilike.${pattern}`).order("name").limit(20);
     const fallback = found.error
       ? await db.from("catalogue_cards").select("id,game,name,set_name,set_code,card_number,rarity,finish,edition").or(`name.ilike.${pattern},set_name.ilike.${pattern},card_number.ilike.${pattern}`).order("name").limit(20)
@@ -65,7 +70,10 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  if (!(await requireAdmin(request))) return NextResponse.json({ error: "Please sign in as the shop." }, { status: 401 });
+  const admin = await requireAdmin(request);
+  if (!admin) return NextResponse.json({ error: "Please sign in as the shop." }, { status: 401 });
+  const limited = await enforceRateLimit(request, "catalogue-admin", admin.id);
+  if (limited) return limited;
   const body = await request.json().catch(() => null);
   const action = body && typeof body === "object" ? String(body.action ?? "") : "";
   const db = supabaseAdmin();

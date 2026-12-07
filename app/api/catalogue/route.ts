@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { PRODUCT_TYPES, fold } from "@/lib/catalogue";
 import { searchProviders } from "@/lib/catalogue-providers";
+import { enforceRateLimit } from "@/lib/rate-limit";
+import { marketplaceQuery } from "@/lib/search-text";
 import { supabaseAdmin } from "@/lib/supabase";
 
 const columns = "id,game,name,set_name,set_code,card_number,rarity,finish,edition,product_type,image_url,slug,source,source_id,language";
@@ -13,10 +15,12 @@ function cardKey(sourceId: string | null) {
 }
 
 export async function GET(request: NextRequest) {
-  const query = request.nextUrl.searchParams.get("q")?.trim() ?? "";
-  const name = request.nextUrl.searchParams.get("name")?.trim() ?? "";
-  const setName = request.nextUrl.searchParams.get("set")?.trim() ?? "";
-  const number = request.nextUrl.searchParams.get("number")?.trim() ?? "";
+  const limited = await enforceRateLimit(request, "catalogue-search");
+  if (limited) return limited;
+  const query = marketplaceQuery(request.nextUrl.searchParams.get("q") ?? "");
+  const name = marketplaceQuery(request.nextUrl.searchParams.get("name") ?? "");
+  const setName = marketplaceQuery(request.nextUrl.searchParams.get("set") ?? "");
+  const number = marketplaceQuery(request.nextUrl.searchParams.get("number") ?? "");
   const game = request.nextUrl.searchParams.get("game")?.trim() ?? "";
   const language = request.nextUrl.searchParams.get("language")?.trim() ?? "";
   if (query.length < 2 && name.length < 2 && setName.length < 2 && number.length < 1) return NextResponse.json({ cards: [] });
