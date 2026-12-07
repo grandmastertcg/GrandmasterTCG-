@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { conditionLabel } from "@/lib/catalog";
 import { MAX_CARD_PENCE } from "@/lib/commission";
 import { supabase } from "../../../lib/supabase-browser";
@@ -118,80 +119,34 @@ function ProductEditor({
   }
 
   return (
-    <div
-      style={{
-        background: "#222",
-        border: "1px solid #66552b",
-        borderRadius: 10,
-        padding: 20,
-      }}
-    >
-      <h2>{product.name}</h2>
-      <p>Game: {product.game}</p>
-      <p>Set: {product.set_name || "-"}</p>
-      <p>Condition: {conditionLabel(product.condition) || "-"}</p>
-      <p>{product.seller_name || "GrandmasterTCG"} · {product.active === false || product.stock < 1 ? "Not for sale" : `${product.stock} for sale`}</p>
-
-      <label style={{ display: "block", marginTop: 16 }}>
-        Price (£)
-        <input
-          type="text"
-          inputMode="decimal"
-          value={price}
-          onChange={(e) => setPrice(e.target.value)}
-          style={inputStyle}
-        />
-      </label>
-
-      <label style={{ display: "block", marginTop: 16 }}>
-        Stock Quantity
-        <input
-          type="number"
-          min="0"
-          step="1"
-          value={stock}
-          onChange={(e) => setStock(e.target.value)}
-          style={inputStyle}
-        />
-      </label>
-
-      <button
-        type="button"
-        onClick={saveChanges}
-        disabled={saving}
-        style={{
-          background: "#f4c95d",
-          color: "#111",
-          border: "none",
-          padding: "14px 24px",
-          borderRadius: 8,
-          fontWeight: "bold",
-          marginTop: 20,
-          cursor: saving ? "wait" : "pointer",
-          opacity: saving ? 0.6 : 1,
-        }}
-      >
-        {saving ? "Saving..." : "Save Changes"}
-      </button>
-
-      {message && <p role="status">{message}</p>}
-    </div>
+    <article>
+      <div>
+        <strong>{product.name}</strong>
+        <span>{product.game}</span>
+        <span>Set: {product.set_name || "-"}</span>
+        <span>Condition: {conditionLabel(product.condition) || "-"}</span>
+        <span>{product.seller_name || "GrandmasterTCG"} · {product.active === false || product.stock < 1 ? "Not for sale" : `${product.stock} for sale`}</span>
+        <div className="desk-card-fields">
+          <label>
+            Price (£)
+            <input type="text" inputMode="decimal" value={price} onChange={(event) => setPrice(event.target.value)} />
+          </label>
+          <label>
+            Stock
+            <input type="number" min="0" step="1" value={stock} onChange={(event) => setStock(event.target.value)} />
+          </label>
+        </div>
+        <button type="button" onClick={saveChanges} disabled={saving}>
+          {saving ? "Saving..." : "Save changes"}
+        </button>
+        {message && <span role="status">{message}</span>}
+      </div>
+    </article>
   );
 }
 
-const inputStyle: React.CSSProperties = {
-  display: "block",
-  width: "100%",
-  boxSizing: "border-box",
-  padding: 12,
-  marginTop: 8,
-  background: "#333",
-  color: "#fff",
-  border: "1px solid #777",
-  borderRadius: 6,
-};
-
 export default function ManageProductsPage() {
+  const router = useRouter();
   const [access, setAccess] = useState("checking");
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
@@ -206,7 +161,7 @@ export default function ManageProductsPage() {
           await supabase.auth.getSession();
 
         if (error || !data.session) {
-          if (active) setAccess("denied");
+          router.replace("/login");
           return;
         }
 
@@ -218,15 +173,8 @@ export default function ManageProductsPage() {
           cache: "no-store",
         });
 
-        if (!check.ok) {
-          if (active) setAccess("denied");
-          return;
-        }
-
-        const permission = await check.json();
-
-        if (permission.admin !== true) {
-          if (active) setAccess("denied");
+        if (!check.ok || (await check.json()).admin !== true) {
+          router.replace("/login");
           return;
         }
 
@@ -255,6 +203,7 @@ export default function ManageProductsPage() {
         if (active) setProducts(items);
       } catch {
         if (active) {
+          setAccess("allowed");
           setMessage("Unable to load products.");
         }
       } finally {
@@ -267,7 +216,7 @@ export default function ManageProductsPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [router]);
 
   function updateProduct(updated: Product) {
     setProducts((current) =>
@@ -278,73 +227,34 @@ export default function ManageProductsPage() {
   }
 
   if (access === "checking") {
-    return <main style={{ minHeight: "100vh", background: "#090d18", color: "#f5f7fb", padding: 40 }}>Checking administrator access...</main>;
+    return <main className="desk"><p>Checking login...</p></main>;
   }
 
-  if (access === "denied") {
-    return (
-      <main style={{ minHeight: "100vh", background: "#090d18", color: "#f5f7fb", padding: 40 }}>
-        <h1>Administrator login required</h1>
-        <a href="/login">Go to Login</a>
-      </main>
-    );
-  }
+  if (access !== "allowed") return null;
 
   return (
-    <main
-      style={{
-        background: "#111",
-        color: "#f4c95d",
-        minHeight: "100vh",
-        padding: "40px 20px",
-        fontFamily: "Arial, sans-serif",
-      }}
-    >
-      <div style={{ maxWidth: 1000, margin: "auto" }}>
-        <h1>Manage Trading Cards</h1>
-        <p>Shop cards, including ones that are no longer for sale. Set the stock to 0 to take a card off the market.</p>
-
-        <a
-          href="/admin/products/new"
-          style={{
-            display: "inline-block",
-            padding: 14,
-            background: "#f4c95d",
-            color: "#111",
-            borderRadius: 8,
-            textDecoration: "none",
-            fontWeight: "bold",
-            marginBottom: 24,
-          }}
-        >
-          + Add New Trading Card
-        </a>
-
-        {loading && <p>Loading products...</p>}
-        {message && <p role="alert">{message}</p>}
-
-        {!loading &&
-          !message &&
-          products.length === 0 && (
-            <p>No products found.</p>
-          )}
-
-        <div style={{ display: "grid", gap: 16 }}>
-          {products.map((product) => (
-            <ProductEditor
-              key={product.id}
-              product={product}
-              onSaved={updateProduct}
-            />
-          ))}
+    <main className="desk">
+      <header className="desk-head">
+        <div>
+          <p className="desk-kicker">GrandmasterTCG</p>
+          <h1>Shop cards</h1>
+          <p>Shop cards, including ones that are no longer for sale. Set the stock to 0 to take a card off the market.</p>
         </div>
+        <div className="desk-actions">
+          <a href="/admin">Transactions</a>
+          <a href="/admin/products/new">Add a card</a>
+        </div>
+      </header>
 
-        <p style={{ marginTop: 30 }}>
-          <a href="/admin" style={{ color: "#f4c95d" }}>
-            Back to Dashboard
-          </a>
-        </p>
-      </div>
+      {loading && <p className="desk-empty">Loading products...</p>}
+      {message && <p className="desk-error" role="alert">{message}</p>}
+      {!loading && !message && products.length === 0 && <p className="desk-empty">No products found.</p>}
+
+      <section className="desk-table">
+        {products.map((product) => (
+          <ProductEditor key={product.id} product={product} onSaved={updateProduct} />
+        ))}
+      </section>
     </main>
   );
 }

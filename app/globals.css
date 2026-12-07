@@ -202,11 +202,21 @@ img.mk-face { background: #edf1f5; }
 .desk-table ul { margin: 0; padding-left: 18px; flex: 1; }
 .desk-table b { font: 700 20px/1 "Space Grotesk", sans-serif; color: #f3d48a; white-space: nowrap; }
 .desk-table button { margin: 8px 8px 0 0; background: #f3d48a; color: #1b1406; border: 0; border-radius: 10px; padding: 8px 12px; font-weight: 800; }
+.desk-table button:disabled { opacity: 0.6; }
 .desk-table b small { display: block; margin-top: 6px; color: #b7c3d4; font: 700 12px/1.3 "DM Sans", sans-serif; }
 .desk-empty, .desk-error { padding: 18px; border-radius: 14px; background: #182433; }
 .desk-error { color: #ffb4a8; }
+.desk-form { width: min(980px, 100%); margin: 0 auto 16px; display: grid; gap: 14px; }
+.desk-form h2 { margin: 8px 0 0; font: 700 24px/1.2 "Space Grotesk", sans-serif; }
+.desk-form p, .desk-table p { margin: 0 0 8px; color: #b7c3d4; }
+.desk-form label { display: grid; gap: 6px; font-size: 13px; font-weight: 800; color: #b7c3d4; }
+.desk-form input, .desk-form select, .desk-card-fields input { width: 100%; box-sizing: border-box; border: 1px solid #2c3c50; border-radius: 10px; padding: 12px; background: #101820; color: #f4f7fb; }
+.desk-form button, .desk-card-fields + button { background: #f3d48a; color: #1b1406; border: 0; border-radius: 10px; padding: 12px 16px; font-weight: 800; }
+.desk-form button:disabled { opacity: 0.6; }
+.desk-card-fields { display: grid; grid-template-columns: 160px 160px; gap: 12px; margin-top: 12px; }
+.desk-card-fields label { display: grid; gap: 6px; font-size: 13px; font-weight: 800; color: #b7c3d4; }
 @media (max-width: 720px) {
-  .desk-head, .desk-table article, .desk-stats { display: grid; grid-template-columns: 1fr; }
+  .desk-head, .desk-table article, .desk-stats, .desk-card-fields { display: grid; grid-template-columns: 1fr; }
 }
 
 .mk-account { color: white; text-decoration: none; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
