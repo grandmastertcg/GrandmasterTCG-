@@ -99,8 +99,12 @@ export default function AccountPage() {
     business_legal_name: "",
     business_address: "",
     business_contact: "",
-    language: "English"
+    language: "English",
+    catalogue_id: ""
   });
+  const [catalogueQuery, setCatalogueQuery] = useState("");
+  const [catalogueHits, setCatalogueHits] = useState<{ id: string; name: string; game: string; set_name: string; card_number: string; rarity: string | null; finish: string; edition: string }[]>([]);
+  const [catalogueNote, setCatalogueNote] = useState("");
 
   useEffect(() => {
     supabase.auth.getSession().then(async ({ data }) => {
@@ -251,7 +255,10 @@ export default function AccountPage() {
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "Listing could not be saved.");
-      setForm({ ...form, name: "", set_name: "", card_number: "", rarity: "", cert_number: "", price: "", bundle_size: "1" });
+      setForm({ ...form, name: "", set_name: "", card_number: "", rarity: "", cert_number: "", price: "", bundle_size: "1", catalogue_id: "" });
+      setCatalogueQuery("");
+      setCatalogueHits([]);
+      setCatalogueNote("");
       setFrontPhoto(null);
       setBackPhoto(null);
       setFrontPreview("");
@@ -263,6 +270,49 @@ export default function AccountPage() {
     } finally {
       setSaving(false);
     }
+  }
+
+  async function searchCatalogue() {
+    setCatalogueNote("");
+    const response = await fetch(`/api/catalogue?q=${encodeURIComponent(catalogueQuery)}&game=${encodeURIComponent(form.game)}`);
+    const body = await response.json();
+    const cards = Array.isArray(body.cards) ? body.cards : [];
+    setCatalogueHits(cards);
+    setCatalogueNote(cards.length ? "" : body.ready === false ? "The catalogue is not switched on yet. You can still list the card." : "No catalogue card matches. You can request it, or list this copy anyway.");
+  }
+
+  function chooseCatalogue(card: { id: string; name: string; game: string; set_name: string; card_number: string; rarity: string | null }) {
+    const options = languagesFor(card.game);
+    setForm({
+      ...form,
+      catalogue_id: card.id,
+      name: card.name,
+      game: card.game,
+      set_name: card.set_name,
+      card_number: card.card_number,
+      rarity: card.rarity || "",
+      language: options.includes(form.language) ? form.language : (options[0] ?? "English")
+    });
+    setCatalogueHits([]);
+    setCatalogueNote(`${card.name} selected from the catalogue. Add your price, condition and photos.`);
+  }
+
+  async function requestCatalogue() {
+    setCatalogueNote("");
+    const response = await fetch("/api/catalogue/requests", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        game: form.game,
+        name: form.name,
+        set_name: form.set_name,
+        card_number: form.card_number,
+        rarity: form.rarity,
+        product_type: Number(form.bundle_size) > 1 ? "bundle" : "single"
+      })
+    });
+    const body = await response.json();
+    setCatalogueNote(response.ok ? "Request sent. The shop will check it before it joins the catalogue." : body.error || "That request could not be sent.");
   }
 
   function listingDraft(listing: Listing) {
@@ -633,7 +683,13 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
           <h2>Sell a card</h2>
           {!payoutsReady && <p>Set up Stripe payouts and finish the identity and bank check before a buyer can pay for a card you list.</p>}
           <form className="sell-form" onSubmit={createListing}>
-            <label>Card name<input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /></label>
+            <label>Find in the catalogue<input value={catalogueQuery} onChange={(event) => setCatalogueQuery(event.target.value)} placeholder="Name, set or collector number" /></label>
+            <button type="button" onClick={searchCatalogue}>Search catalogue</button>
+            {catalogueHits.map((card) => (
+              <button type="button" key={card.id} onClick={() => chooseCatalogue(card)}>{card.name} · {card.set_name} · {card.card_number}{card.finish ? ` · ${card.finish}` : ""}</button>
+            ))}
+            {catalogueNote && <p role="status">{catalogueNote}</p>}
+            <label>Card name<input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value, catalogue_id: "" })} required /></label>
             <label>Game
               <select value={form.game} onChange={(event) => {
                 const game = event.target.value;
@@ -645,7 +701,8 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
                   language: options.includes(form.language) ? form.language : (options[0] ?? "English"),
                   condition: conditions.includes(form.condition) ? form.condition : "Near Mint (NM)",
                   condition_note: game === "Pokémon" ? form.condition_note : "",
-                  set_name: ""
+                  set_name: "",
+                  catalogue_id: ""
                 });
               }}>
                 {SALE_GAMES.map((game) => <option key={game}>{game}</option>)}
@@ -658,8 +715,9 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
                 </select>
               </label>
             )}
-            <SetField game={form.game} language={form.language} value={form.set_name} onChange={(set_name) => setForm({ ...form, set_name })} />
-            <label>Number<input value={form.card_number} onChange={(event) => setForm({ ...form, card_number: event.target.value })} /></label>
+            <SetField game={form.game} language={form.language} value={form.set_name} onChange={(set_name) => setForm({ ...form, set_name, catalogue_id: "" })} />
+            <label>Number<input value={form.card_number} onChange={(event) => setForm({ ...form, card_number: event.target.value, catalogue_id: "" })} /></label>
+            <button type="button" onClick={requestCatalogue}>Request this card for the catalogue</button>
             <label>Rarity<input value={form.rarity} onChange={(event) => setForm({ ...form, rarity: event.target.value })} /></label>
             <label className="check-row"><input type="checkbox" checked={form.graded} onChange={(event) => setForm({ ...form, graded: event.target.checked, stock: event.target.checked ? "1" : form.stock })} /> This card is graded</label>
             {form.graded ? (

@@ -199,6 +199,7 @@ function TransactionsScreen({
         </div>
         <div className="desk-actions">
           <a href="/admin/products">Shop cards</a>
+          <a href="/admin/catalogue">Catalogue</a>
           <button type="button" onClick={onRefresh} disabled={refreshing}>
             {refreshing ? "Refreshing..." : "Refresh"}
           </button>

@@ -18,7 +18,10 @@ export async function GET() {
   try {
     const db = supabaseAdmin();
     const listed = "id,name,game,set_name,card_number,rarity,condition,grader,grade,cert_number,price_pence,image_url,back_image_url,stock,description,seller_id,seller_name,seller_business,language";
-    const full = await db.from("products").select(`${listed},postage_size,bundle_size`).eq("active", true).gt("stock", 0).order("created_at", { ascending: false });
+    const withCatalogue = await db.from("products").select(`${listed},postage_size,bundle_size,catalogue_id,catalogue_cards(slug,finish,edition,product_type,set_code,image_url)`).eq("active", true).gt("stock", 0).order("created_at", { ascending: false });
+    const full = withCatalogue.error && /catalogue/.test(withCatalogue.error.message)
+      ? await db.from("products").select(`${listed},postage_size,bundle_size`).eq("active", true).gt("stock", 0).order("created_at", { ascending: false })
+      : withCatalogue;
     const withSeller = full.error && /bundle_size|postage_size/.test(full.error.message)
       ? await db.from("products").select(listed).eq("active", true).gt("stock", 0).order("created_at", { ascending: false })
       : full;
@@ -34,11 +37,24 @@ export async function GET() {
 
     const counts = await completedParcelCounts(db);
     return NextResponse.json({
-      products: (withSeller.data ?? []).map((product) => ({
-        ...product,
-        condition: conditionLabel(product.condition),
-        ...(counts ? { completed_parcels: counts.get(("seller_id" in product && product.seller_id) || "shop") ?? 0 } : {})
-      }))
+      products: (withSeller.data ?? []).map((product) => {
+        const linked = "catalogue_cards" in product ? product.catalogue_cards : null;
+        const catalogue = Array.isArray(linked) ? linked[0] : linked;
+        const { catalogue_cards: _catalogue, ...row } = product as typeof product & { catalogue_cards?: unknown };
+        return {
+          ...row,
+          condition: conditionLabel(product.condition),
+          ...(catalogue && typeof catalogue === "object" ? {
+            catalogue_slug: "slug" in catalogue ? catalogue.slug : null,
+            finish: "finish" in catalogue ? catalogue.finish : null,
+            edition: "edition" in catalogue ? catalogue.edition : null,
+            product_type: "product_type" in catalogue ? catalogue.product_type : null,
+            set_code: "set_code" in catalogue ? catalogue.set_code : null,
+            image_url: product.image_url || ("image_url" in catalogue ? catalogue.image_url : null)
+          } : {}),
+          ...(counts ? { completed_parcels: counts.get(("seller_id" in product && product.seller_id) || "shop") ?? 0 } : {})
+        };
+      })
     }, { headers: { "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60" } });
   } catch (error) {
     console.error("SUPABASE PRODUCTS ERROR:", error);

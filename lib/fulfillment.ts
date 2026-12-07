@@ -168,14 +168,22 @@ export async function finalizeCheckout(sessionId: string) {
   const paidAt = new Date().toISOString();
   let justPaid = false;
   if (order.status !== "paid") {
-    const { data: updated, error: updateError } = await db.from("orders").update({
-      status: "paid",
+    const paidUpdate = {
+      status: "paid" as const,
       charge_id: chargeId,
       customer_email: session.customer_details?.email ?? session.customer_email,
       shipping_name: shipping?.name ?? null,
       shipping_address: shipping?.address ?? null,
-      paid_at: paidAt
-    }).eq("id", order.id).eq("status", "pending").select("id").maybeSingle();
+      paid_at: paidAt,
+      livemode: session.livemode
+    };
+    let { data: updated, error: updateError } = await db.from("orders").update(paidUpdate).eq("id", order.id).eq("status", "pending").select("id").maybeSingle();
+    if (updateError && /livemode/.test(updateError.message)) {
+      const { livemode: _livemode, ...withoutMode } = paidUpdate;
+      const retryMode = await db.from("orders").update(withoutMode).eq("id", order.id).eq("status", "pending").select("id").maybeSingle();
+      updated = retryMode.data;
+      updateError = retryMode.error;
+    }
     if (updateError && /paid_at/.test(updateError.message)) {
       const retry = await db.from("orders").update({
         status: "paid",

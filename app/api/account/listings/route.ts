@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { sellerName, userFromRequest } from "@/lib/require-user";
 import { SALE_GAMES, conditionLabel, conditionNote, languagesFor, saleCondition, withConditionNote } from "@/lib/catalog";
+import { sameCatalogueText } from "@/lib/catalogue";
 import { MAX_CARD_MESSAGE, MAX_CARD_PENCE } from "@/lib/commission";
 import { SELLER_READY_MESSAGE, sellerPayoutsReady, sellerStillOwes } from "@/lib/seller-payout";
 import { GRADERS, GRADES, gradeLabel } from "@/lib/grades";
@@ -121,6 +122,18 @@ export async function POST(request: NextRequest) {
     if (!Number.isInteger(stock) || stock < 1 || stock > 99) {
       return NextResponse.json({ error: "Stock must be between 1 and 99." }, { status: 400 });
     }
+    let catalogueId: string | null = null;
+    const requestedCatalogue = String(body.catalogue_id ?? "").trim();
+    if (requestedCatalogue) {
+      const linked = await supabaseAdmin().from("catalogue_cards").select("id,game,set_name,card_number").eq("id", requestedCatalogue).maybeSingle();
+      if (linked.error && !/catalogue_cards|relation/.test(linked.error.message)) {
+        return NextResponse.json({ error: "The catalogue card could not be checked." }, { status: 500 });
+      }
+      if (!linked.data || !sameCatalogueText(linked.data.game, game) || !sameCatalogueText(linked.data.set_name, setName) || !sameCatalogueText(linked.data.card_number, cardNumber)) {
+        return NextResponse.json({ error: "Choose a catalogue card that matches this set and collector number." }, { status: 400 });
+      }
+      catalogueId = linked.data.id;
+    }
     const rawBundle = body.bundle_size == null || body.bundle_size === "" ? 1 : Number(body.bundle_size);
     const cardsInListing = graded ? 1 : bundleSize(rawBundle);
     if (!graded && rawBundle !== cardsInListing) {
@@ -158,9 +171,14 @@ export async function POST(request: NextRequest) {
       ...(selling === "business" ? { business_legal_name: legalName, business_address: businessAddress, business_contact: businessContact } : {}),
       language,
       postage_size: "large-letter",
-      bundle_size: cardsInListing
+      bundle_size: cardsInListing,
+      ...(catalogueId ? { catalogue_id: catalogueId } : {})
     };
     let saved = await supabaseAdmin().from("products").insert(row).select("id").single();
+    if (saved.error && catalogueId && /catalogue_id/.test(saved.error.message)) {
+      const { catalogue_id: _catalogue, ...withoutCatalogue } = row;
+      saved = await supabaseAdmin().from("products").insert(withoutCatalogue).select("id").single();
+    }
     if (saved.error && /bundle_size/.test(saved.error.message)) {
       if (cardsInListing > 1) {
         return NextResponse.json({ error: "Bundles are not enabled in the database yet." }, { status: 500 });

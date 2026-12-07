@@ -58,6 +58,7 @@ export default function Home() {
   const [q, setQ] = useState("");
   const [game, setGame] = useState<string>("All games");
   const [lane, setLane] = useState<Lane>("all");
+  const [productType, setProductType] = useState("Any type");
   const [navOpen, setNavOpen] = useState(false);
   const [gamesOpen, setGamesOpen] = useState(false);
   const [language, setLanguage] = useState("Any language");
@@ -83,6 +84,7 @@ export default function Home() {
     if (params.get("checkout") === "success") setNotice("Payment received. A receipt is on its way by email.");
     if (params.get("checkout") === "cancelled") setNotice("Checkout was cancelled. Your basket is unchanged.");
     if (params.get("basket") === "saved") setNotice("You are signed in. Your basket is still here.");
+    if (params.get("added") === "1") setNotice("Added to your basket.");
     setCart(readBasket());
     setCartReady(true);
   }, []);
@@ -233,6 +235,10 @@ export default function Home() {
       if (lane === "sealed" && !isSealedListing(product)) return false;
       if (lane === "singles" && (Boolean(product.grader) || isSealedListing(product))) return false;
       if (lane === "sports" && !SPORTS_GAMES.has(product.game)) return false;
+      if (productType === "Graded" && !product.grader) return false;
+      if (productType === "Sealed" && product.product_type !== "sealed" && !isSealedListing(product)) return false;
+      if (productType === "Bundle" && (product.bundle_size ?? 1) <= 1 && product.product_type !== "bundle") return false;
+      if (productType === "Single" && (Boolean(product.grader) || isSealedListing(product) || (product.bundle_size ?? 1) > 1 || product.product_type === "sealed" || product.product_type === "bundle")) return false;
       if (game !== "All games" && product.game !== game) return false;
       if (languagesFor(game).length > 1 && language !== "Any language" && cardLanguage(game, product.language) !== language) return false;
       if (condition === "Graded" && !product.grader) return false;
@@ -254,7 +260,43 @@ export default function Home() {
       if (sort === "stock") return b.stock - a.stock;
       return a.price_pence - b.price_pence;
     });
-  }, [products, q, game, lane, language, condition, rarity, setName, maxPounds, sort]);
+  }, [products, q, game, lane, productType, language, condition, rarity, setName, maxPounds, sort]);
+
+  const groups = useMemo(() => {
+    const grouped = new Map<string, Product[]>();
+    for (const product of visible) {
+      const key = product.catalogue_id || `listing:${product.id}`;
+      const rows = grouped.get(key) ?? [];
+      rows.push(product);
+      grouped.set(key, rows);
+    }
+    return [...grouped.values()].map((rows) => {
+      const sorted = [...rows].sort((a, b) => a.price_pence - b.price_pence);
+      const cheapest = sorted[0];
+      const sellers = new Set(rows.map((product) => product.seller_id || "shop")).size;
+      return {
+        key: cheapest.catalogue_id || cheapest.id,
+        slug: cheapest.catalogue_slug || null,
+        product: cheapest.catalogue_slug && cheapest.image_url ? cheapest : { ...cheapest, image_url: cheapest.image_url },
+        sellers,
+        stock: rows.reduce((sum, product) => sum + product.stock, 0),
+        low: cheapest.price_pence
+      };
+    }).sort((a, b) => {
+      if (sort === "price-desc") return b.low - a.low;
+      if (sort === "name") return a.product.name.localeCompare(b.product.name, "en");
+      if (sort === "stock") return b.stock - a.stock;
+      return a.low - b.low;
+    });
+  }, [visible, sort]);
+
+  function openGroup(group: { slug: string | null; product: Product }) {
+    if (group.slug) {
+      window.location.href = `/card/${group.slug}`;
+      return;
+    }
+    openListing(group.product.id);
+  }
 
   const selected = products.find((product) => product.id === selectedId) ?? null;
   const cheapMates = selected && selected.price_pence <= 500 && saleCondition(selected.condition) != null
@@ -365,6 +407,7 @@ export default function Home() {
   function resetFilters() {
     setQ("");
     setLane("all");
+    setProductType("Any type");
     setGame("All games");
     setLanguage("Any language");
     setCondition("Any condition");
@@ -602,6 +645,12 @@ export default function Home() {
               </select>
             </label>
             <label>
+              Product type
+              <select value={productType} onChange={(event) => setProductType(event.target.value)}>
+                {["Any type", "Single", "Graded", "Sealed", "Bundle"].map((item) => <option key={item}>{item}</option>)}
+              </select>
+            </label>
+            <label>
               Max price (£)
               <input
                 inputMode="decimal"
@@ -621,7 +670,7 @@ export default function Home() {
             <div className="mk-toolbar">
               <div>
                 <h2>{marketTitle}</h2>
-                <p>{visible.length} listing{visible.length === 1 ? "" : "s"}</p>
+                <p>{groups.length} card{groups.length === 1 ? "" : "s"} · {visible.length} listing{visible.length === 1 ? "" : "s"}</p>
               </div>
               <div className="mk-toolbar-actions">
                 <button className="mk-text-btn" onClick={() => setFiltersOpen((open) => !open)}>
@@ -651,56 +700,55 @@ export default function Home() {
             ) : view === "list" ? (
               <div className="mk-table" role="table">
                 <div className="mk-row mk-head" role="row">
-                  <span>Card</span><span>Set</span><span>Condition</span><span>Stock</span><span>Price</span><span />
+                  <span>Card</span><span>Set</span><span>Sellers</span><span>Stock</span><span>From</span><span />
                 </div>
-                {visible.map((product) => (
+                {groups.map((group) => (
                   <article
-                    key={product.id}
-                    className={selectedId === product.id ? "mk-row is-on" : "mk-row"}
+                    key={group.key}
+                    className="mk-row"
                     tabIndex={0}
-                    onClick={() => { setSelectedId(product.id); setBasketOpen(false); }}
-                    onKeyDown={(event) => { if (event.key === "Enter") { setSelectedId(product.id); setBasketOpen(false); } }}
+                    onClick={() => openGroup(group)}
+                    onKeyDown={(event) => { if (event.key === "Enter") openGroup(group); }}
                   >
                     <div className="mk-identity">
-                      <CardFace product={product} />
+                      <CardFace product={group.product} />
                       <div>
-                        <strong>{product.name}</strong>
-                        <small className="mk-sub">{[product.rarity, product.finish, languagesFor(product.game).length > 1 ? cardLanguage(product.game, product.language) : product.language].filter(Boolean).join(" · ") || product.game}</small>
-                        <small>Sold by {product.seller_name || "GrandmasterTCG"} · {!product.seller_name || product.seller_business ? "Business seller" : "Private seller"}{sellerRecord(product.completed_parcels)}{bundleSize(product.bundle_size) > 1 ? ` · ${bundleSize(product.bundle_size)} cards` : ""}</small>
-                        <small className="mk-mobile-meta">{product.condition}</small>
-                        {otherCopies(product) > 0 && <em>{otherCopies(product)} other {otherCopies(product) === 1 ? "copy" : "copies"}</em>}
+                        <strong>{group.product.name}</strong>
+                        <small className="mk-sub">{[group.product.rarity, group.product.finish, group.product.edition].filter(Boolean).join(" · ") || group.product.game}</small>
+                        <small>{group.sellers} seller{group.sellers === 1 ? "" : "s"}</small>
                       </div>
                     </div>
                     <div className="mk-set">
-                      <span>{product.set_name || "Set not listed"}</span>
-                      <small>{product.card_number || product.game}</small>
+                      <span>{group.product.set_name || "Set not listed"}</span>
+                      <small>{[group.product.set_code, group.product.card_number].filter(Boolean).join(" · ") || group.product.game}</small>
                     </div>
-                    <div className={`mk-cond cond-${product.condition.split(" ")[0].toLowerCase().replace(/[^a-z]/g, "")}`}>
-                      {product.condition}
-                      {product.cert_number && <small>Cert {product.cert_number}</small>}
-                    </div>
-                    <div>{product.stock === 1 ? "1 left" : `${product.stock} in stock`}</div>
-                    <div className="mk-price">{gbp(product.price_pence)}</div>
+                    <div>{group.sellers}</div>
+                    <div>{group.stock}</div>
+                    <div className="mk-price">{gbp(group.low)}</div>
                     <button
                       className="mk-add"
-                      onClick={(event) => { event.stopPropagation(); add(product); }}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        if (group.sellers === 1 && !group.slug) add(group.product);
+                        else openGroup(group);
+                      }}
                     >
-                      Add
+                      {group.sellers === 1 && !group.slug ? "Add" : "View"}
                     </button>
                   </article>
                 ))}
               </div>
             ) : (
               <div className="mk-grid">
-                {visible.map((product) => (
-                  <article key={product.id} className="mk-card" tabIndex={0} onClick={() => setSelectedId(product.id)} onKeyDown={(event) => { if (event.key === "Enter") setSelectedId(product.id); }}>
-                    <CardFace product={product} large />
-                    <p className="mk-game">{product.game}</p>
-                    <h3>{product.name}</h3>
-                    <p>{product.set_name || "Set not listed"} · {product.condition}{bundleSize(product.bundle_size) > 1 ? ` · ${bundleSize(product.bundle_size)} cards` : ""}{sellerRecord(product.completed_parcels)}</p>
+                {groups.map((group) => (
+                  <article key={group.key} className="mk-card" tabIndex={0} onClick={() => openGroup(group)} onKeyDown={(event) => { if (event.key === "Enter") openGroup(group); }}>
+                    <CardFace product={group.product} large />
+                    <p className="mk-game">{group.product.game}</p>
+                    <h3>{group.product.name}</h3>
+                    <p>{group.product.set_name || "Set not listed"}{group.product.card_number ? ` · ${group.product.card_number}` : ""} · {group.sellers} seller{group.sellers === 1 ? "" : "s"}</p>
                     <div>
-                      <strong>{gbp(product.price_pence)}</strong>
-                      <button className="mk-add" onClick={(event) => { event.stopPropagation(); add(product); }}>Add</button>
+                      <strong>{gbp(group.low)}</strong>
+                      <button className="mk-add" onClick={(event) => { event.stopPropagation(); if (group.sellers === 1 && !group.slug) add(group.product); else openGroup(group); }}>{group.sellers === 1 && !group.slug ? "Add" : "View"}</button>
                     </div>
                   </article>
                 ))}

@@ -179,6 +179,12 @@ img.mk-face { background: #edf1f5; }
 .mk-qty button { width: 28px; height: 28px; border-radius: 8px; background: #1c2028; font-weight: 800; }
 .mk-total { margin: 8px 0 12px; }
 .mk-fine { font-size: 12px; line-height: 1.4; }
+.mk-card-hero { display: flex; gap: 24px; align-items: center; }
+.mk-card-hero .mk-face.is-large { width: 220px; height: 308px; }
+.mk-offer-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; background: var(--mk-panel); border: 1px solid var(--mk-line); border-radius: 14px; padding: 12px; margin-bottom: 10px; }
+.mk-chart { width: min(520px, 100%); height: 140px; margin-top: 8px; }
+.mk-chart circle { fill: var(--mk-gold); }
+.mk-price small { display: block; margin-top: 4px; color: var(--mk-muted); font: 700 12px/1.3 "DM Sans", sans-serif; }
 .mk-drawer .mk-fine { margin: 12px 0 0; }
 
 @media (max-width: 980px) {
@@ -284,7 +290,8 @@ img.mk-face { background: #edf1f5; }
   .mk-top.is-open .mk-links, .mk-top.is-open .mk-subnav { display: flex; }
   .mk-links { flex-wrap: wrap; padding-bottom: 8px; }
   .mk-search { order: 4; flex-basis: 100%; }
-  .mk-steps ol, .mk-grid, .mk-trust, .mk-foot .mk-shell { grid-template-columns: 1fr; }
+  .mk-steps ol, .mk-grid, .mk-trust, .mk-foot .mk-shell, .mk-card-hero, .mk-offer-row { grid-template-columns: 1fr; }
+  .mk-card-hero, .mk-offer-row { display: grid; }
   .mk-hero-actions, .mk-toolbar { align-items: stretch; flex-direction: column; }
   .mk-cta { width: 100%; }
 }

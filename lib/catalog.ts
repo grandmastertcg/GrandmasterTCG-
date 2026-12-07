@@ -25,6 +25,11 @@ export type Product = {
   grader?: string | null;
   grade?: string | null;
   cert_number?: string | null;
+  catalogue_id?: string | null;
+  catalogue_slug?: string | null;
+  product_type?: string | null;
+  set_code?: string | null;
+  edition?: string | null;
 };
 
 export const SALE_GAMES = [
