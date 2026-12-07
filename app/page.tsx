@@ -10,6 +10,32 @@ import { supabase } from "@/lib/supabase-browser";
 type SortKey = "price-asc" | "price-desc" | "name" | "stock";
 
 const BASKET_KEY = "gmtcg-basket";
+const FEATURED_GAMES = ["Pokémon", "One Piece", "Magic: The Gathering", "Yu-Gi-Oh!", "Lorcana"] as const;
+const SPORTS_GAMES = new Set([
+  "Football",
+  "American Football",
+  "Basketball",
+  "Baseball",
+  "Ice Hockey",
+  "Formula 1",
+  "UFC",
+  "Wrestling",
+  "Boxing",
+  "Cricket",
+  "Rugby",
+  "Golf",
+  "Tennis",
+  "Australian Football",
+  "Motorsport",
+  "Multi-Sport"
+]);
+
+type Lane = "all" | "singles" | "graded" | "sealed" | "sports";
+
+function isSealedListing(product: Product) {
+  const text = `${product.name} ${product.description ?? ""}`.toLowerCase();
+  return /\b(booster box|booster pack|elite trainer box|\betb\b|sealed box|sealed product|blister pack|display box|booster bundle)\b/.test(text);
+}
 
 function readBasket() {
   try {
@@ -31,6 +57,9 @@ export default function Home() {
   const [source, setSource] = useState<"loading" | "live" | "unavailable">("loading");
   const [q, setQ] = useState("");
   const [game, setGame] = useState<string>("All games");
+  const [lane, setLane] = useState<Lane>("all");
+  const [navOpen, setNavOpen] = useState(false);
+  const [gamesOpen, setGamesOpen] = useState(false);
   const [language, setLanguage] = useState("Any language");
   const [condition, setCondition] = useState<string>("Any condition");
   const [rarity, setRarity] = useState("Any rarity");
@@ -118,6 +147,8 @@ export default function Home() {
         setSelectedId(null);
         setBasketOpen(false);
         setFiltersOpen(false);
+        setNavOpen(false);
+        setGamesOpen(false);
       }
     }
     window.addEventListener("keydown", onKey);
@@ -198,6 +229,10 @@ export default function Home() {
 
     const list = products.filter((product) => {
       if (product.stock <= 0) return false;
+      if (lane === "graded" && !product.grader) return false;
+      if (lane === "sealed" && !isSealedListing(product)) return false;
+      if (lane === "singles" && (Boolean(product.grader) || isSealedListing(product))) return false;
+      if (lane === "sports" && !SPORTS_GAMES.has(product.game)) return false;
       if (game !== "All games" && product.game !== game) return false;
       if (languagesFor(game).length > 1 && language !== "Any language" && cardLanguage(game, product.language) !== language) return false;
       if (condition === "Graded" && !product.grader) return false;
@@ -219,7 +254,7 @@ export default function Home() {
       if (sort === "stock") return b.stock - a.stock;
       return a.price_pence - b.price_pence;
     });
-  }, [products, q, game, language, condition, rarity, setName, maxPounds, sort]);
+  }, [products, q, game, lane, language, condition, rarity, setName, maxPounds, sort]);
 
   const selected = products.find((product) => product.id === selectedId) ?? null;
   const cheapMates = selected && selected.price_pence <= 500 && saleCondition(selected.condition) != null
@@ -265,11 +300,25 @@ export default function Home() {
   }, new Map<string, number>()).values()].some((pence) => pence > MAX_CARD_PENCE);
   const fee = commissionOnBasket(products.reduce((sum, product) => sum + product.price_pence * (cart[product.id] || 0), 0));
   const ownInBasket = products.filter((product) => cart[product.id] && userId && product.seller_id === userId);
-  const cheapest = visible.length ? Math.min(...visible.map((product) => product.price_pence)) : 0;
-  const picks = products
-    .filter((product) => product.stock > 0 && product.price_pence <= 500 && (game === "All games" || product.game === game))
+  const recent = products.filter((product) => product.stock > 0).slice(0, 8);
+  const sealedListings = products.filter((product) => product.stock > 0 && isSealedListing(product));
+  const underFive = products
+    .filter((product) => product.stock > 0 && product.price_pence <= 500)
     .sort((a, b) => a.price_pence - b.price_pence)
-    .slice(0, 4);
+    .slice(0, 8);
+  const popularSets = useMemo(() => {
+    const counts = new Map<string, { name: string; game: string; count: number }>();
+    for (const product of products) {
+      if (product.stock <= 0 || !product.set_name) continue;
+      const key = `${product.game}\u0000${product.set_name}`;
+      const current = counts.get(key) ?? { name: product.set_name, game: product.game, count: 0 };
+      current.count += 1;
+      counts.set(key, current);
+    }
+    return [...counts.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "en")).slice(0, 8);
+  }, [products]);
+  const homeBrowse = source === "live" && lane === "all" && game === "All games" && !q.trim() && language === "Any language" && condition === "Any condition" && rarity === "Any rarity" && setName === "Any set" && maxPounds.trim() === "";
+  const otherGames = GAMES.filter((item) => item !== "All games" && !FEATURED_GAMES.includes(item as (typeof FEATURED_GAMES)[number]));
 
   function otherCopies(product: Product) {
     return products.filter((item) => item.id !== product.id && item.stock > 0 && item.name === product.name && item.game === product.game && sameListingLanguage(product.game, item.language, product.language)).length;
@@ -292,8 +341,30 @@ export default function Home() {
     });
   }
 
+  function chooseGame(item: string) {
+    setGame(item);
+    setSetName("Any set");
+    setGamesOpen(false);
+    setNavOpen(false);
+    if (item !== "All games") setLane("all");
+    if (language !== "Any language" && !languagesFor(item).includes(language)) setLanguage("Any language");
+    if ((POKEMON_NOTES as readonly string[]).includes(condition) && item !== "Pokémon" && item !== "All games") setCondition("Any condition");
+  }
+
+  function chooseLane(next: Lane) {
+    setLane(next);
+    setNavOpen(false);
+    if (next === "sports" && game !== "All games" && !SPORTS_GAMES.has(game)) chooseGame("All games");
+  }
+
+  function openListing(id: string) {
+    setSelectedId(id);
+    setBasketOpen(false);
+  }
+
   function resetFilters() {
     setQ("");
+    setLane("all");
     setGame("All games");
     setLanguage("Any language");
     setCondition("Any condition");
@@ -332,16 +403,27 @@ export default function Home() {
     }
   }
 
+  const marketTitle = lane === "sports" ? "Sports cards" : lane === "graded" ? "Graded cards" : lane === "sealed" ? "Sealed products" : lane === "singles" ? "Singles" : game === "All games" ? "All listings" : game;
+
   return (
     <div className="market">
-      <header className="mk-top">
+      <header className={navOpen ? "mk-top is-open" : "mk-top"}>
         <div className="mk-shell mk-nav">
           <a className="mk-logo" href="/">
             <span>G</span>
             Grandmaster<b>TCG</b>
           </a>
+          <button className="mk-menu-btn" type="button" aria-expanded={navOpen} aria-controls="market-menu" onClick={() => setNavOpen((open) => !open)}>
+            {navOpen ? "Close" : "Menu"}
+          </button>
+          <nav id="market-menu" className="mk-links" aria-label="Marketplace">
+            <button type="button" className={lane === "singles" ? "is-on" : ""} aria-pressed={lane === "singles"} onClick={() => chooseLane("singles")}>Singles</button>
+            <button type="button" className={lane === "graded" ? "is-on" : ""} aria-pressed={lane === "graded"} onClick={() => chooseLane("graded")}>Graded cards</button>
+            {sealedListings.length > 0 && <button type="button" className={lane === "sealed" ? "is-on" : ""} aria-pressed={lane === "sealed"} onClick={() => chooseLane("sealed")}>Sealed products</button>}
+            <button type="button" className={lane === "sports" ? "is-on" : ""} aria-pressed={lane === "sports"} onClick={() => chooseLane("sports")}>Sports cards</button>
+          </nav>
           <label className="mk-search">
-            <span className="sr">Search the market</span>
+            <span className="sr">Search cards, sets or collector numbers</span>
             <input
               value={q}
               onChange={(event) => setQ(event.target.value)}
@@ -356,23 +438,29 @@ export default function Home() {
             </button>
           </div>
         </div>
-        <div className="mk-shell mk-games" role="tablist" aria-label="Games">
-          {GAMES.map((item) => (
-            <button
-              key={item}
-              role="tab"
-              aria-selected={game === item}
-              className={game === item ? "is-on" : ""}
-              onClick={() => {
-                setGame(item);
-                setSetName("Any set");
-                if (language !== "Any language" && !languagesFor(item).includes(language)) setLanguage("Any language");
-                if ((POKEMON_NOTES as readonly string[]).includes(condition) && item !== "Pokémon" && item !== "All games") setCondition("Any condition");
-              }}
-            >
-              {gameLabel(item)}
-            </button>
-          ))}
+        <div className="mk-shell mk-subnav">
+          <div className="mk-games" role="group" aria-label="Games">
+            {FEATURED_GAMES.map((item) => (
+              <button key={item} type="button" className={game === item ? "is-on" : ""} aria-pressed={game === item} onClick={() => chooseGame(item)}>
+                {gameLabel(item)}
+              </button>
+            ))}
+            <div className="mk-all">
+              <button type="button" aria-expanded={gamesOpen} aria-controls="all-games-menu" onClick={() => setGamesOpen((open) => !open)}>
+                All games
+              </button>
+              {gamesOpen && (
+                <div id="all-games-menu" className="mk-all-menu" role="group" aria-label="All games">
+                  <button type="button" className={game === "All games" ? "is-on" : ""} onClick={() => chooseGame("All games")}>All games</button>
+                  {otherGames.map((item) => (
+                    <button key={item} type="button" className={game === item ? "is-on" : ""} onClick={() => chooseGame(item)}>
+                      {gameLabel(item)}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       </header>
 
@@ -382,29 +470,93 @@ export default function Home() {
         {notice && <p className="mk-notice" role="status">{notice}</p>}
 
         <section className="mk-hero">
-          <div>
-            <p className="mk-kicker">UK singles desk</p>
-            <h1>Every listing priced. Every condition visible.</h1>
-            <p>Search one row per copy, with the condition, price and seller written out. Create a free account to buy from the market or list cards of your own.</p>
+          <p className="mk-kicker">UK trading card marketplace</p>
+          <h1>Collect More. Sell Smarter.</h1>
+          <p>Compare a real listing’s condition, price and seller, then check out in pounds. A free account is enough to buy or list a card.</p>
+          <label className="mk-search mk-search-hero">
+            <span className="sr">Search cards, sets or collector numbers</span>
+            <input
+              value={q}
+              onChange={(event) => setQ(event.target.value)}
+              placeholder="Search cards, sets or collector numbers"
+            />
+          </label>
+          <div className="mk-hero-actions">
+            <a className="mk-cta" href="#market">Buy cards</a>
+            <a className="mk-cta mk-cta-gold" href={userId ? "/account" : "/signup"}>Start selling</a>
           </div>
-          <dl className="mk-stats">
-            <div><dt>Listings</dt><dd>{products.filter((product) => product.stock > 0).length}</dd></div>
-            <div><dt>Showing</dt><dd>{visible.length}</dd></div>
-            <div><dt>From</dt><dd>{visible.length ? gbp(cheapest) : "—"}</dd></div>
-          </dl>
+          <ul className="mk-trust">
+            <li>
+              <strong>Buyer protection</strong>
+              <span>The seller has 5 days to add tracking, or you are refunded. A business sale can be cancelled for 14 days after the parcel arrives. A private sale still has to match the listing.</span>
+            </li>
+            <li>
+              <strong>UK marketplace</strong>
+              <span>Prices are in pounds. Checkout collects a UK shipping address, and postage is charged once for each seller.</span>
+            </li>
+            <li>
+              <strong>3.5% seller fee</strong>
+              <span>The shop keeps 3.5% of the card prices, and never more than £150. That fee is not added on top of the price you pay.</span>
+            </li>
+          </ul>
         </section>
 
-        {!q && picks.length > 0 && (
-          <section className="mk-picks" aria-label="Low price picks">
-            <h2>Under £5</h2>
-            <div>
-              {picks.map((product) => (
-                <button key={product.id} onClick={() => setSelectedId(product.id)}>
+        {homeBrowse && recent.length > 0 && (
+          <section className="mk-rail" aria-label="Recently listed">
+            <h2>Recently listed</h2>
+            <div className="mk-rail-row">
+              {recent.map((product) => (
+                <button key={product.id} type="button" onClick={() => openListing(product.id)}>
                   <CardFace product={product} />
-                  <span>
-                    <strong>{product.name}</strong>
-                    <em>{product.condition}</em>
-                  </span>
+                  <strong>{product.name}</strong>
+                  <span>{[product.set_name, gameLabel(product.game)].filter(Boolean).join(" · ")}</span>
+                  <b>{gbp(product.price_pence)}</b>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {homeBrowse && popularSets.length > 0 && (
+          <section className="mk-rail" aria-label="Popular sets">
+            <h2>Popular sets</h2>
+            <div className="mk-rail-row">
+              {popularSets.map((item) => (
+                <button key={`${item.game}-${item.name}`} type="button" onClick={() => { chooseGame(item.game); setSetName(item.name); }}>
+                  <strong>{item.name}</strong>
+                  <span>{gameLabel(item.game)}</span>
+                  <b>{item.count} listing{item.count === 1 ? "" : "s"}</b>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {homeBrowse && underFive.length > 0 && (
+          <section className="mk-rail" aria-label="Cards under five pounds">
+            <h2>Under £5</h2>
+            <div className="mk-rail-row">
+              {underFive.map((product) => (
+                <button key={product.id} type="button" onClick={() => openListing(product.id)}>
+                  <CardFace product={product} />
+                  <strong>{product.name}</strong>
+                  <span>{product.condition}</span>
+                  <b>{gbp(product.price_pence)}</b>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {homeBrowse && sealedListings.length > 0 && (
+          <section className="mk-rail" aria-label="Sealed products">
+            <h2>Sealed products</h2>
+            <div className="mk-rail-row">
+              {sealedListings.slice(0, 8).map((product) => (
+                <button key={product.id} type="button" onClick={() => openListing(product.id)}>
+                  <CardFace product={product} />
+                  <strong>{product.name}</strong>
+                  <span>{[product.set_name, gameLabel(product.game)].filter(Boolean).join(" · ")}</span>
                   <b>{gbp(product.price_pence)}</b>
                 </button>
               ))}
@@ -468,7 +620,7 @@ export default function Home() {
           <section className="mk-results" id="market">
             <div className="mk-toolbar">
               <div>
-                <h2>{game === "All games" ? "All singles" : game}</h2>
+                <h2>{marketTitle}</h2>
                 <p>{visible.length} listing{visible.length === 1 ? "" : "s"}</p>
               </div>
               <div className="mk-toolbar-actions">
@@ -491,9 +643,9 @@ export default function Home() {
               </div>
             </div>
 
-            {visible.length === 0 ? (
+            {source !== "live" ? null : visible.length === 0 ? (
               <div className="mk-empty">
-                <p>{source === "live" && !q && game === "All games" && condition === "Any condition" && rarity === "Any rarity" && maxPounds.trim() === "" ? "No cards are listed right now." : "No listings match those filters."}</p>
+                <p>{homeBrowse ? "No cards are listed right now." : "No listings match those filters."}</p>
                 <button onClick={resetFilters}>Clear filters</button>
               </div>
             ) : view === "list" ? (
@@ -569,10 +721,19 @@ export default function Home() {
 
       <footer className="mk-foot">
         <div className="mk-shell">
-          <strong>GrandmasterTCG</strong>
-          <span>Independent UK trading-card retailer. Game names and card names are trademarks of their owners.</span>
-          <a href="/terms">Terms and conditions</a>
-          <a href="/privacy">Privacy notice</a>
+          <div>
+            <strong>GrandmasterTCG</strong>
+            <span>UK trading-card marketplace. Game names and card names are trademarks of their owners.</span>
+          </div>
+          <nav aria-label="Shop">
+            <a href="#market">Buy cards</a>
+            <a href={userId ? "/account" : "/signup"}>Start selling</a>
+            <a href="mailto:orders@grandmastertcg.co.uk">orders@grandmastertcg.co.uk</a>
+          </nav>
+          <nav aria-label="Legal">
+            <a href="/terms">Terms and conditions</a>
+            <a href="/privacy">Privacy notice</a>
+          </nav>
           <span>© {new Date().getFullYear()}</span>
         </div>
       </footer>
