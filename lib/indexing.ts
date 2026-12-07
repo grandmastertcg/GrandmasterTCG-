@@ -9,11 +9,14 @@ export const PUBLIC_PATHS = ["/", "/terms", "/privacy"] as const;
 
 export function robotsPolicy(origin: string) {
   const site = origin.replace(/\/$/, "");
+  // Google has to crawl a URL to see its noindex tag. Disallowing login,
+  // account, or admin pages would hide that tag, so those pages are not
+  // blocked here. Account and admin data stay behind sign-in. Styles,
+  // scripts, card pages, listing pages, and game pages stay crawlable.
   return {
     rules: {
       userAgent: "*",
-      allow: "/",
-      disallow: [...PRIVATE_PATHS]
+      allow: "/"
     },
     sitemap: `${site}/sitemap.xml`
   };

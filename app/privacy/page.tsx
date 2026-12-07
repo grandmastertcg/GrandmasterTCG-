@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Privacy notice | GrandmasterTCG"
+  title: "Privacy notice | GrandmasterTCG",
+  description: "What GrandmasterTCG keeps about accounts, orders and listings, and how to ask about it.",
+  alternates: { canonical: "/privacy" }
 };
 
 export default function PrivacyPage() {

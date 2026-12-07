@@ -1,0 +1,86 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { Breadcrumbs, ShopFrame } from "@/components/shop-frame";
+import { JsonLd } from "@/components/json-ld";
+import { conditionLabel, gbp } from "@/lib/catalog";
+import { loadListing } from "@/lib/public-market";
+import { absoluteUrl, breadcrumbJsonLd, gamePath, listingCanonicalPath, listingDescription, listingPath, listingTitle, productJsonLd, setPath, socialMetadata } from "@/lib/seo";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export const dynamic = "force-dynamic";
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  if (!UUID.test(id)) return { title: "Listing | GrandmasterTCG", robots: { index: false, follow: false } };
+  const listing = await loadListing(id);
+  if (!listing) return { title: "Listing | GrandmasterTCG", robots: { index: false, follow: false } };
+  const title = listingTitle(listing);
+  const description = listingDescription(listing);
+  const path = listingCanonicalPath(listing);
+  const index = listing.stock > 0 && path === listingPath(listing.id);
+  return {
+    title,
+    description,
+    alternates: { canonical: path },
+    robots: { index, follow: true },
+    ...socialMetadata({ title, description, path, image: listing.image_url, imageAlt: `${listing.name}${listing.set_name ? `, ${listing.set_name}` : ""}` })
+  };
+}
+
+export default async function ListingPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!UUID.test(id)) notFound();
+  const listing = await loadListing(id);
+  if (!listing) notFound();
+  const path = listingPath(listing.id);
+  const canonical = listingCanonicalPath(listing);
+  const card = canonical === path ? null : canonical;
+  const crumbs = [
+    { name: "Home", href: "/" },
+    { name: listing.game, href: gamePath(listing.game) },
+    ...(listing.set_name ? [{ name: listing.set_name, href: setPath(listing.game, listing.set_name) }] : []),
+    { name: listing.name }
+  ];
+  const seller = listing.seller_name?.trim() || "";
+  const facts = [listing.game, listing.set_name, listing.card_number, listing.language, listing.finish, listing.edition, listing.rarity, conditionLabel(listing.condition), listing.grader && listing.grade ? `${listing.grader} ${listing.grade}` : null].filter(Boolean);
+  return (
+    <ShopFrame>
+      <JsonLd data={breadcrumbJsonLd(crumbs.map((item) => ({ name: item.name, path: item.href ?? canonical })))} />
+      <JsonLd data={productJsonLd({
+        name: listing.name,
+        description: listingDescription(listing),
+        url: absoluteUrl(path),
+        image: listing.image_url,
+        game: listing.game,
+        setName: listing.set_name,
+        number: listing.card_number,
+        offers: listing.stock > 0 ? [{ pricePence: listing.price_pence, stock: listing.stock, url: absoluteUrl(path), sellerName: listing.seller_name }] : []
+      })} />
+      <Breadcrumbs items={crumbs} />
+      <article className="mk-hero">
+        {listing.image_url ? <img className="mk-face is-large" src={listing.image_url} alt={`${listing.name}${listing.set_name ? ` from ${listing.set_name}` : ""}${listing.card_number ? `, ${listing.card_number}` : ""}`} /> : null}
+        <div>
+          <p className="mk-kicker">{listing.game}</p>
+          <h1>{listing.name}</h1>
+          <p>{facts.join(" · ")}</p>
+          <p>{seller ? `Sold by ${seller}${listing.seller_business ? ", a business seller" : ", a private seller"}.` : "This listing does not name its seller."} GrandmasterTCG runs the marketplace{seller === "GrandmasterTCG" ? " and is the seller named here." : " and is not the seller of this card."}</p>
+          <p>{listing.stock > 0 ? `${gbp(listing.price_pence)} · ${listing.stock} in stock` : "This listing is no longer in stock."}</p>
+          <p><a href="/">Back to the market</a></p>
+          {card ? <p>This listing is also grouped on its <a href={card}>catalogue card</a>.</p> : null}
+          {listing.description ? <p>{listing.description}</p> : null}
+          {listing.cert_number ? <p>Certificate {listing.cert_number}</p> : null}
+          {listing.back_image_url ? <img className="mk-face" src={listing.back_image_url} alt={`${listing.name} back`} loading="lazy" /> : null}
+        </div>
+      </article>
+      <section className="mk-steps">
+        <h2>Completed sales</h2>
+        {listing.sales.length === 0 ? <p>No completed sales are recorded for this listing.</p> : (
+          <ul>
+            {listing.sales.map((sale) => <li key={`${sale.paidAt}-${sale.pricePence}`}>{gbp(sale.pricePence)} · {sale.quantity} · {sale.paidAt.slice(0, 10)}</li>)}
+          </ul>
+        )}
+      </section>
+    </ShopFrame>
+  );
+}

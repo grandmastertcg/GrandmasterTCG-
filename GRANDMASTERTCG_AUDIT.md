@@ -1,6 +1,6 @@
 # GrandmasterTCG production audit
 
-Updated 7 December 2026. The security migration, catalogue language migration, Stripe webhook event tracking, request limits, and marketplace search are live. This does not claim that every legal or payment question is settled.
+Updated 7 December 2026. The security migration, catalogue language migration, Stripe webhook event tracking, request limits, and marketplace search are live. Google search pages for games, sets and individual listings are prepared locally and are not deployed. This does not claim that every legal or payment question is settled.
 
 ## Production security
 
@@ -240,6 +240,31 @@ None of those responses included a business legal name, address, or contact. The
 The local limits still stand. A name plus collector number on 100,000 mostly ungrouped listings had a median of 502 ms. One million mostly ungrouped listings took about 2.7 seconds for a page. The live shop has 44 ungrouped listings, all at £0.99, so price sorting has no visible price difference. Completed-parcel and postage sorts on a catalogue card still reorder only the offers already loaded. No summary table was added. The PostCSS finding is unchanged: stay on Next.js 15.5.29 until a 15.x release depends on PostCSS 8.5.23 or newer.
 
 Rollback, if it is needed: deploy the previous application first and confirm the live code no longer calls `market_search`. Then run `supabase/market-search-rollback.sql`. That drops the new functions, including `market_text_ids`, and the seven indexes. It does not drop listings, orders, `stripe_events`, `rate_limits`, or `pg_trgm`.
+
+## Google search, prepared locally
+
+Phase 4 is not deployed. No DNS record was changed, no catalogue review was approved, and no catalogue card was created. The 44 listings stay unlinked. Payments, request limits, security headers, catalogue language, and marketplace search are unchanged.
+
+The live `robots.txt` disallows `/login`, `/signup`, `/reset-password`, `/account`, and `/admin`, and those pages also send `noindex`. Google’s current guidance is that a disallowed URL cannot be crawled, so Google never sees the `noindex` tag and may keep the URL if another page links to it. The prepared `robots.txt` allows `/` and does not disallow those pages. Login, signup, password reset, account, and admin pages send `noindex, follow`. Account and admin data stay behind sign-in. Card, listing, game, and set pages are not blocked, and neither are the site’s scripts, styles, or images.
+
+Search and filter addresses on the homepage, including combined filters and the checkout return, are `noindex`. A game-only or set-only filter points its canonical URL at the matching game or set page. Page 2 of the unfiltered market keeps its own canonical URL, `/?page=2`, rather than the first page. Pagination controls are normal links.
+
+New public URLs, only where stock exists:
+
+- `/listing/[id]` for an unlinked in-stock listing. The id is the listing’s existing id, so the URL does not change when the title is edited. A listing that is grouped onto a catalogue card uses that card’s URL as its canonical and is left out of the sitemap.
+- `/games` and `/games/[game]` for a game with stock. An unknown game is a 404.
+- `/games/[game]/[set]` for a set with stock.
+- `/browse/graded`, `/browse/sealed`, and `/browse/sports` only when that category has stock. With the current 44 listings those three pages are 404s and are not in the sitemap.
+
+The homepage’s first render can include the current listings and links to those pages. Titles and descriptions are built from the card, set, number, condition, language, and seller. Open Graph metadata carries the name, image, set, and shop name, and does not carry a price. JSON-LD uses pounds, the current price, and the independent seller’s display name. It does not add a rating or a review. There is no Google Search Console verification tag on the live homepage. DNS was not changed. After deployment, add the verification token Google provides, submit `https://grandmastertcg.co.uk/sitemap.xml`, and inspect `/`, `/games/pokemon`, one set URL, and one `/listing/` URL in URL Inspection. Rich Results Test needs those public URLs, so it has not been run on the new pages.
+
+`supabase/seo-directories.sql` is the grouped directory query for when the shop is larger. It is not applied. Until then the directory reads the game, set, date, grader, and name of at most 5,000 in-stock listings. The sitemap reads listing ids and created dates in batches of 5,000, up to 50,000 URLs, and skips a listing that already belongs to a catalogue card.
+
+The production build includes the new routes. Homepage first-load JavaScript is 184 kB, against 183 kB before this phase. Security headers are unchanged.
+
+Next.js writes the title, description and canonical link into the first HTML response for crawlers on its HTML-limited list. Googlebot was not on that list. It is now included, and a request as Googlebot receives the homepage title, description, robots instruction and canonical URL inside `<head>`. A normal browser still receives those tags after the page starts streaming. Lighthouse uses a normal mobile browser, so its SEO check reported a missing meta description even though the same page serves that description to Googlebot.
+
+A local mobile Lighthouse run of the homepage, without the production database connected, measured performance 100, accessibility 100, SEO 91 and best practices 92. Largest Contentful Paint was 1.5 seconds, Cumulative Layout Shift was 0.014, and Total Blocking Time was 20 ms. Interaction to Next Paint is not part of that lab run. The document took about 10 ms. The best-practices deductions were a missing favicon, the market API answering 503 because this computer has no database connection, and the existing content-security policy blocking the Google font stylesheet. That policy was not weakened. The same run could not show the 44 live listings, so those card, game and set pages were not measured with real photographs. Rich Results Test was not run, because the new pages are not public yet.
 
 ## Remaining priorities
 

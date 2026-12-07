@@ -33,8 +33,10 @@ assert(raw.grade === "Ungraded" && graded.grade === "PSA 10", "A slab must not s
 assert(raw.condition !== graded.condition, "Graded and ungraded copies must not share a condition label.");
 
 const robots = robotsPolicy("https://grandmastertcg.co.uk");
-assert(PRIVATE_PATHS.every((path) => robots.rules.disallow.includes(path)), "Account, admin, and sign-in pages must stay out of the index.");
-assert(!robots.rules.disallow.some((path) => path.startsWith("/card")), "Catalogue card pages stay indexable.");
+const rules = robots.rules as { allow?: string; disallow?: string[] };
+assert(!rules.disallow?.length, "Login and account pages must stay crawlable so Google can read their noindex tag.");
+assert(PRIVATE_PATHS.every((path) => path.startsWith("/")), "Private paths stay named for the sitemap check.");
+assert(rules.allow === "/", "The public site, including cards, listings, games, styles and scripts, stays crawlable.");
 const urls = publicSitemap("https://grandmastertcg.co.uk/", ["/card/pikachu", "/account", "/card/pikachu"]);
 assert(urls.filter((entry) => entry.url.endsWith("/card/pikachu")).length === 1, "A card URL is listed once.");
 assert(urls.every((entry) => !entry.url.includes("/account")), "The sitemap must not list private pages.");

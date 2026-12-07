@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { PostageRates } from "@/components/postage-rates";
 
 export const metadata: Metadata = {
-  title: "Terms and conditions | GrandmasterTCG"
+  title: "Terms and conditions | GrandmasterTCG",
+  description: "The terms for buying and selling trading cards on GrandmasterTCG, including the 3.5% marketplace fee, postage and payouts.",
+  alternates: { canonical: "/terms" }
 };
 
 export default function TermsPage() {

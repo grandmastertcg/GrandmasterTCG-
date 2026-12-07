@@ -37,13 +37,13 @@ function readBasket() {
   }
 }
 
-export function CardScreen({ slug }: { slug: string }) {
-  const [card, setCard] = useState<{ name: string; game: string; set_name: string; set_code: string; card_number: string; rarity: string | null; finish: string; edition: string; language?: string | null; product_type: string; image_url: string | null; release_date: string | null } | null>(null);
-  const [offers, setOffers] = useState<Offer[]>([]);
-  const [sales, setSales] = useState<Sale[]>([]);
-  const [low, setLow] = useState<number | null>(null);
-  const [stock, setStock] = useState(0);
-  const [sellers, setSellers] = useState(0);
+export function CardScreen({ slug, initial = null }: { slug: string; initial?: { card: { name: string; game: string; set_name: string; set_code: string; card_number: string; rarity: string | null; finish: string; edition: string; language?: string | null; product_type: string; image_url: string | null; release_date: string | null }; offers: Offer[]; sales: Sale[]; low: number | null; stock: number; sellers: number; totalOffers: number } | null }) {
+  const [card, setCard] = useState(initial?.card ?? null);
+  const [offers, setOffers] = useState<Offer[]>(initial?.offers ?? []);
+  const [sales, setSales] = useState<Sale[]>(initial?.sales ?? []);
+  const [low, setLow] = useState<number | null>(initial?.low ?? null);
+  const [stock, setStock] = useState(initial?.stock ?? 0);
+  const [sellers, setSellers] = useState(initial?.sellers ?? 0);
   const [sort, setSort] = useState<SortKey>("price");
   const [history, setHistory] = useState("");
   const [error, setError] = useState("");
@@ -51,7 +51,7 @@ export function CardScreen({ slug }: { slug: string }) {
   const [language, setLanguage] = useState("");
   const [grader, setGrader] = useState("");
   const [grade, setGrade] = useState("");
-  const [totalOffers, setTotalOffers] = useState(0);
+  const [totalOffers, setTotalOffers] = useState(initial?.totalOffers ?? 0);
   const [page, setPage] = useState(1);
   const [loadingMore, setLoadingMore] = useState(false);
 
@@ -139,7 +139,7 @@ export function CardScreen({ slug }: { slug: string }) {
         {card && (
           <>
             <section className="mk-hero mk-card-hero">
-              {card.image_url ? <img className="mk-face is-large" src={card.image_url.includes("assets.tcgdex.net") ? tcgdexImage(card.image_url, "high") ?? card.image_url : card.image_url} alt={`${card.name} card`} /> : <span className="mk-face is-large" aria-hidden>{card.game.slice(0, 2)}</span>}
+              {card.image_url ? <img className="mk-face is-large" src={card.image_url.includes("assets.tcgdex.net") ? tcgdexImage(card.image_url, "high") ?? card.image_url : card.image_url} alt={`${card.name}${card.set_name ? `, ${card.set_name}` : ""}${card.card_number ? `, ${card.card_number}` : ""}`} fetchPriority="high" /> : <span className="mk-face is-large" aria-hidden>{card.game.slice(0, 2)}</span>}
               <div>
                 <p className="mk-kicker">{card.game} · {card.product_type}</p>
                 <h1>{card.name}</h1>

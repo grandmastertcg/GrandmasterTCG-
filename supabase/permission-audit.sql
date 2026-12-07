@@ -106,6 +106,16 @@ begin
     end if;
   end if;
 
+  if to_regprocedure('public.market_directories()') is not null then
+    if has_function_privilege('anon', 'public.market_directories()', 'EXECUTE')
+       or has_function_privilege('authenticated', 'public.market_directories()', 'EXECUTE') then
+      raise exception 'Shop permission audit failed: a public role can execute market directories';
+    end if;
+    if not has_function_privilege('service_role', 'public.market_directories()', 'EXECUTE') then
+      raise exception 'Shop permission audit failed: service_role cannot execute market directories';
+    end if;
+  end if;
+
   if to_regprocedure('public.catalogue_identity_guard()') is not null then
     if has_function_privilege('anon', 'public.catalogue_identity_guard()', 'EXECUTE')
        or has_function_privilege('authenticated', 'public.catalogue_identity_guard()', 'EXECUTE') then
