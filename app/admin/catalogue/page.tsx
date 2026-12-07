@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase-browser";
 
 type RequestRow = { id: string; game: string; name: string; set_name: string; card_number: string; finish: string; edition: string; product_type: string; note: string | null };
 type ReviewRow = { id: string; reason: string; products: { name: string; game: string; set_name: string | null; card_number: string | null } | { name: string; game: string; set_name: string | null; card_number: string | null }[] | null };
+type TcgdexStatus = { ready: boolean; lastRun?: string | null; lastError?: string | null; setsDone?: number; setsTotal?: number; cards?: number };
 
 export default function CatalogueAdminPage() {
   const router = useRouter();
@@ -15,6 +16,8 @@ export default function CatalogueAdminPage() {
   const [reviews, setReviews] = useState<ReviewRow[]>([]);
   const [report, setReport] = useState("");
   const [error, setError] = useState("");
+  const [tcgdex, setTcgdex] = useState<TcgdexStatus>({ ready: true });
+  const [importing, setImporting] = useState(false);
 
   async function load(sessionToken: string) {
     const response = await fetch("/api/admin/catalogue", { headers: { Authorization: `Bearer ${sessionToken}` }, cache: "no-store" });
@@ -27,6 +30,7 @@ export default function CatalogueAdminPage() {
     setReady(body.ready !== false);
     setRequests(Array.isArray(body.requests) ? body.requests : []);
     setReviews(Array.isArray(body.reviews) ? body.reviews : []);
+    setTcgdex(body.tcgdex ?? { ready: false });
   }
 
   useEffect(() => {
@@ -65,6 +69,33 @@ export default function CatalogueAdminPage() {
     await load(token);
   }
 
+  async function importPokemon() {
+    setImporting(true);
+    setError("");
+    try {
+      for (let step = 0; step < 200; step += 1) {
+        const response = await fetch("/api/admin/catalogue", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ action: "tcgdex" })
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || "The Pokémon catalogue could not be imported.");
+        if (body.ready === false) throw new Error("The Pokémon catalogue tables are not in the database yet.");
+        setReport(body.done
+          ? `English Pokémon sets are cached. ${body.setsDone ?? 0} sets.`
+          : `${body.setsDone ?? 0} of ${body.setsTotal ?? 0} English sets cached.`);
+        if (body.done) break;
+        if (body.error && !body.imported) throw new Error(body.error);
+      }
+      await load(token);
+    } catch (importError) {
+      setError(importError instanceof Error ? importError.message : "The Pokémon catalogue could not be imported.");
+    } finally {
+      setImporting(false);
+    }
+  }
+
   function reviewName(review: ReviewRow) {
     const product = Array.isArray(review.products) ? review.products[0] : review.products;
     return product ? `${product.name} · ${product.set_name || "No set"} · ${product.card_number || "No number"}` : "Listing";
@@ -76,15 +107,18 @@ export default function CatalogueAdminPage() {
         <div>
           <p className="desk-kicker">GrandmasterTCG</p>
           <h1>Catalogue</h1>
-          <p>Approve a missing card, or link listings that match a set and collector number exactly.</p>
+          <p>Approve a missing card, link an exact set and collector number, or cache the English Pokémon cards from TCGdex.</p>
+          <p>Pokémon card data is from <a href="https://tcgdex.dev">TCGdex</a> under the MIT Licence. Copyright (c) 2021 TCGdex. GrandmasterTCG is not produced, endorsed, or affiliated with Nintendo, The Pokémon Company, or TCGdex.</p>
         </div>
         <div className="desk-actions">
           <a href="/admin">Transactions</a>
+          <button type="button" onClick={importPokemon} disabled={importing}>{importing ? "Importing…" : "Import Pokémon cards"}</button>
           <button type="button" onClick={() => act("preview")}>Preview matches</button>
           <button type="button" onClick={() => act("apply")}>Link exact matches</button>
         </div>
       </header>
       {!ready && <p className="desk-empty">The catalogue tables are not in the database yet.</p>}
+      {tcgdex.ready && <p className="desk-empty">{tcgdex.cards ?? 0} Pokémon printings cached. {tcgdex.setsDone ?? 0} of {tcgdex.setsTotal ?? 0} English sets finished.{tcgdex.lastError ? ` Last problem: ${tcgdex.lastError}` : ""}</p>}
       {report && <p className="desk-empty" role="status">{report}</p>}
       {error && <p className="desk-error" role="alert">{error}</p>}
       <section className="desk-table">

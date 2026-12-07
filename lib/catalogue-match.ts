@@ -1,4 +1,4 @@
-import { catalogueSlug, listingIdentity, listingProductType, type ProductType } from "@/lib/catalogue";
+import { catalogueSlug, listingIdentity, listingProductType, sameCatalogueText, type ProductType } from "@/lib/catalogue";
 import { supabaseAdmin } from "@/lib/supabase";
 
 type Listed = {
@@ -46,6 +46,27 @@ async function ensureCard(group: Group) {
   const inserted = await db.from("catalogue_cards").insert({ ...card, slug }).select("id,slug").single();
   if (inserted.error || !inserted.data) throw new Error(inserted.error?.message || "The catalogue card could not be saved.");
   return inserted.data;
+}
+
+async function findTcgdexCard(row: Listed) {
+  if (row.game !== "Pokémon") return null;
+  const setName = row.set_name?.trim() ?? "";
+  const number = row.card_number?.trim() ?? "";
+  if (!setName || !number) return null;
+  const db = supabaseAdmin();
+  const loaded = await db.from("catalogue_cards").select("id,set_name,card_number,retired_at").eq("game", "Pokémon").eq("source", "tcgdex").ilike("set_name", setName).limit(40);
+  if (loaded.error) {
+    if (missingColumn(loaded.error.message)) return null;
+    throw new Error(loaded.error.message);
+  }
+  const local = number.split("/")[0]?.trim() ?? "";
+  const hits = (loaded.data ?? []).filter((card) => {
+    if (card.retired_at) return false;
+    if (!sameCatalogueText(card.set_name, setName)) return false;
+    return sameCatalogueText(card.card_number, number) || (local !== number && sameCatalogueText(card.card_number, local));
+  });
+  if (hits.length > 1) return "many" as const;
+  return hits[0] ?? null;
 }
 
 async function rememberReview(productId: string, reason: string, catalogueId?: string | null) {
@@ -100,6 +121,24 @@ export async function matchCatalogue(apply: boolean) {
       if (apply) {
         for (const row of group.rows) await rememberReview(row.id, "The same set and collector number is listed with more than one rarity, so it was not linked.");
       }
+      continue;
+    }
+    const tcgdex = await findTcgdexCard(sampleRow);
+    if (tcgdex === "many") {
+      review += group.rows.length;
+      if (sample.length < 12) sample.push({ name: sampleRow.name, set: sampleRow.set_name, number: sampleRow.card_number, action: "Review: choose the printing" });
+      if (apply) {
+        for (const row of group.rows) await rememberReview(row.id, "This listing matches more than one Pokémon printing. Choose the printing in the catalogue search.");
+      }
+      continue;
+    }
+    if (tcgdex) {
+      exact += group.rows.length;
+      if (sample.length < 12) sample.push({ name: sampleRow.name, set: sampleRow.set_name, number: sampleRow.card_number, action: apply ? "Link" : "Would link" });
+      if (!apply) continue;
+      const saved = await db.from("products").update({ catalogue_id: tcgdex.id }).in("id", group.rows.map((row) => row.id)).is("catalogue_id", null);
+      if (saved.error) throw new Error(saved.error.message);
+      linked += group.rows.length;
       continue;
     }
     exact += group.rows.length;

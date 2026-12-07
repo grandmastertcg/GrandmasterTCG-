@@ -8,10 +8,15 @@ export async function GET(request: NextRequest) {
   if (query.length < 2) return NextResponse.json({ cards: [] });
 
   const db = supabaseAdmin();
-  let lookup = db.from("catalogue_cards").select("id,game,name,set_name,set_code,card_number,rarity,finish,edition,product_type,image_url,slug").limit(40);
+  let lookup = db.from("catalogue_cards").select("id,game,name,set_name,set_code,card_number,rarity,finish,edition,product_type,image_url,slug").is("retired_at", null).order("name").limit(80);
   if (game) lookup = lookup.eq("game", game);
   const pattern = `%${query.replace(/[%_]/g, "")}%`;
-  const loaded = await lookup.or(`name.ilike.${pattern},set_name.ilike.${pattern},set_code.ilike.${pattern},card_number.ilike.${pattern}`);
+  let loaded = await lookup.or(`name.ilike.${pattern},set_name.ilike.${pattern},set_code.ilike.${pattern},card_number.ilike.${pattern}`);
+  if (loaded.error && /retired_at/.test(loaded.error.message)) {
+    let again = db.from("catalogue_cards").select("id,game,name,set_name,set_code,card_number,rarity,finish,edition,product_type,image_url,slug").order("name").limit(80);
+    if (game) again = again.eq("game", game);
+    loaded = await again.or(`name.ilike.${pattern},set_name.ilike.${pattern},set_code.ilike.${pattern},card_number.ilike.${pattern}`);
+  }
   if (loaded.error) {
     if (/catalogue_cards|relation/.test(loaded.error.message)) return NextResponse.json({ cards: [], ready: false });
     return NextResponse.json({ error: "The catalogue could not be searched." }, { status: 500 });

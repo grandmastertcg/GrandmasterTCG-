@@ -2,8 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { catalogueSlug, identityKey, PRODUCT_TYPES, type ProductType } from "@/lib/catalogue";
 import { SALE_GAMES } from "@/lib/catalog";
 import { matchCatalogue } from "@/lib/catalogue-match";
+import { importTcgdexBatch } from "@/lib/tcgdex-import";
 import { userFromRequest } from "@/lib/require-user";
 import { supabaseAdmin } from "@/lib/supabase";
+
+export const maxDuration = 60;
 
 async function requireAdmin(request: NextRequest) {
   const user = await userFromRequest(request);
@@ -31,7 +34,23 @@ export async function GET(request: NextRequest) {
     if (/catalogue_requests|catalogue_reviews|relation/.test(message)) return NextResponse.json({ ready: false, requests: [], reviews: [] });
     return NextResponse.json({ error: "The catalogue queue could not be loaded." }, { status: 500 });
   }
-  return NextResponse.json({ ready: true, requests: requests.data ?? [], reviews: reviews.data ?? [] });
+  const sync = await db.from("catalogue_sync").select("last_run,last_error").eq("id", 1).maybeSingle();
+  const sets = sync.error ? null : await db.from("catalogue_sets").select("id", { count: "exact", head: true }).eq("skipped", false);
+  const done = sync.error ? null : await db.from("catalogue_sets").select("id", { count: "exact", head: true }).eq("skipped", false).not("synced_at", "is", null);
+  const cards = sync.error ? null : await db.from("catalogue_cards").select("id", { count: "exact", head: true }).eq("source", "tcgdex").is("retired_at", null);
+  return NextResponse.json({
+    ready: true,
+    requests: requests.data ?? [],
+    reviews: reviews.data ?? [],
+    tcgdex: sync.error ? { ready: false } : {
+      ready: true,
+      lastRun: sync.data?.last_run ?? null,
+      lastError: sync.data?.last_error ?? null,
+      setsDone: done?.count ?? 0,
+      setsTotal: sets?.count ?? 0,
+      cards: cards?.count ?? 0
+    }
+  });
 }
 
 export async function POST(request: NextRequest) {
@@ -39,6 +58,14 @@ export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null);
   const action = body && typeof body === "object" ? String(body.action ?? "") : "";
   const db = supabaseAdmin();
+
+  if (action === "tcgdex") {
+    try {
+      return NextResponse.json(await importTcgdexBatch());
+    } catch (error) {
+      return NextResponse.json({ error: error instanceof Error ? error.message : "The Pokémon catalogue could not be imported." }, { status: 500 });
+    }
+  }
 
   if (action === "preview" || action === "apply") {
     try {

@@ -772,6 +772,7 @@ export default function Home() {
           <div>
             <strong>GrandmasterTCG</strong>
             <span>UK trading-card marketplace. Game names and card names are trademarks of their owners.</span>
+            <span>Pokémon card data is from <a href="https://tcgdex.dev">TCGdex</a> under the MIT Licence. Copyright (c) 2021 TCGdex. GrandmasterTCG is not produced, endorsed, or affiliated with Nintendo, The Pokémon Company, or TCGdex.</span>
           </div>
           <nav aria-label="Shop">
             <a href="#market">Buy cards</a>
