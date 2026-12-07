@@ -18,8 +18,10 @@ export async function GET() {
   try {
     const db = supabaseAdmin();
     const listed = "id,name,game,set_name,card_number,rarity,condition,grader,grade,cert_number,price_pence,image_url,back_image_url,stock,description,seller_id,seller_name,seller_business,language";
-    const withCatalogue = await db.from("products").select(`${listed},postage_size,bundle_size,catalogue_id,catalogue_cards(slug,finish,edition,product_type,set_code,image_url)`).eq("active", true).gt("stock", 0).order("created_at", { ascending: false });
-    const full = withCatalogue.error && /catalogue/.test(withCatalogue.error.message)
+    const withCatalogue = await db.from("products").select(`${listed},postage_size,bundle_size,catalogue_id,catalogue_cards(slug,finish,edition,product_type,set_code,image_url,language)`).eq("active", true).gt("stock", 0).order("created_at", { ascending: false });
+    const full = withCatalogue.error && /language/.test(withCatalogue.error.message)
+      ? await db.from("products").select(`${listed},postage_size,bundle_size,catalogue_id,catalogue_cards(slug,finish,edition,product_type,set_code,image_url)`).eq("active", true).gt("stock", 0).order("created_at", { ascending: false })
+      : withCatalogue.error && /catalogue/.test(withCatalogue.error.message)
       ? await db.from("products").select(`${listed},postage_size,bundle_size`).eq("active", true).gt("stock", 0).order("created_at", { ascending: false })
       : withCatalogue;
     const withSeller = full.error && /bundle_size|postage_size/.test(full.error.message)
@@ -50,7 +52,8 @@ export async function GET() {
             edition: "edition" in catalogue ? catalogue.edition : null,
             product_type: "product_type" in catalogue ? catalogue.product_type : null,
             set_code: "set_code" in catalogue ? catalogue.set_code : null,
-            image_url: product.image_url || ("image_url" in catalogue ? catalogue.image_url : null)
+            image_url: product.image_url || ("image_url" in catalogue ? catalogue.image_url : null),
+            ...("language" in catalogue ? { catalogue_language: catalogue.language ?? null } : {})
           } : {}),
           ...(counts ? { completed_parcels: counts.get(("seller_id" in product && product.seller_id) || "shop") ?? 0 } : {})
         };

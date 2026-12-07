@@ -3,7 +3,7 @@ import { PRODUCT_TYPES, fold } from "@/lib/catalogue";
 import { searchProviders } from "@/lib/catalogue-providers";
 import { supabaseAdmin } from "@/lib/supabase";
 
-const columns = "id,game,name,set_name,set_code,card_number,rarity,finish,edition,product_type,image_url,slug,source,source_id";
+const columns = "id,game,name,set_name,set_code,card_number,rarity,finish,edition,product_type,image_url,slug,source,source_id,language";
 
 function cardKey(sourceId: string | null) {
   if (!sourceId?.startsWith("tcgdex:en:")) return "";
@@ -18,21 +18,26 @@ export async function GET(request: NextRequest) {
   const setName = request.nextUrl.searchParams.get("set")?.trim() ?? "";
   const number = request.nextUrl.searchParams.get("number")?.trim() ?? "";
   const game = request.nextUrl.searchParams.get("game")?.trim() ?? "";
+  const language = request.nextUrl.searchParams.get("language")?.trim() ?? "";
   if (query.length < 2 && name.length < 2 && setName.length < 2 && number.length < 1) return NextResponse.json({ cards: [] });
 
   const db = supabaseAdmin();
   const pattern = `%${(query || name || setName || number).replace(/[%_]/g, "")}%`;
   let lookup = db.from("catalogue_cards").select(columns).is("retired_at", null).order("name").limit(80);
   if (game) lookup = lookup.eq("game", game);
+  if (language) lookup = lookup.eq("language", language);
   if (name) lookup = lookup.ilike("name", `%${name.replace(/[%_]/g, "")}%`);
   if (setName) lookup = lookup.ilike("set_name", `%${setName.replace(/[%_]/g, "")}%`);
   if (number) lookup = lookup.ilike("card_number", `%${number.replace(/[%_]/g, "")}%`);
   let broad = db.from("catalogue_cards").select(columns).is("retired_at", null).order("name").limit(80);
   if (game) broad = broad.eq("game", game);
+  if (language) broad = broad.eq("language", language);
   const first = query && !name && !setName && !number
     ? await broad.or(`name.ilike.${pattern},set_name.ilike.${pattern},set_code.ilike.${pattern},card_number.ilike.${pattern}`)
     : await lookup;
-  const loaded = first.error && /retired_at|source_id|source/.test(first.error.message)
+  const loaded = first.error && /language/.test(first.error.message)
+    ? { data: [], error: null }
+    : first.error && /retired_at|source_id|source/.test(first.error.message)
     ? await db.from("catalogue_cards").select("id,game,name,set_name,set_code,card_number,rarity,finish,edition,product_type,image_url,slug").order("name").limit(80).or(`name.ilike.${pattern},set_name.ilike.${pattern},set_code.ilike.${pattern},card_number.ilike.${pattern}`)
     : first;
   if (loaded.error) {
@@ -46,7 +51,7 @@ export async function GET(request: NextRequest) {
   const known = new Set(local.map((card) => cardKey("source_id" in card && typeof card.source_id === "string" ? card.source_id : null)));
   let remoteError = "";
   let remote: Awaited<ReturnType<typeof searchProviders>>["cards"] = [];
-  if (!game || game === "Pokémon") {
+  if ((!game || game === "Pokémon") && (!language || language === "English")) {
     const provider = await searchProviders({ game: game || "Pokémon", name: name || query, setName, number });
     remote = provider.cards.filter((card) => !card.cardId || !known.has(card.cardId));
     remoteError = provider.error;

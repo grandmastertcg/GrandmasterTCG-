@@ -1,14 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
+import { listingBelongsOnCard } from "@/lib/catalogue-language";
 import { conditionLabel } from "@/lib/catalog";
+import { saleFacts, type CompletedSale } from "@/lib/price-history";
 import { supabaseAdmin } from "@/lib/supabase";
 
-type Sale = { pricePence: number; quantity: number; paidAt: string };
-
-async function completedSales(cardId: string): Promise<Sale[] | null> {
+async function completedSales(cardId: string): Promise<CompletedSale[] | null> {
   const db = supabaseAdmin();
-  const listed = await db.from("products").select("id").eq("catalogue_id", cardId);
+  const withGrade = await db.from("products").select("id,condition,language,grader,grade").eq("catalogue_id", cardId);
+  const listed = withGrade.error && /grader|grade|language|condition/.test(withGrade.error.message)
+    ? await db.from("products").select("id,condition").eq("catalogue_id", cardId)
+    : withGrade;
   if (listed.error) return null;
-  const ids = (listed.data ?? []).map((row) => row.id);
+  const facts = new Map((listed.data ?? []).map((row) => [row.id, saleFacts(row)]));
+  const ids = [...facts.keys()];
   if (!ids.length) return [];
 
   const withMode = await db.from("order_items").select("product_id,unit_price_pence,quantity,seller_id,order_id,orders!inner(status,paid_at,livemode)").in("product_id", ids);
@@ -28,7 +32,7 @@ async function completedSales(cardId: string): Promise<Sale[] | null> {
     }
   }
 
-  const sales: Sale[] = [];
+  const sales: CompletedSale[] = [];
   for (const row of items.data ?? []) {
     const order = Array.isArray(row.orders) ? row.orders[0] : row.orders;
     if (!order || order.status !== "paid" || !order.paid_at) continue;
@@ -36,7 +40,9 @@ async function completedSales(cardId: string): Promise<Sale[] | null> {
     const sellerKey = `${row.order_id}:${row.seller_id ?? "shop"}`;
     if (refunded.has(sellerKey)) continue;
     if (!Number.isInteger(row.unit_price_pence) || row.unit_price_pence <= 0) continue;
-    sales.push({ pricePence: row.unit_price_pence, quantity: row.quantity, paidAt: order.paid_at });
+    const fact = facts.get(row.product_id);
+    if (!fact) continue;
+    sales.push({ pricePence: row.unit_price_pence, quantity: row.quantity, paidAt: order.paid_at, ...fact });
   }
   return sales.sort((a, b) => a.paidAt.localeCompare(b.paidAt));
 }
@@ -44,7 +50,10 @@ async function completedSales(cardId: string): Promise<Sale[] | null> {
 export async function GET(_request: NextRequest, context: { params: Promise<{ slug: string }> }) {
   const { slug } = await context.params;
   const db = supabaseAdmin();
-  const card = await db.from("catalogue_cards").select("id,game,name,set_name,set_code,card_number,rarity,finish,edition,product_type,image_url,release_date,slug").eq("slug", slug).maybeSingle();
+  const withLanguage = await db.from("catalogue_cards").select("id,game,name,set_name,set_code,card_number,rarity,finish,edition,product_type,image_url,release_date,slug,language").eq("slug", slug).maybeSingle();
+  const card = withLanguage.error && /language/.test(withLanguage.error.message)
+    ? await db.from("catalogue_cards").select("id,game,name,set_name,set_code,card_number,rarity,finish,edition,product_type,image_url,release_date,slug").eq("slug", slug).maybeSingle()
+    : withLanguage;
   if (card.error) {
     if (/catalogue_cards|relation/.test(card.error.message)) return NextResponse.json({ error: "The catalogue is not switched on yet." }, { status: 503 });
     return NextResponse.json({ error: "That card could not be loaded." }, { status: 500 });
@@ -64,7 +73,11 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ sl
     }
   }
 
-  const listings = (offers.data ?? []).map((product) => ({
+  const cardLanguage = "language" in card.data && (typeof card.data.language === "string" || card.data.language == null) ? card.data.language : undefined;
+  const visibleOffers = cardLanguage === undefined
+    ? (offers.data ?? [])
+    : (offers.data ?? []).filter((product) => listingBelongsOnCard(cardLanguage, product.language));
+  const listings = visibleOffers.map((product) => ({
     ...product,
     condition: conditionLabel(product.condition),
     completed_parcels: completed.get(product.seller_id || "shop") ?? 0

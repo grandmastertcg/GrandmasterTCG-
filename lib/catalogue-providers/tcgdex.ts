@@ -51,6 +51,7 @@ function hit(card: TcgdexSetCard, setName: string, setCode: string): ProviderCar
     rarity: null,
     finish: "",
     edition: "",
+    language: "English",
     image_url: tcgdexImage(card.image, "low")
   };
 }

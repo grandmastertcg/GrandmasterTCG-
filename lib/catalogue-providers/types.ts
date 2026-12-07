@@ -18,6 +18,7 @@ export type ProviderCard = {
   rarity: string | null;
   finish: string;
   edition: string;
+  language: string | null;
   image_url: string | null;
 };
 

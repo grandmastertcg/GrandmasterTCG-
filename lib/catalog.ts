@@ -1,3 +1,5 @@
+import { languageLabel } from "./language-normalise";
+
 export type Product = {
   id: string;
   name: string;
@@ -27,6 +29,7 @@ export type Product = {
   cert_number?: string | null;
   catalogue_id?: string | null;
   catalogue_slug?: string | null;
+  catalogue_language?: string | null;
   product_type?: string | null;
   set_code?: string | null;
   edition?: string | null;
@@ -140,13 +143,12 @@ export function setMatchesLanguage(name: string, language: string, languages: re
 }
 
 export function cardLanguage(game: string, value: string | null | undefined) {
-  const options = languagesFor(game);
-  if (!options.length) return null;
-  return options.find((language) => language === value) ?? options[0];
+  if (!languagesFor(game).length) return null;
+  return languageLabel(value);
 }
 
 export function pokemonLanguage(value: string | null | undefined) {
-  return cardLanguage("Pokémon", value) ?? "English";
+  return cardLanguage("Pokémon", value);
 }
 
 const SHORT_GAME: Record<string, string> = {

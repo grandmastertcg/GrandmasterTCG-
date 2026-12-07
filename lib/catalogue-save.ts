@@ -12,6 +12,7 @@ type SavedCard = {
   rarity: string | null;
   finish: string;
   edition: string;
+  language: string | null;
   image_url: string | null;
   source_id: string | null;
 };
@@ -28,9 +29,9 @@ function cardIdOf(sourceId: string) {
 
 async function rowFor(sourceId: string) {
   const db = supabaseAdmin();
-  const withEdit = await db.from("catalogue_cards").select("id,game,name,set_name,set_code,card_number,rarity,finish,edition,image_url,source_id,edited_at,merged_into,retired_at").eq("source_id", sourceId).maybeSingle();
+  const withEdit = await db.from("catalogue_cards").select("id,game,name,set_name,set_code,card_number,rarity,finish,edition,language,image_url,source_id,edited_at,merged_into,retired_at").eq("source_id", sourceId).maybeSingle();
   if (withEdit.error && /edited_at|merged_into|retired_at/.test(withEdit.error.message)) {
-    const plain = await db.from("catalogue_cards").select("id,game,name,set_name,set_code,card_number,rarity,finish,edition,image_url,source_id").eq("source_id", sourceId).maybeSingle();
+    const plain = await db.from("catalogue_cards").select("id,game,name,set_name,set_code,card_number,rarity,finish,edition,language,image_url,source_id").eq("source_id", sourceId).maybeSingle();
     if (plain.error) throw new Error(plain.error.message);
     return plain.data ? { ...plain.data, edited_at: null, merged_into: null, retired_at: null } : null;
   }
@@ -40,7 +41,7 @@ async function rowFor(sourceId: string) {
 
 async function followMerge(row: NonNullable<Awaited<ReturnType<typeof rowFor>>>) {
   if (!row.merged_into) return row;
-  const target = await supabaseAdmin().from("catalogue_cards").select("id,game,name,set_name,set_code,card_number,rarity,finish,edition,image_url,source_id").eq("id", row.merged_into).maybeSingle();
+  const target = await supabaseAdmin().from("catalogue_cards").select("id,game,name,set_name,set_code,card_number,rarity,finish,edition,language,image_url,source_id").eq("id", row.merged_into).maybeSingle();
   if (target.error || !target.data) return row;
   return { ...target.data, edited_at: null, merged_into: null, retired_at: null };
 }
@@ -56,6 +57,10 @@ export async function importTcgdexCard(cardId: string) {
 }
 
 async function writeCard(cardId: string): Promise<SavedCard[]> {
+  const languageColumn = await supabaseAdmin().from("catalogue_cards").select("language").limit(1);
+  if (languageColumn.error && /language/.test(languageColumn.error.message)) {
+    throw new Error("Apply the catalogue language migration before importing cards.");
+  }
   const card = await tcgdexJson<FullCard>(`/cards/${encodeURIComponent(cardId)}`);
   if (card.id !== cardId) throw new Error("That card could not be imported.");
   const setCode = card.set?.id || cardIdOf(`tcgdex:en:${card.id}:base`);
@@ -82,6 +87,7 @@ async function writeCard(cardId: string): Promise<SavedCard[]> {
       finish: printing.finish,
       edition: printing.edition,
       product_type: "single" as const,
+      language: "English",
       image_url: tcgdexImage(card.image, "low"),
       source: "tcgdex",
       source_id: printing.sourceId,
@@ -89,7 +95,7 @@ async function writeCard(cardId: string): Promise<SavedCard[]> {
     };
     if (!fields.name || !fields.card_number) continue;
     const identity = identityKey(fields);
-    const clash = await supabaseAdmin().from("catalogue_cards").select("id,game,name,set_name,set_code,card_number,rarity,finish,edition,image_url,source_id").eq("identity_key", identity).maybeSingle();
+    const clash = await supabaseAdmin().from("catalogue_cards").select("id,game,name,set_name,set_code,card_number,rarity,finish,edition,language,image_url,source_id").eq("identity_key", identity).maybeSingle();
     if (clash.data) {
       saved.push(clash.data);
       continue;
@@ -97,7 +103,7 @@ async function writeCard(cardId: string): Promise<SavedCard[]> {
     let slug = catalogueSlug(fields);
     const taken = await supabaseAdmin().from("catalogue_cards").select("id").eq("slug", slug).maybeSingle();
     if (taken.data) slug = `${slug}-${printing.variant}`.slice(0, 160);
-    const inserted = await supabaseAdmin().from("catalogue_cards").insert({ ...fields, slug, identity_key: identity }).select("id,game,name,set_name,set_code,card_number,rarity,finish,edition,image_url,source_id").single();
+    const inserted = await supabaseAdmin().from("catalogue_cards").insert({ ...fields, slug, identity_key: identity }).select("id,game,name,set_name,set_code,card_number,rarity,finish,edition,language,image_url,source_id").single();
     if (inserted.error) {
       if (/source_id|identity_key|duplicate/.test(inserted.error.message)) {
         const again = await rowFor(printing.sourceId);

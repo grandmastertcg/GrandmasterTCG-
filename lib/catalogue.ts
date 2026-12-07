@@ -1,3 +1,7 @@
+import { normaliseLanguage, providerLanguage } from "./language-normalise";
+
+export { normaliseLanguage, providerLanguage };
+
 export const PRODUCT_TYPES = ["single", "sealed", "bundle"] as const;
 export type ProductType = (typeof PRODUCT_TYPES)[number];
 
@@ -16,7 +20,12 @@ export function listingProductType(input: { name: string; description?: string |
   return "single";
 }
 
-export function identityKey(card: {
+/** A language counts only when the shared normaliser recognises it. The game argument does not invent one. */
+export function explicitLanguage(_game: string, value: string | null | undefined) {
+  return normaliseLanguage(value);
+}
+
+export function identityParts(card: {
   game: string;
   name: string;
   set_name: string;
@@ -35,7 +44,21 @@ export function identityKey(card: {
     fold(card.finish),
     fold(card.edition),
     card.product_type
-  ].join("|");
+  ];
+}
+
+export function identityKey(card: {
+  game: string;
+  name: string;
+  set_name: string;
+  set_code?: string | null;
+  card_number: string;
+  finish?: string | null;
+  edition?: string | null;
+  product_type: ProductType;
+  language?: string | null;
+}) {
+  return [...identityParts(card), fold(explicitLanguage(card.game, card.language))].join("|");
 }
 
 export function listingIdentity(product: {
@@ -47,11 +70,13 @@ export function listingIdentity(product: {
   description?: string | null;
   finish?: string | null;
   edition?: string | null;
+  language?: string | null;
 }) {
   const setName = product.set_name?.trim() ?? "";
   const number = product.card_number?.trim() ?? "";
   const name = product.name.trim();
-  if (!setName || !number || !name) return null;
+  const language = explicitLanguage(product.game, product.language);
+  if (!setName || !number || !name || !language) return null;
   return identityKey({
     game: product.game,
     name,
@@ -60,7 +85,8 @@ export function listingIdentity(product: {
     card_number: number,
     finish: product.finish,
     edition: product.edition,
-    product_type: listingProductType(product)
+    product_type: listingProductType(product),
+    language
   });
 }
 
@@ -83,8 +109,9 @@ export function catalogueSlug(card: {
   finish?: string | null;
   edition?: string | null;
   product_type: string;
+  language?: string | null;
 }) {
-  return [card.game, card.set_name, card.name, card.card_number, card.finish || "", card.edition || "", card.product_type === "single" ? "" : card.product_type]
+  return [card.game, card.set_name, card.name, card.card_number, explicitLanguage(card.game, card.language) || "", card.finish || "", card.edition || "", card.product_type === "single" ? "" : card.product_type]
     .map(slugPart)
     .filter(Boolean)
     .join("-")

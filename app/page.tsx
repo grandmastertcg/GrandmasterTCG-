@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { listingBelongsOnCard } from "@/lib/catalogue-language";
 import { CONDITIONS, GAMES, POKEMON_NOTES, cardLanguage, conditionNote, gameHue, gameLabel, gbp, languagesFor, saleCondition, sameListingLanguage, setMatchesLanguage, type Product } from "@/lib/catalog";
 import { DELIVERY_PAYOUT_DAYS, commissionOnBasket, MAX_CARD_PENCE } from "@/lib/commission";
 import { PostageRates } from "@/components/postage-rates";
@@ -265,7 +266,10 @@ export default function Home() {
   const groups = useMemo(() => {
     const grouped = new Map<string, Product[]>();
     for (const product of visible) {
-      const key = product.catalogue_id || `listing:${product.id}`;
+      const catalogueLanguage = "catalogue_language" in product ? product.catalogue_language : undefined;
+      const key = product.catalogue_id && (catalogueLanguage === undefined || listingBelongsOnCard(catalogueLanguage, product.language))
+        ? product.catalogue_id
+        : `listing:${product.id}`;
       const rows = grouped.get(key) ?? [];
       rows.push(product);
       grouped.set(key, rows);
@@ -797,7 +801,7 @@ export default function Home() {
             <p className="mk-meta">
               {[selected.set_name, selected.card_number, selected.rarity, selected.finish].filter(Boolean).join(" · ")}
             </p>
-            <p className="mk-meta">Sold by {selected.seller_name || "GrandmasterTCG"} · {!selected.seller_name || selected.seller_business ? "Business seller" : "Private seller"}{sellerRecord(selected.completed_parcels)}{languagesFor(selected.game).length > 1 ? ` · ${cardLanguage(selected.game, selected.language)}` : ""}{bundleSize(selected.bundle_size) > 1 ? ` · bundle of ${bundleSize(selected.bundle_size)} cards` : ""}</p>
+            <p className="mk-meta">Sold by {selected.seller_name || "GrandmasterTCG"} · {!selected.seller_name || selected.seller_business ? "Business seller" : "Private seller"}{sellerRecord(selected.completed_parcels)}{languagesFor(selected.game).length > 1 ? ` · ${cardLanguage(selected.game, selected.language) ?? "Language not recorded"}` : ""}{bundleSize(selected.bundle_size) > 1 ? ` · bundle of ${bundleSize(selected.bundle_size)} cards` : ""}</p>
             {sellerLine(selected) && <p className="mk-meta">{sellerLine(selected)}</p>}
             <p className="mk-fine">This card on its own is {parcelQuote([{ postageSize: selected.postage_size, quantity: 1, unitPricePence: selected.price_pence, graded: saleCondition(selected.condition) == null, cardsInListing: bundleSize(selected.bundle_size) }]).label}, {gbp(parcelQuote([{ postageSize: selected.postage_size, quantity: 1, unitPricePence: selected.price_pence, graded: saleCondition(selected.condition) == null, cardsInListing: bundleSize(selected.bundle_size) }]).pence)}. Up to 7 raw cards from the same seller stay a Large Letter. An 8th raw card, a 3rd graded card, or a thicker mix moves the parcel to a Small Parcel, still charged once. Cards from that seller over £75 are sent Special Delivery by 1pm, with cover up to £750. The seller has 5 days to add a tracking number. If they do not, you are refunded. If the card sells out before payment finishes, you are refunded. {!selected.seller_name || selected.seller_business ? "You can cancel for 14 days after the parcel arrives. You pay the return postage unless the card was not as listed." : "This is a private sale, so there is no 14-day cancellation. The card still has to match the listing."}</p>
             <PostageRates />
@@ -949,12 +953,12 @@ function CardSides({ product }: { product: Product }) {
   return (
     <div className="mk-sides">
       <figure>
-        {product.image_url ? <img className="mk-face is-large" src={product.image_url} alt="" /> : <CardFace product={product} large />}
+        {product.image_url ? <img className="mk-face is-large" src={product.image_url} alt={`${product.name} front`} /> : <CardFace product={product} large />}
         <figcaption>Front</figcaption>
       </figure>
       {product.back_image_url && (
         <figure>
-          <img className="mk-face is-large" src={product.back_image_url} alt="" />
+          <img className="mk-face is-large" src={product.back_image_url} alt={`${product.name} back`} />
           <figcaption>Back</figcaption>
         </figure>
       )}
@@ -964,7 +968,7 @@ function CardSides({ product }: { product: Product }) {
 
 function CardFace({ product, large = false }: { product: Product; large?: boolean }) {
   if (product.image_url) {
-    return <img className={large ? "mk-face is-large" : "mk-face"} src={product.image_url} alt="" />;
+    return <img className={large ? "mk-face is-large" : "mk-face"} src={product.image_url} alt={product.name} />;
   }
   return (
     <span className={`mk-face is-${gameHue(product.game)}${large ? " is-large" : ""}`} aria-hidden>

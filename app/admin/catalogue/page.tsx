@@ -7,7 +7,7 @@ import { supabase } from "@/lib/supabase-browser";
 type RequestRow = { id: string; game: string; name: string; set_name: string; card_number: string; finish: string; edition: string; product_type: string; note: string | null };
 type ReviewRow = { id: string; reason: string; products: { name: string; game: string; set_name: string | null; card_number: string | null } | { name: string; game: string; set_name: string | null; card_number: string | null }[] | null };
 type TcgdexStatus = { ready: boolean; lastRun?: string | null; lastError?: string | null; setsDone?: number; setsTotal?: number; cards?: number };
-type CatalogueCard = { id: string; game: string; name: string; set_name: string; card_number: string; rarity: string | null; finish: string; edition: string; source_id: string | null };
+type CatalogueCard = { id: string; game: string; name: string; set_name: string; card_number: string; rarity: string | null; finish: string; edition: string; language?: string | null; source_id: string | null };
 
 export default function CatalogueAdminPage() {
   const router = useRouter();
@@ -67,8 +67,8 @@ export default function CatalogueAdminPage() {
       return;
     }
     if (action === "preview" || action === "apply") {
-      setReport(body.ready === false
-        ? "The catalogue tables are not in the database yet."
+      setReport(        body.ready === false
+        ? (body.message || "The catalogue tables are not in the database yet.")
         : `${action === "apply" ? "Linked" : "Would link"} ${body.exact} exact listings. ${body.review} need a look. ${body.linked ?? 0} were updated.`);
     }
     await load(token);
@@ -90,7 +90,7 @@ export default function CatalogueAdminPage() {
     const response = await fetch("/api/admin/catalogue", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ action: "edit", id: card.id, name: draft.name, set_name: draft.set_name, card_number: draft.card_number, rarity: draft.rarity ?? "", finish: draft.finish, edition: draft.edition })
+      body: JSON.stringify({ action: "edit", id: card.id, name: draft.name, set_name: draft.set_name, card_number: draft.card_number, rarity: draft.rarity ?? "", finish: draft.finish, edition: draft.edition, language: draft.language ?? "" })
     });
     const body = await response.json();
     if (!response.ok) {
@@ -185,6 +185,7 @@ export default function CatalogueAdminPage() {
                 <input value={draft.rarity ?? ""} onChange={(event) => setDrafts({ ...drafts, [card.id]: { ...draft, rarity: event.target.value } })} />
                 <input value={draft.finish} onChange={(event) => setDrafts({ ...drafts, [card.id]: { ...draft, finish: event.target.value } })} />
                 <input value={draft.edition} onChange={(event) => setDrafts({ ...drafts, [card.id]: { ...draft, edition: event.target.value } })} />
+                <input value={draft.language ?? ""} placeholder="Language" onChange={(event) => setDrafts({ ...drafts, [card.id]: { ...draft, language: event.target.value } })} />
                 <span>{card.source_id || "Added by the shop"}</span>
               </div>
               <div>

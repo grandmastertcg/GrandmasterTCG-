@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { PRODUCT_TYPES } from "@/lib/catalogue";
+import { PRODUCT_TYPES, explicitLanguage } from "@/lib/catalogue";
 import { SALE_GAMES } from "@/lib/catalog";
 import { userFromRequest } from "@/lib/require-user";
 import { supabaseAdmin } from "@/lib/supabase";
@@ -35,7 +35,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Enter the collector number." }, { status: 400 });
   }
 
-  const saved = await supabaseAdmin().from("catalogue_requests").insert({
+  const requestRow = {
     user_id: user.id,
     game,
     name,
@@ -45,8 +45,14 @@ export async function POST(request: NextRequest) {
     finish,
     edition,
     product_type: productType,
-    note: note || null
-  }).select("id").single();
+    note: note || null,
+    language: explicitLanguage(game, clean(body.language, 40))
+  };
+  let saved = await supabaseAdmin().from("catalogue_requests").insert(requestRow).select("id").single();
+  if (saved.error && /language/.test(saved.error.message)) {
+    const { language: _language, ...withoutLanguage } = requestRow;
+    saved = await supabaseAdmin().from("catalogue_requests").insert(withoutLanguage).select("id").single();
+  }
   if (saved.error) {
     if (/catalogue_requests|relation/.test(saved.error.message)) {
       return NextResponse.json({ error: "Catalogue requests are not switched on yet." }, { status: 503 });

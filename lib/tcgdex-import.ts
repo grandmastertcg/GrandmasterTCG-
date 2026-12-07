@@ -80,6 +80,7 @@ async function saveCards(set: TcgdexSet, cards: TcgdexCard[], release: string | 
         finish: printing.finish,
         edition: printing.edition,
         product_type: "single" as const,
+        language: "English",
         image_url: tcgdexImage(card.image, "low"),
         release_date: release,
         source: "tcgdex",
@@ -138,6 +139,10 @@ async function counts() {
 export async function importTcgdexBatch(budgetMs = 25000): Promise<TcgdexBatch> {
   const started = Date.now();
   const db = supabaseAdmin();
+  const languageColumn = await db.from("catalogue_cards").select("language").limit(1);
+  if (languageColumn.error && /language/.test(languageColumn.error.message)) {
+    return { ready: false, done: false, imported: 0, saved: 0, setsDone: 0, setsTotal: 0, error: "Apply the catalogue language migration before importing cards." };
+  }
   const loaded = await db.from("catalogue_sets").select("id,name,card_count,next_index,skipped,synced_at");
   if (loaded.error) {
     if (missingTable(loaded.error.message)) return { ready: false, done: false, imported: 0, saved: 0, setsDone: 0, setsTotal: 0 };

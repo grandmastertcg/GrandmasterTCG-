@@ -1,4 +1,5 @@
-import { SALE_GAMES, languagesFor } from "@/lib/catalog";
+import { SALE_GAMES } from "@/lib/catalog";
+import { normaliseLanguage } from "@/lib/language-normalise";
 import { MAX_CARD_PENCE } from "@/lib/commission";
 import { GRADERS, GRADES, gradeLabel } from "@/lib/grades";
 
@@ -216,21 +217,9 @@ function mapCondition(value: string, game: string) {
   return wear;
 }
 
-function mapLanguage(value: string, gameText: string, fallbackGame: string, fallbackLanguage: string) {
-  const game = mapGame(gameText, fallbackGame);
-  const options = languagesFor(game);
-  if (!options.length) return null;
-  const blob = `${value} ${gameText}`.toLowerCase();
-  const fromText = /french/.test(blob) ? "French"
-    : /german/.test(blob) ? "German"
-    : /chinese/.test(blob) ? "Chinese"
-    : /korean/.test(blob) ? "Korean"
-    : /japan/.test(blob) ? "Japanese"
-    : /english/.test(blob) ? "English"
-    : "";
-  if (fromText && options.includes(fromText)) return fromText;
-  if (options.includes(fallbackLanguage)) return fallbackLanguage;
-  return options[0];
+function mapLanguage(value: string, _gameText: string, _fallbackGame: string, fallbackLanguage: string) {
+  if (value.trim()) return normaliseLanguage(value);
+  return normaliseLanguage(fallbackLanguage);
 }
 
 function pricePence(value: string) {

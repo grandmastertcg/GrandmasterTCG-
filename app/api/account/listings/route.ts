@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { sellerName, userFromRequest } from "@/lib/require-user";
+import { explicitLanguage, sameCatalogueText } from "@/lib/catalogue";
 import { SALE_GAMES, conditionLabel, conditionNote, languagesFor, saleCondition, withConditionNote } from "@/lib/catalog";
-import { sameCatalogueText } from "@/lib/catalogue";
 import { MAX_CARD_MESSAGE, MAX_CARD_PENCE } from "@/lib/commission";
 import { SELLER_READY_MESSAGE, sellerPayoutsReady, sellerStillOwes } from "@/lib/seller-payout";
 import { GRADERS, GRADES, gradeLabel } from "@/lib/grades";
@@ -125,12 +125,16 @@ export async function POST(request: NextRequest) {
     let catalogueId: string | null = null;
     const requestedCatalogue = String(body.catalogue_id ?? "").trim();
     if (requestedCatalogue) {
-      const linked = await supabaseAdmin().from("catalogue_cards").select("id,game,set_name,card_number").eq("id", requestedCatalogue).maybeSingle();
+      const linked = await supabaseAdmin().from("catalogue_cards").select("id,game,set_name,card_number,language").eq("id", requestedCatalogue).maybeSingle();
+      if (linked.error && /language/.test(linked.error.message)) {
+        return NextResponse.json({ error: "Apply the catalogue language migration before attaching a catalogue card." }, { status: 503 });
+      }
       if (linked.error && !/catalogue_cards|relation/.test(linked.error.message)) {
         return NextResponse.json({ error: "The catalogue card could not be checked." }, { status: 500 });
       }
-      if (!linked.data || !sameCatalogueText(linked.data.game, game) || !sameCatalogueText(linked.data.set_name, setName) || !sameCatalogueText(linked.data.card_number, cardNumber)) {
-        return NextResponse.json({ error: "Choose a catalogue card that matches this set and collector number." }, { status: 400 });
+      const catalogueLanguage = linked.data ? explicitLanguage(linked.data.game, linked.data.language) : null;
+      if (!linked.data || !catalogueLanguage || catalogueLanguage !== language || !sameCatalogueText(linked.data.game, game) || !sameCatalogueText(linked.data.set_name, setName) || !sameCatalogueText(linked.data.card_number, cardNumber)) {
+        return NextResponse.json({ error: "Choose a catalogue card that matches this set, collector number and language." }, { status: 400 });
       }
       catalogueId = linked.data.id;
     }

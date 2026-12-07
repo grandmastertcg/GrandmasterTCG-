@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { userFromRequest } from "@/lib/require-user";
 import { conditionNote, languagesFor, saleCondition, withConditionNote } from "@/lib/catalog";
+import { normaliseLanguage } from "@/lib/language-normalise";
 import { MAX_CARD_MESSAGE, MAX_CARD_PENCE } from "@/lib/commission";
 
 function pricePence(price: string) {
@@ -60,8 +61,13 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
       update.business_contact = null;
     }
     const languageOptions = languagesFor(String(existing.game ?? ""));
-    if (languageOptions.length > 1 && languageOptions.includes(String(body.language ?? ""))) {
-      update.language = String(body.language);
+    const requestedLanguage = String(body.language ?? "").trim();
+    const canonicalLanguage = normaliseLanguage(requestedLanguage);
+    const chosenLanguage = canonicalLanguage && languageOptions.includes(canonicalLanguage)
+      ? canonicalLanguage
+      : languageOptions.find((item) => item === requestedLanguage);
+    if (languageOptions.length > 1 && chosenLanguage) {
+      update.language = chosenLanguage;
     }
     if (graded) {
       update.stock = 1;

@@ -1,4 +1,5 @@
-import { catalogueSlug, listingIdentity, listingProductType, sameCatalogueText, type ProductType } from "@/lib/catalogue";
+import { catalogueSlug, explicitLanguage, listingIdentity, listingProductType, sameCatalogueText, type ProductType } from "@/lib/catalogue";
+import { languageReviewReason } from "@/lib/catalogue-language";
 import { supabaseAdmin } from "@/lib/supabase";
 
 type Listed = {
@@ -9,6 +10,7 @@ type Listed = {
   card_number: string | null;
   rarity: string | null;
   image_url: string | null;
+  language?: string | null;
   bundle_size?: number | null;
   description?: string | null;
   catalogue_id?: string | null;
@@ -37,6 +39,7 @@ async function ensureCard(group: Group) {
     finish: "",
     edition: "",
     product_type: group.type,
+    language: explicitLanguage(sample.game, sample.language),
     image_url: group.rows.find((row) => row.image_url)?.image_url ?? null,
     identity_key: group.key
   };
@@ -50,11 +53,12 @@ async function ensureCard(group: Group) {
 
 async function findTcgdexCard(row: Listed) {
   if (row.game !== "Pokémon") return null;
+  const language = explicitLanguage(row.game, row.language);
   const setName = row.set_name?.trim() ?? "";
   const number = row.card_number?.trim() ?? "";
-  if (!setName || !number) return null;
+  if (!language || !setName || !number) return null;
   const db = supabaseAdmin();
-  const loaded = await db.from("catalogue_cards").select("id,set_name,card_number,retired_at").eq("game", "Pokémon").eq("source", "tcgdex").ilike("set_name", setName).limit(40);
+  const loaded = await db.from("catalogue_cards").select("id,set_name,card_number,retired_at,language").eq("game", "Pokémon").eq("source", "tcgdex").eq("language", language).ilike("set_name", setName).limit(40);
   if (loaded.error) {
     if (missingColumn(loaded.error.message)) return null;
     throw new Error(loaded.error.message);
@@ -62,6 +66,7 @@ async function findTcgdexCard(row: Listed) {
   const local = number.split("/")[0]?.trim() ?? "";
   const hits = (loaded.data ?? []).filter((card) => {
     if (card.retired_at) return false;
+    if (explicitLanguage("Pokémon", card.language) !== language) return false;
     if (!sameCatalogueText(card.set_name, setName)) return false;
     return sameCatalogueText(card.card_number, number) || (local !== number && sameCatalogueText(card.card_number, local));
   });
@@ -85,9 +90,35 @@ async function rememberReview(productId: string, reason: string, catalogueId?: s
   if (saved.error && !missingColumn(saved.error.message)) throw new Error(saved.error.message);
 }
 
+async function reviewLinkedLanguages(apply: boolean) {
+  const db = supabaseAdmin();
+  const loaded = await db.from("products").select("id,language,catalogue_id,catalogue_cards(language)").not("catalogue_id", "is", null).limit(5000);
+  if (loaded.error) {
+    if (missingColumn(loaded.error.message)) return 0;
+    throw new Error(loaded.error.message);
+  }
+  let review = 0;
+  for (const row of loaded.data ?? []) {
+    const linked = Array.isArray(row.catalogue_cards) ? row.catalogue_cards[0] : row.catalogue_cards;
+    const reason = languageReviewReason(linked && "language" in linked ? linked.language : null, row.language);
+    if (!reason) continue;
+    review += 1;
+    if (apply) await rememberReview(row.id, reason, row.catalogue_id);
+  }
+  return review;
+}
+
 export async function matchCatalogue(apply: boolean) {
   const db = supabaseAdmin();
-  const loaded = await db.from("products").select("id,name,game,set_name,card_number,rarity,image_url,bundle_size,description,catalogue_id").limit(5000);
+  const languageColumn = await db.from("catalogue_cards").select("language").limit(1);
+  if (languageColumn.error) {
+    if (/language/.test(languageColumn.error.message)) {
+      return { ready: false, exact: 0, review: 0, linked: 0, sample: [], message: "Apply the catalogue language migration before linking cards." };
+    }
+    if (missingColumn(languageColumn.error.message)) return { ready: false, exact: 0, review: 0, linked: 0, sample: [] };
+    throw new Error(languageColumn.error.message);
+  }
+  const loaded = await db.from("products").select("id,name,game,set_name,card_number,rarity,image_url,language,bundle_size,description,catalogue_id").limit(5000);
   if (loaded.error) {
     if (missingColumn(loaded.error.message)) return { ready: false, exact: 0, review: 0, linked: 0 };
     throw new Error(loaded.error.message);
@@ -98,7 +129,7 @@ export async function matchCatalogue(apply: boolean) {
   for (const row of (loaded.data ?? []) as Listed[]) {
     if (row.catalogue_id) continue;
     const key = listingIdentity(row);
-    if (!key) {
+    if (!key || !explicitLanguage(row.game, row.language)) {
       loose.push(row);
       continue;
     }
@@ -153,9 +184,13 @@ export async function matchCatalogue(apply: boolean) {
 
   for (const row of loose) {
     review += 1;
-    if (sample.length < 12) sample.push({ name: row.name, set: row.set_name, number: row.card_number, action: "Review: missing set or number" });
-    if (apply) await rememberReview(row.id, "This listing has no set or collector number, so it was not matched to a catalogue card.");
+    if (sample.length < 12) sample.push({ name: row.name, set: row.set_name, number: row.card_number, action: explicitLanguage(row.game, row.language) ? "Review: missing set or number" : "Review: language was not recorded" });
+    const reason = !explicitLanguage(row.game, row.language)
+      ? "This listing has no recorded language, so it was not matched or treated as English."
+      : "This listing has no set or collector number, so it was not matched to a catalogue card.";
+    if (apply) await rememberReview(row.id, reason);
   }
 
+  review += await reviewLinkedLanguages(apply);
   return { ready: true, exact, review, linked, sample };
 }

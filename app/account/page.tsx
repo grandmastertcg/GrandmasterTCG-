@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase-browser";
 import { POKEMON_NOTES, SALE_GAMES, cardLanguage, conditionLabel, conditionNote, conditionsFor, gbp, languagesFor, saleCondition, setMatchesLanguage } from "@/lib/catalog";
+import { languageLabel } from "@/lib/language-normalise";
 import { DELIVERY_PAYOUT_DAYS, MAX_CARD_MESSAGE, MAX_CARD_PENCE, PAYOUT_REVIEW_PENCE, commissionOnSale } from "@/lib/commission";
 import { PostageRates } from "@/components/postage-rates";
 import { CARRIERS } from "@/lib/shipping";
@@ -105,7 +106,7 @@ export default function AccountPage() {
   const [findName, setFindName] = useState("");
   const [findSet, setFindSet] = useState("");
   const [findNumber, setFindNumber] = useState("");
-  const [catalogueHits, setCatalogueHits] = useState<{ id: string | null; provider?: string | null; cardId?: string | null; name: string; game: string; set_name: string; card_number: string; rarity: string | null; finish: string; edition: string }[]>([]);
+  const [catalogueHits, setCatalogueHits] = useState<{ id: string | null; provider?: string | null; cardId?: string | null; name: string; game: string; set_name: string; card_number: string; rarity: string | null; finish: string; edition: string; language?: string | null }[]>([]);
   const [catalogueNote, setCatalogueNote] = useState("");
 
   useEffect(() => {
@@ -278,7 +279,7 @@ export default function AccountPage() {
 
   async function searchCatalogue() {
     setCatalogueNote("");
-    const params = new URLSearchParams({ game: form.game, name: findName, set: findSet, number: findNumber });
+    const params = new URLSearchParams({ game: form.game, name: findName, set: findSet, number: findNumber, language: form.language });
     const response = await fetch(`/api/catalogue?${params.toString()}`);
     const body = await response.json();
     const cards = Array.isArray(body.cards) ? body.cards : [];
@@ -286,20 +287,22 @@ export default function AccountPage() {
     setCatalogueNote(cards.length ? (body.providerError ? "Cached cards are shown. The card provider could not be reached." : "") : body.ready === false ? "The catalogue is not switched on yet. You can still list the card." : "No card matches. You can request it, or list this copy anyway.");
   }
 
-  function applyCatalogue(card: { id: string; name: string; game: string; set_name: string; card_number: string; rarity: string | null }) {
-    const options = languagesFor(card.game);
+  function applyCatalogue(card: { id: string; name: string; game: string; set_name: string; card_number: string; rarity: string | null; language?: string | null }) {
+    const recorded = languagesFor(card.game).find((item) => item === card.language) ?? null;
     setForm({
       ...form,
-      catalogue_id: card.id,
+      catalogue_id: recorded ? card.id : "",
       name: card.name,
       game: card.game,
       set_name: card.set_name,
       card_number: card.card_number,
       rarity: card.rarity || "",
-      language: options.includes(form.language) ? form.language : (options[0] ?? "English")
+      language: recorded ?? form.language
     });
     setCatalogueHits([]);
-    setCatalogueNote(`${card.name} selected. Add your price, condition and photos. The catalogue does not change those.`);
+    setCatalogueNote(recorded
+      ? `${card.name} selected in ${recorded}. Add your price, condition and photos. The catalogue does not change those.`
+      : "That catalogue card has no language yet, so it was not attached. You can still list your copy.");
   }
 
   async function chooseCatalogue(card: { id: string | null; provider?: string | null; cardId?: string | null; name: string; game: string; set_name: string; card_number: string; rarity: string | null }) {
@@ -338,7 +341,8 @@ export default function AccountPage() {
         set_name: form.set_name,
         card_number: form.card_number,
         rarity: form.rarity,
-        product_type: Number(form.bundle_size) > 1 ? "bundle" : "single"
+        product_type: Number(form.bundle_size) > 1 ? "bundle" : "single",
+        language: form.language
       })
     });
     const body = await response.json();
@@ -352,7 +356,7 @@ export default function AccountPage() {
       condition: saleCondition(listing.condition, listing.game) ?? conditionLabel(listing.condition),
       condition_note: conditionNote(listing.condition),
       selling: listing.seller_business ? "business" : "private",
-      language: cardLanguage(listing.game, listing.language) ?? "English",
+      language: languageLabel(listing.language) ?? "",
       business_legal_name: listing.business_legal_name ?? "",
       business_address: listing.business_address ?? "",
       business_contact: listing.business_contact ?? ""
@@ -718,7 +722,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
             <label>Catalogue number<input value={findNumber} onChange={(event) => setFindNumber(event.target.value)} placeholder="Collector number" /></label>
             <button type="button" onClick={searchCatalogue}>Search catalogue</button>
             {catalogueHits.map((card) => (
-              <button type="button" key={card.id || card.cardId} onClick={() => chooseCatalogue(card)}>{card.name} · {card.set_name} · {card.card_number}{card.finish ? ` · ${card.finish}` : ""}{card.id ? "" : " · Import"}</button>
+              <button type="button" key={card.id || card.cardId} onClick={() => chooseCatalogue(card)}>{card.name} · {card.set_name} · {card.card_number}{card.language ? ` · ${card.language}` : ""}{card.finish ? ` · ${card.finish}` : ""}{card.id ? "" : " · Import"}</button>
             ))}
             {catalogueNote && <p role="status">{catalogueNote}</p>}
             <label>Card name<input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value, catalogue_id: "" })} required /></label>
@@ -742,7 +746,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
             </label>
             {languagesFor(form.game).length > 1 && (
               <label>Language
-                <select value={form.language} onChange={(event) => setForm({ ...form, language: event.target.value })}>
+                <select value={form.language} onChange={(event) => setForm({ ...form, language: event.target.value, catalogue_id: "" })}>
                   {languagesFor(form.game).map((language) => <option key={language}>{language}</option>)}
                 </select>
               </label>
@@ -880,7 +884,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
             <article className="my-listing" key={listing.id}>
               <div>
                 <strong>{listing.name}</strong>
-                <span>{listing.game}{languagesFor(listing.game).length > 1 ? ` · ${cardLanguage(listing.game, listing.language)}` : ""} · {conditionLabel(listing.condition)}{(listing.bundle_size ?? 1) > 1 ? ` · bundle of ${listing.bundle_size} cards` : ""}{listing.sku ? ` · SKU ${listing.sku}` : ""} · {listing.seller_business ? "Business seller" : "Private seller"} · {listing.active && listing.stock > 0 ? `${listing.stock} in stock` : "Removed"} · you receive {gbp(listing.price_pence - commissionOnSale(listing.price_pence))} when this is the only card in the basket</span>
+                <span>{listing.game}{languagesFor(listing.game).length > 1 ? ` · ${cardLanguage(listing.game, listing.language) ?? "Language not recorded"}` : ""} · {conditionLabel(listing.condition)}{(listing.bundle_size ?? 1) > 1 ? ` · bundle of ${listing.bundle_size} cards` : ""}{listing.sku ? ` · SKU ${listing.sku}` : ""} · {listing.seller_business ? "Business seller" : "Private seller"} · {listing.active && listing.stock > 0 ? `${listing.stock} in stock` : "Removed"} · you receive {gbp(listing.price_pence - commissionOnSale(listing.price_pence))} when this is the only card in the basket</span>
               </div>
               <div>
                 <b>{gbp(listing.price_pence)}</b>
@@ -888,7 +892,8 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
                   <form className="track-form" onSubmit={(event) => { event.preventDefault(); saveListing(listing); }}>
                     {languagesFor(listing.game).length > 1 && (
                       <select aria-label={`Language for ${listing.name}`} value={listingDraft(listing).language} onChange={(event) => setEdits({ ...edits, [listing.id]: { ...listingDraft(listing), language: event.target.value } })}>
-                        {languagesFor(listing.game).map((language) => <option key={language}>{language}</option>)}
+                        <option value="">Language not recorded</option>
+                        {(listingDraft(listing).language && !languagesFor(listing.game).includes(listingDraft(listing).language) ? [listingDraft(listing).language, ...languagesFor(listing.game)] : languagesFor(listing.game)).map((language) => <option key={language}>{language}</option>)}
                       </select>
                     )}
                     <select aria-label={`Seller type for ${listing.name}`} value={listingDraft(listing).selling} onChange={(event) => setEdits({ ...edits, [listing.id]: { ...listingDraft(listing), selling: event.target.value } })}>

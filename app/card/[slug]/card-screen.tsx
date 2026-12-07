@@ -2,12 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { gbp, saleCondition, type Product } from "@/lib/catalog";
+import { chartableBuckets, type CompletedSale } from "@/lib/price-history";
 import { bundleSize, parcelQuote } from "@/lib/shipping";
 import { PostageRates } from "@/components/postage-rates";
 import { tcgdexImage } from "@/lib/tcgdex";
 
 type Offer = Product & { completed_parcels?: number };
-type Sale = { pricePence: number; quantity: number; paidAt: string };
+type Sale = CompletedSale;
 type SortKey = "price" | "condition" | "seller" | "landed";
 
 const BASKET_KEY = "gmtcg-basket";
@@ -38,13 +39,14 @@ function readBasket() {
 }
 
 export function CardScreen({ slug }: { slug: string }) {
-  const [card, setCard] = useState<{ name: string; game: string; set_name: string; set_code: string; card_number: string; rarity: string | null; finish: string; edition: string; product_type: string; image_url: string | null; release_date: string | null } | null>(null);
+  const [card, setCard] = useState<{ name: string; game: string; set_name: string; set_code: string; card_number: string; rarity: string | null; finish: string; edition: string; language?: string | null; product_type: string; image_url: string | null; release_date: string | null } | null>(null);
   const [offers, setOffers] = useState<Offer[]>([]);
   const [sales, setSales] = useState<Sale[]>([]);
   const [low, setLow] = useState<number | null>(null);
   const [stock, setStock] = useState(0);
   const [sellers, setSellers] = useState(0);
   const [sort, setSort] = useState<SortKey>("price");
+  const [history, setHistory] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -78,7 +80,9 @@ export function CardScreen({ slug }: { slug: string }) {
     window.location.href = "/?added=1";
   }
 
-  const chart = sales.length >= 3 ? sales : [];
+  const histories = useMemo(() => chartableBuckets(sales), [sales]);
+  const selectedHistory = histories.find((bucket) => bucket.label === history) ?? histories[0];
+  const chart = selectedHistory?.sales ?? [];
   const maxPrice = chart.reduce((highest, sale) => Math.max(highest, sale.pricePence), 0);
 
   return (
@@ -94,11 +98,11 @@ export function CardScreen({ slug }: { slug: string }) {
         {card && (
           <>
             <section className="mk-hero mk-card-hero">
-              {card.image_url ? <img className="mk-face is-large" src={card.image_url.includes("assets.tcgdex.net") ? tcgdexImage(card.image_url, "high") ?? card.image_url : card.image_url} alt="" /> : <span className="mk-face is-large" aria-hidden>{card.game.slice(0, 2)}</span>}
+              {card.image_url ? <img className="mk-face is-large" src={card.image_url.includes("assets.tcgdex.net") ? tcgdexImage(card.image_url, "high") ?? card.image_url : card.image_url} alt={`${card.name} card`} /> : <span className="mk-face is-large" aria-hidden>{card.game.slice(0, 2)}</span>}
               <div>
                 <p className="mk-kicker">{card.game} · {card.product_type}</p>
                 <h1>{card.name}</h1>
-                <p>{[card.set_name, card.set_code, card.card_number, card.rarity, card.finish, card.edition].filter(Boolean).join(" · ")}</p>
+                <p>{[card.set_name, card.set_code, card.card_number, card.rarity, card.language, card.finish, card.edition].filter(Boolean).join(" · ")}</p>
                 {card.release_date && <p>Released {card.release_date}</p>}
                 {card.image_url?.includes("assets.tcgdex.net") && <p className="mk-fine">Card data and this picture: <a href="https://tcgdex.dev">TCGdex</a>, MIT Licence. Copyright (c) 2021 TCGdex. Not affiliated with Nintendo or The Pokémon Company.</p>}
                 <p>{low == null ? "No copies are for sale." : `From ${gbp(low)} · ${sellers} seller${sellers === 1 ? "" : "s"} · ${stock} in stock`}</p>
@@ -111,8 +115,16 @@ export function CardScreen({ slug }: { slug: string }) {
                 <p>Not enough completed sales to show a price history.</p>
               ) : (
                 <>
-                  <p>{chart.length} completed sales. Lowest {gbp(Math.min(...chart.map((sale) => sale.pricePence)))}. Highest {gbp(maxPrice)}. Latest {gbp(chart[chart.length - 1].pricePence)}.</p>
-                  <svg className="mk-chart" viewBox="0 0 320 120" role="img" aria-label="Completed sale prices">
+                  {histories.length > 1 && (
+                    <label>
+                      <span className="sr">Price history</span>
+                      <select value={selectedHistory?.label ?? ""} onChange={(event) => setHistory(event.target.value)}>
+                        {histories.map((bucket) => <option key={bucket.label} value={bucket.label}>{bucket.label}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  <p>{chart.length} completed sales of {selectedHistory?.label}. Lowest {gbp(Math.min(...chart.map((sale) => sale.pricePence)))}. Highest {gbp(maxPrice)}. Latest {gbp(chart[chart.length - 1].pricePence)}. Other conditions, languages, and grades are not included.</p>
+                  <svg className="mk-chart" viewBox="0 0 320 120" role="img" aria-label={`Completed sale prices for ${selectedHistory?.label}`}>
                     {chart.map((sale, index) => {
                       const x = chart.length === 1 ? 160 : 16 + (index * 288) / (chart.length - 1);
                       const y = 100 - (sale.pricePence / maxPrice) * 80;
@@ -145,7 +157,7 @@ export function CardScreen({ slug }: { slug: string }) {
                 return (
                   <article className="mk-offer-row" key={offer.id}>
                     <div className="mk-identity">
-                      {offer.image_url ? <img className="mk-face" src={offer.image_url} alt="" /> : <span className="mk-face" aria-hidden />}
+                      {offer.image_url ? <img className="mk-face" src={offer.image_url} alt={`Photograph of ${card.name} from ${offer.seller_name || "GrandmasterTCG"}`} /> : <span className="mk-face" aria-hidden />}
                       <div>
                         <strong>{offer.seller_name || "GrandmasterTCG"}</strong>
                         <small>{offer.seller_name && !offer.seller_business ? "Private seller" : "Business seller"} · {record}</small>

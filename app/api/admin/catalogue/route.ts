@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { catalogueSlug, identityKey, PRODUCT_TYPES, type ProductType } from "@/lib/catalogue";
+import { catalogueSlug, explicitLanguage, fold, identityKey, PRODUCT_TYPES, type ProductType } from "@/lib/catalogue";
 import { SALE_GAMES } from "@/lib/catalog";
 import { matchCatalogue } from "@/lib/catalogue-match";
 import { importTcgdexBatch } from "@/lib/tcgdex-import";
@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
   let catalogueCards: unknown[] = [];
   if (cardQuery.length >= 2) {
     const pattern = `%${cardQuery.replace(/[%_]/g, "")}%`;
-    const found = await db.from("catalogue_cards").select("id,game,name,set_name,set_code,card_number,rarity,finish,edition,source,source_id,retired_at").is("retired_at", null).or(`name.ilike.${pattern},set_name.ilike.${pattern},card_number.ilike.${pattern},source_id.ilike.${pattern}`).order("name").limit(20);
+    const found = await db.from("catalogue_cards").select("id,game,name,set_name,set_code,card_number,rarity,finish,edition,language,source,source_id,retired_at").is("retired_at", null).or(`name.ilike.${pattern},set_name.ilike.${pattern},card_number.ilike.${pattern},source_id.ilike.${pattern}`).order("name").limit(20);
     const fallback = found.error
       ? await db.from("catalogue_cards").select("id,game,name,set_name,set_code,card_number,rarity,finish,edition").or(`name.ilike.${pattern},set_name.ilike.${pattern},card_number.ilike.${pattern}`).order("name").limit(20)
       : found;
@@ -100,6 +100,7 @@ export async function POST(request: NextRequest) {
     }
     const current = await db.from("catalogue_cards").select("id,game,set_code,product_type,identity_key").eq("id", id).maybeSingle();
     if (!current.data) return NextResponse.json({ error: "That catalogue card was not found." }, { status: 404 });
+    const language = explicitLanguage(current.data.game, String(body.language ?? ""));
     const next = {
       game: current.data.game,
       name,
@@ -108,13 +109,17 @@ export async function POST(request: NextRequest) {
       card_number: cardNumber,
       finish,
       edition,
+      language,
       product_type: current.data.product_type as ProductType
     };
     const key = identityKey(next);
     const clash = await db.from("catalogue_cards").select("id").eq("identity_key", key).neq("id", id).maybeSingle();
-    if (clash.data) return NextResponse.json({ error: "Another catalogue card already uses that name, set, number and printing." }, { status: 400 });
-    const patch = { name, set_name: setName, card_number: cardNumber, rarity: rarity || null, finish, edition, identity_key: key, edited_at: new Date().toISOString() };
+    if (clash.data) return NextResponse.json({ error: "Another catalogue card already uses that name, set, number, language and printing." }, { status: 400 });
+    const patch = { name, set_name: setName, card_number: cardNumber, rarity: rarity || null, finish, edition, language, identity_key: key, edited_at: new Date().toISOString() };
     let saved = await db.from("catalogue_cards").update(patch).eq("id", id).select("id").maybeSingle();
+    if (saved.error && /language/.test(saved.error.message)) {
+      return NextResponse.json({ error: "Apply the catalogue language migration before editing a catalogue card." }, { status: 503 });
+    }
     if (saved.error && /edited_at/.test(saved.error.message)) {
       const { edited_at: _edited, ...withoutEdit } = patch;
       saved = await db.from("catalogue_cards").update(withoutEdit).eq("id", id).select("id").maybeSingle();
@@ -127,8 +132,24 @@ export async function POST(request: NextRequest) {
     const fromId = String(body.fromId ?? "");
     const intoId = String(body.intoId ?? "");
     if (!fromId || !intoId || fromId === intoId) return NextResponse.json({ error: "Choose two different catalogue cards." }, { status: 400 });
-    const pair = await db.from("catalogue_cards").select("id,retired_at").in("id", [fromId, intoId]);
-    const ids = new Set((pair.data ?? []).map((row) => row.id));
+    const withLanguage = await db.from("catalogue_cards").select("id,retired_at,language").in("id", [fromId, intoId]);
+    if (withLanguage.error && /language/.test(withLanguage.error.message)) {
+      return NextResponse.json({ error: "Apply the catalogue language migration before merging catalogue cards." }, { status: 503 });
+    }
+    if (withLanguage.error) return NextResponse.json({ error: "Those catalogue cards could not be checked." }, { status: 500 });
+    const ids = new Set((withLanguage.data ?? []).map((row) => row.id));
+    if (!withLanguage.error) {
+      const from = withLanguage.data?.find((row) => row.id === fromId);
+      const into = withLanguage.data?.find((row) => row.id === intoId);
+      const fromLanguage = from?.language?.trim() || null;
+      const intoLanguage = into?.language?.trim() || null;
+      if (fromLanguage && intoLanguage && fold(fromLanguage) !== fold(intoLanguage)) {
+        return NextResponse.json({ error: "Those cards are different languages, so they were not merged." }, { status: 400 });
+      }
+      if ((fromLanguage && !intoLanguage) || (!fromLanguage && intoLanguage)) {
+        return NextResponse.json({ error: "One of those cards has no language, so they were not merged." }, { status: 400 });
+      }
+    }
     if (!ids.has(fromId) || !ids.has(intoId)) return NextResponse.json({ error: "Those catalogue cards were not found." }, { status: 404 });
     const moved = await db.from("products").update({ catalogue_id: intoId }).eq("catalogue_id", fromId).select("id");
     if (moved.error) return NextResponse.json({ error: "The listings could not be moved." }, { status: 500 });
@@ -143,7 +164,10 @@ export async function POST(request: NextRequest) {
   }
 
   if (action === "approve") {
-    const row = await db.from("catalogue_requests").select("id,game,name,set_name,set_code,card_number,rarity,finish,edition,product_type,image_url,release_date,status").eq("id", String(body.id ?? "")).maybeSingle();
+    const row = await db.from("catalogue_requests").select("id,game,name,set_name,set_code,card_number,rarity,finish,edition,product_type,image_url,release_date,language,status").eq("id", String(body.id ?? "")).maybeSingle();
+    if (row.error && /language/.test(row.error.message)) {
+      return NextResponse.json({ error: "Apply the catalogue language migration before approving a card." }, { status: 503 });
+    }
     if (row.error || !row.data || row.data.status !== "pending") return NextResponse.json({ error: "That request is not waiting." }, { status: 400 });
     const card = row.data;
     if (!SALE_GAMES.includes(card.game as (typeof SALE_GAMES)[number]) || !PRODUCT_TYPES.includes(card.product_type as ProductType)) {
@@ -163,6 +187,7 @@ export async function POST(request: NextRequest) {
         rarity: card.rarity,
         finish: card.finish || "",
         edition: card.edition || "",
+        language: explicitLanguage(card.game, "language" in card ? card.language : null),
         product_type: card.product_type,
         image_url: card.image_url,
         release_date: card.release_date,
