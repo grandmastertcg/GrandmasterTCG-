@@ -1,6 +1,6 @@
 # GrandmasterTCG production audit
 
-Updated 7 December 2026. The security migration, catalogue language migration, Stripe webhook event tracking, request limits, and marketplace search are live. Google search pages for games, sets and individual listings are prepared locally and are not deployed. This does not claim that every legal or payment question is settled.
+Updated 7 December 2026. The security migration, catalogue language migration, Stripe webhook event tracking, request limits, marketplace search, and the public game, set, and listing pages are live. This does not claim that every legal or payment question is settled, and it does not claim that Google has indexed the site.
 
 ## Production security
 
@@ -241,30 +241,31 @@ The local limits still stand. A name plus collector number on 100,000 mostly ung
 
 Rollback, if it is needed: deploy the previous application first and confirm the live code no longer calls `market_search`. Then run `supabase/market-search-rollback.sql`. That drops the new functions, including `market_text_ids`, and the seven indexes. It does not drop listings, orders, `stripe_events`, `rate_limits`, or `pg_trgm`.
 
-## Google search, prepared locally
+## Google search, live
 
-Phase 4 is not deployed. No DNS record was changed, no catalogue review was approved, and no catalogue card was created. The 44 listings stay unlinked. Payments, request limits, security headers, catalogue language, and marketplace search are unchanged.
+Phase 4 is live on commit `0006853`. Vercel reported that deployment successful. The first push, `89736e7`, failed in the Vercel build because `next/font` could not load Google Fonts. `f55bc69` replaced those fonts with the bundled DM Sans and Space Grotesk files. `0006853` serves the sitemap at `/sitemap.xml`, the address advertised in `robots.txt`. The production database was not changed. `supabase/seo-directories.sql` was not applied. No DNS record was changed, no catalogue review was approved, and no catalogue card was created. Payments, postage, commission, payouts, request limits, security headers, catalogue language, and marketplace search are unchanged.
 
-The live `robots.txt` disallows `/login`, `/signup`, `/reset-password`, `/account`, and `/admin`, and those pages also send `noindex`. Google’s current guidance is that a disallowed URL cannot be crawled, so Google never sees the `noindex` tag and may keep the URL if another page links to it. The prepared `robots.txt` allows `/` and does not disallow those pages. Login, signup, password reset, account, and admin pages send `noindex, follow`. Account and admin data stay behind sign-in. Card, listing, game, and set pages are not blocked, and neither are the site’s scripts, styles, or images.
+Checked on https://grandmastertcg.co.uk on 7 December 2026:
 
-Search and filter addresses on the homepage, including combined filters and the checkout return, are `noindex`. A game-only or set-only filter points its canonical URL at the matching game or set page. Page 2 of the unfiltered market keeps its own canonical URL, `/?page=2`, rather than the first page. Pagination controls are normal links.
+- The public product list reports 44 groups and 44 listings. None of those groups is linked to a catalogue card, and the response does not include a legal name, postal address, or contact email. Page 2 returns the remaining 20.
+- The signed-in catalogue screen still has 44 rows under “Needs a look” and no card requests. Nothing was approved, dismissed, imported, or linked.
+- The signed-in seller page still lists 44 listings. The basket still holds one of the seller’s own listings and blocks checkout of that listing. No payment was made.
+- The homepage, Pokémon page, Ascended Heroes (27 listings), and Destined Rivals (17 listings) return 200 with self-referencing canonical URLs. Unknown games and empty graded, sealed, and sports browse pages return 404.
+- A search for Yanma returns that listing. Page 2 of the unfiltered market is indexable and its canonical URL is `/?page=2`. A combined filter is `noindex, follow` with the homepage as its canonical URL. The checkout return is `noindex, nofollow`.
+- Login and account send `noindex, follow`. `robots.txt` allows `/` and does not disallow those pages, so Google can see the `noindex` tag. Account and admin data stay behind sign-in.
+- Two listing pages, one from each set, show £0.99 and one in stock. Their JSON-LD price is 0.99 GBP, availability is InStock, and the seller is the listing’s business seller. The page says GrandmasterTCG runs the marketplace and is not the seller. Open Graph carries the name, image, set, and shop name, and does not carry a price.
+- `/icon.svg` returns the gold G mark. The homepage links to it. Styles come from the site itself. DM Sans and Space Grotesk are in that stylesheet as `woff2`, and `fonts.googleapis.com` is not requested. The content-security policy was not weakened.
+- `/sitemap.xml` returns 200, `application/xml`, and 53 URLs: the homepage, terms, privacy, Pokémon, both sets, page 2 of the market and of Pokémon, and all 44 listing URLs. It contains no account, login, admin, checkout, or catalogue-card URL. `Cache-Control` is `public, s-maxage=3600, stale-while-revalidate=86400`.
 
-New public URLs, only where stock exists:
+Sitemap reads use the Supabase maximum of 1,000 rows and keyset pagination on id. A short page before the count is reached fails the request instead of publishing a partial file. Files split at 45,000 URLs, under Google’s 50,000 limit. The current shop is one file. A listing that is later grouped onto a catalogue card in the same language keeps its `/listing/{id}` page at HTTP 200, sends `noindex`, and uses `/card/{slug}` as its canonical URL, so the old address still opens that seller’s price. That path is covered by the unit tests. It was not exercised on the live shop, because none of the 44 listings is linked and no catalogue card was created.
 
-- `/listing/[id]` for an unlinked in-stock listing. The id is the listing’s existing id, so the URL does not change when the title is edited. A listing that is grouped onto a catalogue card uses that card’s URL as its canonical and is left out of the sitemap.
-- `/games` and `/games/[game]` for a game with stock. An unknown game is a 404.
-- `/games/[game]/[set]` for a set with stock.
-- `/browse/graded`, `/browse/sealed`, and `/browse/sports` only when that category has stock. With the current 44 listings those three pages are 404s and are not in the sitemap.
+Google’s Rich Results Test, run on 7 December 2026 against two public listing URLs, crawled both successfully. Each reported three valid items: product snippets, merchant listings, and breadcrumbs. The product-snippet notes are the optional missing `aggregateRating` and `review` fields. The merchant-listing notes are the optional missing global identifier and the optional missing `shippingDetails` and `hasMerchantReturnPolicy` fields. Those fields were left out on purpose: there are no reviews, postage is not one number on the page, and no product identifier was invented. The detected seller is the listing’s own seller, not GrandmasterTCG. This test shows that Google could read the markup. It does not show that Google has indexed the pages.
 
-The homepage’s first render can include the current listings and links to those pages. Titles and descriptions are built from the card, set, number, condition, language, and seller. Open Graph metadata carries the name, image, set, and shop name, and does not carry a price. JSON-LD uses pounds, the current price, and the independent seller’s display name. It does not add a rating or a review. There is no Google Search Console verification tag on the live homepage. DNS was not changed. After deployment, add the verification token Google provides, submit `https://grandmastertcg.co.uk/sitemap.xml`, and inspect `/`, `/games/pokemon`, one set URL, and one `/listing/` URL in URL Inspection. Rich Results Test needs those public URLs, so it has not been run on the new pages.
+A signed-in Google account can open Search Console, and that account has no property for this site yet. Adding a domain property requires DNS verification, so that was not done. An empty domain was rejected by Google as invalid and no property was created. The prepared method is a URL-prefix property for `https://grandmastertcg.co.uk`, then the HTML verification method Google offers, then submission of `https://grandmastertcg.co.uk/sitemap.xml`, then URL Inspection of `/`, `/games/pokemon`, one set URL, and one `/listing/` URL.
 
-`supabase/seo-directories.sql` is the grouped directory query for when the shop is larger. It is not applied. Until then the directory reads the game, set, date, grader, and name of at most 5,000 in-stock listings. The sitemap reads listing ids and created dates in batches of 5,000, up to 50,000 URLs, and skips a listing that already belongs to a catalogue card.
+Next.js puts the title, description, and canonical link in the first `<head>` for crawlers on its HTML-limited list. That list was replaced with the same crawlers plus Googlebot, so Googlebot, Bingbot, Applebot, and the social preview crawlers still receive blocking metadata. A live Googlebot request to the homepage has the description, robots instruction, and canonical URL inside `<head>`.
 
-The production build includes the new routes. Homepage first-load JavaScript is 184 kB, against 183 kB before this phase. Security headers are unchanged.
-
-Next.js writes the title, description and canonical link into the first HTML response for crawlers on its HTML-limited list. Googlebot was not on that list. It is now included, and a request as Googlebot receives the homepage title, description, robots instruction and canonical URL inside `<head>`. A normal browser still receives those tags after the page starts streaming. Lighthouse uses a normal mobile browser, so its SEO check reported a missing meta description even though the same page serves that description to Googlebot.
-
-A local mobile Lighthouse run of the homepage, without the production database connected, measured performance 100, accessibility 100, SEO 91 and best practices 92. Largest Contentful Paint was 1.5 seconds, Cumulative Layout Shift was 0.014, and Total Blocking Time was 20 ms. Interaction to Next Paint is not part of that lab run. The document took about 10 ms. The best-practices deductions were a missing favicon, the market API answering 503 because this computer has no database connection, and the existing content-security policy blocking the Google font stylesheet. That policy was not weakened. The same run could not show the 44 live listings, so those card, game and set pages were not measured with real photographs. Rich Results Test was not run, because the new pages are not public yet.
+Live mobile Lighthouse, using the production shop, measured the homepage at performance 99, accessibility 95, best practices 100, and SEO 100. Largest Contentful Paint was 1.1 seconds, Cumulative Layout Shift was 0, and Total Blocking Time was 10 ms. The same lab run on one listing page measured 100 in all four categories, with Largest Contentful Paint at 0.8 seconds, Cumulative Layout Shift at 0, and Total Blocking Time at 10 ms. Interaction to Next Paint is not part of either lab run. The homepage accessibility deduction is `role="table"` on the market list, whose children are articles rather than rows. A 390-pixel-wide layout of the homepage does not overflow horizontally. Homepage first-load JavaScript remains 184 kB. Security headers are unchanged.
 
 ## Remaining priorities
 
@@ -272,3 +273,4 @@ A local mobile Lighthouse run of the homepage, without the production database c
 - Add the legal name and address to the terms when those details are supplied.
 - Import another card language only after a separate decision.
 - Keep running `supabase/permission-audit.sql` after each shop migration.
+- Add the Search Console URL-prefix property when the HTML verification method is approved. Do not change DNS for it.
