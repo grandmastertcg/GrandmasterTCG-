@@ -23,7 +23,7 @@ function labelled(product: MarketOffer): MarketOffer {
 function labelGroup(group: MarketGroup): MarketGroup {
   return {
     ...group,
-    product: labelled(group.product),
+    product: group.product ? labelled(group.product) : group.product,
     offers: (group.offers ?? []).map(labelled)
   };
 }
@@ -43,7 +43,7 @@ async function parcelCounts(db: ReturnType<typeof supabaseAdmin>, sellerIds: str
 
 function applyCounts<T extends { seller_id?: string | null; completed_parcels?: number }>(rows: T[], counts: Map<string, number> | null) {
   if (!counts) return rows;
-  return rows.map((row) => ({ ...row, completed_parcels: counts.get(row.seller_id || "shop") ?? 0 }));
+  return rows.map((row) => row ? { ...row, completed_parcels: counts.get(row.seller_id || "shop") ?? 0 } : row);
 }
 
 function applyGroupCounts(groups: MarketGroup[], counts: Map<string, number> | null) {
@@ -88,7 +88,7 @@ export async function GET(request: NextRequest) {
     }
     if (listing) {
       const group = body.group ? applyGroupCounts([body.group], await parcelCounts(db, [body.group.product?.seller_id].filter(Boolean)))[0] : null;
-      const sellerId = group?.product.seller_id;
+      const sellerId = group?.product?.seller_id;
       let mates: MarketOffer[] = [];
       if (sellerId) {
         const loaded = await db.from("products").select("id,name,game,set_name,card_number,condition,grader,price_pence,image_url,stock,seller_id,seller_name,postage_size,bundle_size,language").eq("seller_id", sellerId).eq("active", true).gt("stock", 0).lte("price_pence", 500).neq("id", listing).order("price_pence").limit(12);
