@@ -1,5 +1,7 @@
 // Pokémon card text from TCGdex, MIT Licence, Copyright (c) 2021 TCGdex.
+// Commercial use is allowed when the MIT notice stays with the copy.
 // The notice is in licenses/TCGdex-MIT.txt. Pricing fields are never read.
+// TCGdex needs no API key. Future provider keys stay in server environment variables.
 
 const ENDPOINT = "https://api.tcgdex.net/v2/en";
 
@@ -70,7 +72,6 @@ export function cardPrintings(card: TcgdexCard) {
 }
 
 export async function tcgdexJson<T>(path: string): Promise<T> {
-  const response = await fetch(`${ENDPOINT}${path}`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
-  if (!response.ok) throw new Error(`TCGdex returned ${response.status} for ${path}`);
-  return response.json() as Promise<T>;
+  const { providerFetch } = await import("@/lib/catalogue-providers/http");
+  return providerFetch<T>("tcgdex", `${ENDPOINT}${path}`);
 }

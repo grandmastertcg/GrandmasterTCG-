@@ -7,6 +7,7 @@ import { supabase } from "@/lib/supabase-browser";
 type RequestRow = { id: string; game: string; name: string; set_name: string; card_number: string; finish: string; edition: string; product_type: string; note: string | null };
 type ReviewRow = { id: string; reason: string; products: { name: string; game: string; set_name: string | null; card_number: string | null } | { name: string; game: string; set_name: string | null; card_number: string | null }[] | null };
 type TcgdexStatus = { ready: boolean; lastRun?: string | null; lastError?: string | null; setsDone?: number; setsTotal?: number; cards?: number };
+type CatalogueCard = { id: string; game: string; name: string; set_name: string; card_number: string; rarity: string | null; finish: string; edition: string; source_id: string | null };
 
 export default function CatalogueAdminPage() {
   const router = useRouter();
@@ -18,6 +19,10 @@ export default function CatalogueAdminPage() {
   const [error, setError] = useState("");
   const [tcgdex, setTcgdex] = useState<TcgdexStatus>({ ready: true });
   const [importing, setImporting] = useState(false);
+  const [cardQuery, setCardQuery] = useState("");
+  const [catalogueCards, setCatalogueCards] = useState<CatalogueCard[]>([]);
+  const [drafts, setDrafts] = useState<Record<string, CatalogueCard>>({});
+  const [mergeTarget, setMergeTarget] = useState("");
 
   async function load(sessionToken: string) {
     const response = await fetch("/api/admin/catalogue", { headers: { Authorization: `Bearer ${sessionToken}` }, cache: "no-store" });
@@ -67,6 +72,48 @@ export default function CatalogueAdminPage() {
         : `${action === "apply" ? "Linked" : "Would link"} ${body.exact} exact listings. ${body.review} need a look. ${body.linked ?? 0} were updated.`);
     }
     await load(token);
+  }
+
+  async function searchCards(sessionToken = token) {
+    setError("");
+    const response = await fetch(`/api/admin/catalogue?q=${encodeURIComponent(cardQuery)}`, { headers: { Authorization: `Bearer ${sessionToken}` }, cache: "no-store" });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || "The catalogue could not be searched.");
+    const cards = Array.isArray(body.catalogueCards) ? body.catalogueCards : [];
+    setCatalogueCards(cards);
+    setDrafts(Object.fromEntries(cards.map((card: CatalogueCard) => [card.id, card])));
+  }
+
+  async function saveCard(card: CatalogueCard) {
+    const draft = drafts[card.id] ?? card;
+    setError("");
+    const response = await fetch("/api/admin/catalogue", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ action: "edit", id: card.id, name: draft.name, set_name: draft.set_name, card_number: draft.card_number, rarity: draft.rarity ?? "", finish: draft.finish, edition: draft.edition })
+    });
+    const body = await response.json();
+    if (!response.ok) {
+      setError(body.error || "That catalogue card could not be saved.");
+      return;
+    }
+    setReport("Catalogue card saved. Seller prices, stock and photos were left as they are.");
+  }
+
+  async function mergeCard(fromId: string) {
+    setError("");
+    const response = await fetch("/api/admin/catalogue", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ action: "merge", fromId, intoId: mergeTarget })
+    });
+    const body = await response.json();
+    if (!response.ok) {
+      setError(body.error || "Those cards could not be merged.");
+      return;
+    }
+    setReport(`${body.moved ?? 0} listings now point at the selected card. Prices, stock and photos were left as they are.`);
+    await searchCards();
   }
 
   async function importPokemon() {
@@ -121,6 +168,34 @@ export default function CatalogueAdminPage() {
       {tcgdex.ready && <p className="desk-empty">{tcgdex.cards ?? 0} Pokémon printings cached. {tcgdex.setsDone ?? 0} of {tcgdex.setsTotal ?? 0} English sets finished.{tcgdex.lastError ? ` Last problem: ${tcgdex.lastError}` : ""}</p>}
       {report && <p className="desk-empty" role="status">{report}</p>}
       {error && <p className="desk-error" role="alert">{error}</p>}
+      <section className="desk-table">
+        <h2>Catalogue cards</h2>
+        <form onSubmit={(event) => { event.preventDefault(); searchCards().catch((searchError) => setError(searchError instanceof Error ? searchError.message : "The catalogue could not be searched.")); }}>
+          <label>Find a card<input value={cardQuery} onChange={(event) => setCardQuery(event.target.value)} placeholder="Name, set, number or provider id" /></label>
+          <button type="submit">Search</button>
+        </form>
+        {catalogueCards.length === 0 ? <p className="desk-empty">Search for a catalogue card to edit or merge it.</p> : catalogueCards.map((card) => {
+          const draft = drafts[card.id] ?? card;
+          return (
+            <article key={card.id}>
+              <div>
+                <input value={draft.name} onChange={(event) => setDrafts({ ...drafts, [card.id]: { ...draft, name: event.target.value } })} />
+                <input value={draft.set_name} onChange={(event) => setDrafts({ ...drafts, [card.id]: { ...draft, set_name: event.target.value } })} />
+                <input value={draft.card_number} onChange={(event) => setDrafts({ ...drafts, [card.id]: { ...draft, card_number: event.target.value } })} />
+                <input value={draft.rarity ?? ""} onChange={(event) => setDrafts({ ...drafts, [card.id]: { ...draft, rarity: event.target.value } })} />
+                <input value={draft.finish} onChange={(event) => setDrafts({ ...drafts, [card.id]: { ...draft, finish: event.target.value } })} />
+                <input value={draft.edition} onChange={(event) => setDrafts({ ...drafts, [card.id]: { ...draft, edition: event.target.value } })} />
+                <span>{card.source_id || "Added by the shop"}</span>
+              </div>
+              <div>
+                <button type="button" onClick={() => saveCard(card)}>Save</button>
+                <button type="button" onClick={() => setMergeTarget(card.id)}>{mergeTarget === card.id ? "Merge target" : "Use as merge target"}</button>
+                {mergeTarget && mergeTarget !== card.id && <button type="button" onClick={() => mergeCard(card.id)}>Merge into target</button>}
+              </div>
+            </article>
+          );
+        })}
+      </section>
       <section className="desk-table">
         <h2>Requests</h2>
         {requests.length === 0 ? <p className="desk-empty">No card requests waiting.</p> : requests.map((row) => (

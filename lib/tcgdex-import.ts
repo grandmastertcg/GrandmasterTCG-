@@ -87,10 +87,15 @@ async function saveCards(set: TcgdexSet, cards: TcgdexCard[], release: string | 
         retired_at: null
       };
       const key = identityKey(fields);
-      const existing = await db.from("catalogue_cards").select("id,slug").eq("source_id", printing.sourceId).maybeSingle();
-      if (existing.error) throw new Error(existing.error.message);
-      if (existing.data) {
-        const updated = await db.from("catalogue_cards").update({ ...fields, identity_key: key }).eq("id", existing.data.id);
+      const existing = await db.from("catalogue_cards").select("id,slug,edited_at,merged_into").eq("source_id", printing.sourceId).maybeSingle();
+      const existingRow = existing.error && /edited_at|merged_into/.test(existing.error.message)
+        ? await db.from("catalogue_cards").select("id,slug").eq("source_id", printing.sourceId).maybeSingle()
+        : existing;
+      if (existingRow.error) throw new Error(existingRow.error.message);
+      if (existingRow.data && "merged_into" in existingRow.data && existingRow.data.merged_into) continue;
+      if (existingRow.data && "edited_at" in existingRow.data && existingRow.data.edited_at) continue;
+      if (existingRow.data) {
+        const updated = await db.from("catalogue_cards").update({ ...fields, identity_key: key }).eq("id", existingRow.data.id);
         if (updated.error) throw new Error(updated.error.message);
         saved += 1;
         continue;

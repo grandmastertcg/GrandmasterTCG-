@@ -102,8 +102,10 @@ export default function AccountPage() {
     language: "English",
     catalogue_id: ""
   });
-  const [catalogueQuery, setCatalogueQuery] = useState("");
-  const [catalogueHits, setCatalogueHits] = useState<{ id: string; name: string; game: string; set_name: string; card_number: string; rarity: string | null; finish: string; edition: string }[]>([]);
+  const [findName, setFindName] = useState("");
+  const [findSet, setFindSet] = useState("");
+  const [findNumber, setFindNumber] = useState("");
+  const [catalogueHits, setCatalogueHits] = useState<{ id: string | null; provider?: string | null; cardId?: string | null; name: string; game: string; set_name: string; card_number: string; rarity: string | null; finish: string; edition: string }[]>([]);
   const [catalogueNote, setCatalogueNote] = useState("");
 
   useEffect(() => {
@@ -256,7 +258,9 @@ export default function AccountPage() {
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "Listing could not be saved.");
       setForm({ ...form, name: "", set_name: "", card_number: "", rarity: "", cert_number: "", price: "", bundle_size: "1", catalogue_id: "" });
-      setCatalogueQuery("");
+      setFindName("");
+      setFindSet("");
+      setFindNumber("");
       setCatalogueHits([]);
       setCatalogueNote("");
       setFrontPhoto(null);
@@ -274,14 +278,15 @@ export default function AccountPage() {
 
   async function searchCatalogue() {
     setCatalogueNote("");
-    const response = await fetch(`/api/catalogue?q=${encodeURIComponent(catalogueQuery)}&game=${encodeURIComponent(form.game)}`);
+    const params = new URLSearchParams({ game: form.game, name: findName, set: findSet, number: findNumber });
+    const response = await fetch(`/api/catalogue?${params.toString()}`);
     const body = await response.json();
     const cards = Array.isArray(body.cards) ? body.cards : [];
     setCatalogueHits(cards);
-    setCatalogueNote(cards.length ? "" : body.ready === false ? "The catalogue is not switched on yet. You can still list the card." : "No catalogue card matches. You can request it, or list this copy anyway.");
+    setCatalogueNote(cards.length ? (body.providerError ? "Cached cards are shown. The card provider could not be reached." : "") : body.ready === false ? "The catalogue is not switched on yet. You can still list the card." : "No card matches. You can request it, or list this copy anyway.");
   }
 
-  function chooseCatalogue(card: { id: string; name: string; game: string; set_name: string; card_number: string; rarity: string | null }) {
+  function applyCatalogue(card: { id: string; name: string; game: string; set_name: string; card_number: string; rarity: string | null }) {
     const options = languagesFor(card.game);
     setForm({
       ...form,
@@ -294,7 +299,32 @@ export default function AccountPage() {
       language: options.includes(form.language) ? form.language : (options[0] ?? "English")
     });
     setCatalogueHits([]);
-    setCatalogueNote(`${card.name} selected from the catalogue. Add your price, condition and photos.`);
+    setCatalogueNote(`${card.name} selected. Add your price, condition and photos. The catalogue does not change those.`);
+  }
+
+  async function chooseCatalogue(card: { id: string | null; provider?: string | null; cardId?: string | null; name: string; game: string; set_name: string; card_number: string; rarity: string | null }) {
+    if (card.id) {
+      applyCatalogue({ ...card, id: card.id });
+      return;
+    }
+    setCatalogueNote("Importing that card into the catalogue.");
+    const response = await fetch("/api/catalogue/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ provider: card.provider, cardId: card.cardId })
+    });
+    const body = await response.json();
+    if (!response.ok) {
+      setCatalogueNote(body.error || "That card could not be imported.");
+      return;
+    }
+    const imported = Array.isArray(body.cards) ? body.cards : [];
+    if (imported.length > 1) {
+      setCatalogueHits(imported);
+      setCatalogueNote("Choose the printing. Each printing is kept separately.");
+      return;
+    }
+    if (imported[0]?.id) applyCatalogue(imported[0]);
   }
 
   async function requestCatalogue() {
@@ -683,10 +713,12 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
           <h2>Sell a card</h2>
           {!payoutsReady && <p>Set up Stripe payouts and finish the identity and bank check before a buyer can pay for a card you list.</p>}
           <form className="sell-form" onSubmit={createListing}>
-            <label>Find in the catalogue<input value={catalogueQuery} onChange={(event) => setCatalogueQuery(event.target.value)} placeholder="Name, set or collector number" /></label>
+            <label>Catalogue card name<input value={findName} onChange={(event) => setFindName(event.target.value)} placeholder="Card name" /></label>
+            <label>Catalogue set<input value={findSet} onChange={(event) => setFindSet(event.target.value)} placeholder="Set name" /></label>
+            <label>Catalogue number<input value={findNumber} onChange={(event) => setFindNumber(event.target.value)} placeholder="Collector number" /></label>
             <button type="button" onClick={searchCatalogue}>Search catalogue</button>
             {catalogueHits.map((card) => (
-              <button type="button" key={card.id} onClick={() => chooseCatalogue(card)}>{card.name} · {card.set_name} · {card.card_number}{card.finish ? ` · ${card.finish}` : ""}</button>
+              <button type="button" key={card.id || card.cardId} onClick={() => chooseCatalogue(card)}>{card.name} · {card.set_name} · {card.card_number}{card.finish ? ` · ${card.finish}` : ""}{card.id ? "" : " · Import"}</button>
             ))}
             {catalogueNote && <p role="status">{catalogueNote}</p>}
             <label>Card name<input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value, catalogue_id: "" })} required /></label>

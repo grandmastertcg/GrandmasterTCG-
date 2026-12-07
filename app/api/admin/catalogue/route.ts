@@ -34,6 +34,16 @@ export async function GET(request: NextRequest) {
     if (/catalogue_requests|catalogue_reviews|relation/.test(message)) return NextResponse.json({ ready: false, requests: [], reviews: [] });
     return NextResponse.json({ error: "The catalogue queue could not be loaded." }, { status: 500 });
   }
+  const cardQuery = request.nextUrl.searchParams.get("q")?.trim() ?? "";
+  let catalogueCards: unknown[] = [];
+  if (cardQuery.length >= 2) {
+    const pattern = `%${cardQuery.replace(/[%_]/g, "")}%`;
+    const found = await db.from("catalogue_cards").select("id,game,name,set_name,set_code,card_number,rarity,finish,edition,source,source_id,retired_at").is("retired_at", null).or(`name.ilike.${pattern},set_name.ilike.${pattern},card_number.ilike.${pattern},source_id.ilike.${pattern}`).order("name").limit(20);
+    const fallback = found.error
+      ? await db.from("catalogue_cards").select("id,game,name,set_name,set_code,card_number,rarity,finish,edition").or(`name.ilike.${pattern},set_name.ilike.${pattern},card_number.ilike.${pattern}`).order("name").limit(20)
+      : found;
+    catalogueCards = fallback.data ?? [];
+  }
   const sync = await db.from("catalogue_sync").select("last_run,last_error").eq("id", 1).maybeSingle();
   const sets = sync.error ? null : await db.from("catalogue_sets").select("id", { count: "exact", head: true }).eq("skipped", false);
   const done = sync.error ? null : await db.from("catalogue_sets").select("id", { count: "exact", head: true }).eq("skipped", false).not("synced_at", "is", null);
@@ -42,6 +52,7 @@ export async function GET(request: NextRequest) {
     ready: true,
     requests: requests.data ?? [],
     reviews: reviews.data ?? [],
+    catalogueCards,
     tcgdex: sync.error ? { ready: false } : {
       ready: true,
       lastRun: sync.data?.last_run ?? null,
@@ -74,6 +85,61 @@ export async function POST(request: NextRequest) {
     } catch (error) {
       return NextResponse.json({ error: error instanceof Error ? error.message : "The catalogue match could not be run." }, { status: 500 });
     }
+  }
+
+  if (action === "edit") {
+    const id = String(body.id ?? "");
+    const name = String(body.name ?? "").trim();
+    const setName = String(body.set_name ?? "").trim();
+    const cardNumber = String(body.card_number ?? "").trim();
+    const rarity = String(body.rarity ?? "").trim();
+    const finish = String(body.finish ?? "").trim();
+    const edition = String(body.edition ?? "").trim();
+    if (!name || !setName || !cardNumber || name.length > 120 || setName.length > 120 || cardNumber.length > 40) {
+      return NextResponse.json({ error: "Enter the card name, set and collector number." }, { status: 400 });
+    }
+    const current = await db.from("catalogue_cards").select("id,game,set_code,product_type,identity_key").eq("id", id).maybeSingle();
+    if (!current.data) return NextResponse.json({ error: "That catalogue card was not found." }, { status: 404 });
+    const next = {
+      game: current.data.game,
+      name,
+      set_name: setName,
+      set_code: current.data.set_code || "",
+      card_number: cardNumber,
+      finish,
+      edition,
+      product_type: current.data.product_type as ProductType
+    };
+    const key = identityKey(next);
+    const clash = await db.from("catalogue_cards").select("id").eq("identity_key", key).neq("id", id).maybeSingle();
+    if (clash.data) return NextResponse.json({ error: "Another catalogue card already uses that name, set, number and printing." }, { status: 400 });
+    const patch = { name, set_name: setName, card_number: cardNumber, rarity: rarity || null, finish, edition, identity_key: key, edited_at: new Date().toISOString() };
+    let saved = await db.from("catalogue_cards").update(patch).eq("id", id).select("id").maybeSingle();
+    if (saved.error && /edited_at/.test(saved.error.message)) {
+      const { edited_at: _edited, ...withoutEdit } = patch;
+      saved = await db.from("catalogue_cards").update(withoutEdit).eq("id", id).select("id").maybeSingle();
+    }
+    if (saved.error || !saved.data) return NextResponse.json({ error: "That catalogue card could not be saved." }, { status: 500 });
+    return NextResponse.json({ ok: true });
+  }
+
+  if (action === "merge") {
+    const fromId = String(body.fromId ?? "");
+    const intoId = String(body.intoId ?? "");
+    if (!fromId || !intoId || fromId === intoId) return NextResponse.json({ error: "Choose two different catalogue cards." }, { status: 400 });
+    const pair = await db.from("catalogue_cards").select("id,retired_at").in("id", [fromId, intoId]);
+    const ids = new Set((pair.data ?? []).map((row) => row.id));
+    if (!ids.has(fromId) || !ids.has(intoId)) return NextResponse.json({ error: "Those catalogue cards were not found." }, { status: 404 });
+    const moved = await db.from("products").update({ catalogue_id: intoId }).eq("catalogue_id", fromId).select("id");
+    if (moved.error) return NextResponse.json({ error: "The listings could not be moved." }, { status: 500 });
+    const retired = await db.from("catalogue_cards").update({ retired_at: new Date().toISOString(), merged_into: intoId }).eq("id", fromId).select("id").maybeSingle();
+    if (retired.error && /merged_into/.test(retired.error.message)) {
+      const again = await db.from("catalogue_cards").update({ retired_at: new Date().toISOString() }).eq("id", fromId).select("id").maybeSingle();
+      if (again.error) return NextResponse.json({ error: "The duplicate could not be retired." }, { status: 500 });
+    } else if (retired.error) {
+      return NextResponse.json({ error: "The duplicate could not be retired." }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true, moved: moved.data?.length ?? 0 });
   }
 
   if (action === "approve") {
