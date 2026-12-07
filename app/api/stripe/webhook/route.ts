@@ -1,6 +1,66 @@
 import { NextRequest, NextResponse } from "next/server";
 import { stripeClient } from "@/lib/stripe";
 import { finalizeCheckout, holdChargeback, recoverPaidSellers, repayChargeback, syncDisputeFee } from "@/lib/fulfillment";
+import { claimStripeEvent, disputeIsStale, failStripeEvent, finishStripeEvent, newerDisputeEvents, type StripeEventRecord } from "@/lib/stripe-events";
+
+type StripeEvent = {
+  id: string;
+  type: string;
+  created: number;
+  livemode: boolean;
+  data: { object: Record<string, unknown> };
+};
+
+function chargeIdOf(value: unknown) {
+  if (typeof value === "string") return value;
+  if (value && typeof value === "object" && "id" in value && typeof value.id === "string") return value.id;
+  return null;
+}
+
+function eventRecord(event: StripeEvent): StripeEventRecord {
+  const object = event.data.object;
+  const dispute = event.type.startsWith("charge.dispute.");
+  return {
+    id: event.id,
+    type: event.type,
+    objectId: typeof object.id === "string" ? object.id : null,
+    chargeId: dispute ? chargeIdOf(object.charge) : null,
+    detail: typeof object.status === "string" ? object.status : typeof object.payment_status === "string" ? object.payment_status : null,
+    created: event.created,
+    livemode: event.livemode
+  };
+}
+
+async function applyEvent(event: StripeEvent): Promise<"applied" | "skipped"> {
+  if (event.type.startsWith("charge.dispute.")) {
+    const dispute = event.data.object;
+    const chargeId = chargeIdOf(dispute.charge);
+    const disputeId = typeof dispute.id === "string" ? dispute.id : "";
+    if (!chargeId || !disputeId) return "applied";
+    const later = await newerDisputeEvents(disputeId, event.created);
+    if (disputeIsStale(event.type, later)) return "skipped" as const;
+    const status = typeof dispute.status === "string" ? dispute.status : "";
+    const won = status === "won" || status === "warning_closed";
+    if (event.type === "charge.dispute.created") await holdChargeback(chargeId);
+    if (event.type === "charge.dispute.funds_withdrawn") {
+      const amount = typeof dispute.amount === "number" ? dispute.amount : undefined;
+      await recoverPaidSellers(chargeId, amount);
+      await syncDisputeFee(chargeId, disputeId);
+    }
+    if (event.type === "charge.dispute.funds_reinstated" || (event.type === "charge.dispute.closed" && won)) {
+      await repayChargeback(chargeId, disputeId);
+      await syncDisputeFee(chargeId, disputeId);
+    }
+    if (event.type === "charge.dispute.closed" && status === "lost") await syncDisputeFee(chargeId, disputeId);
+    return "applied" as const;
+  }
+
+  if (event.type === "checkout.session.completed") {
+    const session = event.data.object;
+    if (session.payment_status === "paid" && typeof session.id === "string") await finalizeCheckout(session.id);
+  }
+  return "applied" as const;
+}
 
 export async function POST(request: NextRequest) {
   const secret = process.env.STRIPE_WEBHOOK_SECRET;
@@ -10,48 +70,30 @@ export async function POST(request: NextRequest) {
   }
 
   const payload = await request.text();
-  let event;
+  let event: StripeEvent;
   try {
-    event = stripeClient().webhooks.constructEvent(payload, signature, secret);
+    event = stripeClient().webhooks.constructEvent(payload, signature, secret) as unknown as StripeEvent;
   } catch {
     return NextResponse.json({ error: "Invalid webhook signature." }, { status: 400 });
   }
 
-  if (event.type === "charge.dispute.created" || event.type === "charge.dispute.funds_withdrawn" || event.type === "charge.dispute.funds_reinstated" || event.type === "charge.dispute.closed") {
-    const dispute = event.data.object;
-    const charge = dispute.charge;
-    const chargeId = typeof charge === "string" ? charge : charge?.id;
-    if (chargeId) {
-      try {
-        if (event.type === "charge.dispute.created") await holdChargeback(chargeId);
-        if (event.type === "charge.dispute.funds_withdrawn") {
-          await recoverPaidSellers(chargeId, dispute.amount);
-          await syncDisputeFee(chargeId, dispute.id);
-        }
-        const won = dispute.status === "won" || dispute.status === "warning_closed";
-        if (event.type === "charge.dispute.funds_reinstated" || (event.type === "charge.dispute.closed" && won)) {
-          await repayChargeback(chargeId, dispute.id);
-          await syncDisputeFee(chargeId, dispute.id);
-        }
-        if (event.type === "charge.dispute.closed" && dispute.status === "lost") await syncDisputeFee(chargeId, dispute.id);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : "The seller payout could not be recovered.";
-        return NextResponse.json({ error: message }, { status: 500 });
-      }
-    }
+  let claim: "process" | "skip" | "busy" | "untracked";
+  try {
+    claim = await claimStripeEvent(eventRecord(event));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "The webhook event could not be recorded.";
+    console.error(`[stripe-webhook] ${event.id} ${message}`);
+    return NextResponse.json({ error: message }, { status: 500 });
   }
+  if (claim === "skip") return NextResponse.json({ received: true, duplicate: true });
+  if (claim === "busy") return NextResponse.json({ error: "This webhook event is already being processed." }, { status: 500 });
 
-  if (event.type === "checkout.session.completed") {
-    const session = event.data.object;
-    if (session.payment_status === "paid") {
-      try {
-        await finalizeCheckout(session.id);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : "Order could not be finalised.";
-        return NextResponse.json({ error: message }, { status: 500 });
-      }
-    }
+  try {
+    const result = await applyEvent(event);
+    if (claim === "process") await finishStripeEvent(event.id, result);
+    return NextResponse.json({ received: true });
+  } catch (error) {
+    const message = claim === "process" ? await failStripeEvent(event.id, error) : (error instanceof Error ? error.message : "The webhook could not be completed.");
+    return NextResponse.json({ error: message }, { status: 500 });
   }
-
-  return NextResponse.json({ received: true });
 }

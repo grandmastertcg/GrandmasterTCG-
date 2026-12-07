@@ -58,6 +58,8 @@ export default function AdminPage() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [parcels, setParcels] = useState<OpenParcel[]>([]);
   const [requests, setRequests] = useState<RefundRequest[]>([]);
+  const [webhookEvents, setWebhookEvents] = useState<{ id: string; type: string; status: string; attempts: number; error: string | null; livemode: boolean }[]>([]);
+  const [webhookTracking, setWebhookTracking] = useState(true);
   const [token, setToken] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -125,6 +127,15 @@ export default function AdminPage() {
       });
       const refundBody = await refunds.json();
       if (refunds.ok) setRequests(Array.isArray(refundBody.requests) ? refundBody.requests : []);
+      const events = await fetch("/api/admin/stripe-events", {
+        headers: { Authorization: `Bearer ${sessionToken}` },
+        cache: "no-store"
+      });
+      const eventBody = await events.json();
+      if (events.ok) {
+        setWebhookTracking(eventBody.tracking !== false);
+        setWebhookEvents(Array.isArray(eventBody.events) ? eventBody.events : []);
+      }
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Transactions could not be loaded.");
     } finally {
@@ -143,6 +154,8 @@ export default function AdminPage() {
       transactions={transactions}
       parcels={parcels}
       requests={requests}
+      webhookEvents={webhookEvents}
+      webhookTracking={webhookTracking}
       notice={notice}
       error={error}
       refreshing={refreshing}
@@ -171,6 +184,8 @@ function TransactionsScreen({
   transactions,
   parcels,
   requests,
+  webhookEvents,
+  webhookTracking,
   notice,
   error,
   refreshing,
@@ -180,6 +195,8 @@ function TransactionsScreen({
   transactions: Transaction[];
   parcels: OpenParcel[];
   requests: RefundRequest[];
+  webhookEvents: { id: string; type: string; status: string; attempts: number; error: string | null; livemode: boolean }[];
+  webhookTracking: boolean;
   notice: string;
   error: string;
   refreshing: boolean;
@@ -210,6 +227,20 @@ function TransactionsScreen({
         <div><span>Payments</span><strong>{transactions.length}</strong></div>
         <div><span>Paid</span><strong>{gbp(total)}</strong></div>
         <div><span>Your 3.5% fee</span><strong>{gbp(commission)}</strong></div>
+      </section>
+
+      <section className="desk-table">
+        <h2>Stripe webhooks</h2>
+        <p>Each Stripe notification is recorded once. A failed notification stays here until Stripe retries it. A duplicate of a finished notification is ignored.</p>
+        {!webhookTracking ? <p className="desk-empty">Webhook recording is not in the database yet.</p> : webhookEvents.length === 0 ? <p className="desk-empty">No webhook events recorded yet.</p> : webhookEvents.map((event) => (
+          <article key={event.id}>
+            <div>
+              <strong>{event.type}</strong>
+              <span>{event.status}{event.livemode ? "" : " · test"} · {event.attempts} attempt{event.attempts === 1 ? "" : "s"}</span>
+              {event.error && <span>{event.error}</span>}
+            </div>
+          </article>
+        ))}
       </section>
 
       <section className="desk-table">

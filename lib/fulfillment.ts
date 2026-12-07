@@ -4,6 +4,7 @@ import { sendArrivalEmail, sendDeliveredEmail, sendPaidEmail, sendSaleEmails, se
 import { gbp, saleCondition } from "@/lib/catalog";
 import { bundleSize, deliveryMoment, lookupTracking, parcelQuote } from "@/lib/shipping";
 import { supabaseAdmin } from "@/lib/supabase";
+import { parcelRefundPence, payoutAlreadyRecorded, refundIdempotencyKey, reinstateIdempotencyKey, reversalIdempotencyKey, transferIdempotencyKey } from "@/lib/payment-guards";
 import { stripeClient } from "@/lib/stripe";
 
 export function sellerKey(sellerId: string | null | undefined) {
@@ -222,7 +223,7 @@ export async function paySeller(shipmentId: string) {
     error = fallback.error;
   }
   if (error || !shipment) throw new Error(error?.message || "Shipment not found.");
-  if (shipment.refunded_at || shipment.transfer_id || shipment.released_at) return;
+  if (payoutAlreadyRecorded(shipment)) return;
   if (shipment.hold_at) {
     await db.from("shipments").update({ payout_error: holdMessage(shipment.hold_kind) }).eq("id", shipment.id);
     return;
@@ -244,9 +245,9 @@ export async function paySeller(shipmentId: string) {
   }
   await applyStripeFee(shipment.order_id);
 
-  const { data: current, error: reloadError } = await db.from("shipments").select("id,seller_id,seller_key,proceeds_pence,stripe_fee_pence,hold_at,hold_kind,transfer_id,released_at").eq("id", shipmentId).maybeSingle();
+  const { data: current, error: reloadError } = await db.from("shipments").select("id,seller_id,seller_key,proceeds_pence,stripe_fee_pence,refunded_at,hold_at,hold_kind,transfer_id,released_at").eq("id", shipmentId).maybeSingle();
   if (reloadError || !current) throw new Error(reloadError?.message || "Shipment not found.");
-  if (current.transfer_id || current.released_at || current.seller_key === "shop") return;
+  if (payoutAlreadyRecorded(current) || current.seller_key === "shop") return;
   if (current.hold_at) {
     await db.from("shipments").update({ payout_error: holdMessage(current.hold_kind) }).eq("id", current.id);
     return;
@@ -302,7 +303,7 @@ export async function paySeller(shipmentId: string) {
     destination: account.stripe_account_id,
     source_transaction: order.charge_id,
     metadata: { shipment_id: current.id }
-  }, { idempotencyKey: `shipment_${current.id}_${payout}` });
+  }, { idempotencyKey: transferIdempotencyKey(current.id, payout) });
 
   const { data: paid } = await db.from("shipments").update({
     transfer_id: transfer.id,
@@ -327,7 +328,7 @@ function reversalBalanceShort(error: unknown) {
 async function reverseSellerTransfer(transferId: string, shipmentId: string, amount: number) {
   if (!transferId.startsWith("tr_") || amount <= 0) return "skipped" as const;
   try {
-    await stripeClient().transfers.createReversal(transferId, { amount }, { idempotencyKey: `reversal_${shipmentId}_${amount}` });
+    await stripeClient().transfers.createReversal(transferId, { amount }, { idempotencyKey: reversalIdempotencyKey(shipmentId, amount) });
     return "reversed" as const;
   } catch (error) {
     if (reversalAlreadyDone(error)) return "reversed" as const;
@@ -472,7 +473,7 @@ export async function repayChargeback(chargeId: string, disputeId: string) {
           currency: "gbp",
           destination,
           metadata: { shipment_id: shipment.id, dispute_id: disputeId }
-        }, { idempotencyKey: `reinstate_${shipment.id}_${disputeId}` });
+        }, { idempotencyKey: reinstateIdempotencyKey(shipment.id, disputeId) });
         await db.from("shipments").update({ transfer_id: next.id, payout_error: feeKept }).eq("id", shipment.id);
       }
     }
@@ -532,7 +533,7 @@ export async function refundShipment(shipmentId: string) {
   const { data: current, error: reloadError } = await db.from("shipments").select("id,seller_key,proceeds_pence,commission_pence,stripe_fee_pence,transfer_id,refunded_at,order_id").eq("id", shipmentId).maybeSingle();
   if (reloadError || !current) throw new Error(reloadError?.message || "Unknown parcel.");
   if (current.refunded_at) return;
-  const gross = current.proceeds_pence + current.commission_pence + (current.stripe_fee_pence ?? 0);
+  const gross = parcelRefundPence(current);
   if (gross <= 0) throw new Error("There is nothing left to refund.");
 
   const { data: order } = await db.from("orders").select("charge_id").eq("id", current.order_id).maybeSingle();
@@ -546,7 +547,7 @@ export async function refundShipment(shipmentId: string) {
     charge: order.charge_id,
     amount: gross,
     metadata: { shipment_id: current.id }
-  }, { idempotencyKey: `refund_${current.id}` });
+  }, { idempotencyKey: refundIdempotencyKey(current.id) });
   const { error: saveError } = await db.from("shipments").update({
     refunded_at: new Date().toISOString(),
     stripe_refund_id: refund.id,
