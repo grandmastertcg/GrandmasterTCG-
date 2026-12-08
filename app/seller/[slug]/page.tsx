@@ -1,0 +1,75 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { Breadcrumbs, ShopFrame } from "@/components/shop-frame";
+import { JsonLd } from "@/components/json-ld";
+import { gbp } from "@/lib/catalog";
+import { loadSellerStore } from "@/lib/seller-store";
+import { absoluteUrl, sellerPath } from "@/lib/seo";
+
+export const dynamic = "force-dynamic";
+
+function one(value: string | string[] | undefined) {
+  return Array.isArray(value) ? value[0] ?? "" : value ?? "";
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const { slug } = await params;
+  const shop = await loadSellerStore(slug, {}).catch(() => null);
+  if (!shop) return { title: "Seller | GrandmasterTCG", robots: { index: false, follow: false } };
+  const title = `${shop.name} | GrandmasterTCG`;
+  const description = shop.description || `${shop.name} sells trading cards on GrandmasterTCG.`;
+  return {
+    title,
+    description,
+    alternates: { canonical: shop.path },
+    robots: { index: true, follow: true },
+    openGraph: { title, description, url: absoluteUrl(shop.path), type: "website" }
+  };
+}
+
+export default async function SellerPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const { slug } = await params;
+  const query = await searchParams;
+  const page = Number(one(query.page) || "1");
+  const shop = await loadSellerStore(slug, { q: one(query.q), game: one(query.game), page: Number.isInteger(page) ? page : 1 }).catch(() => null);
+  if (!shop || shop.path !== sellerPath(slug)) notFound();
+  const pages = Math.max(1, Math.ceil(shop.total / 24));
+  const data = {
+    "@context": "https://schema.org",
+    "@type": "Store",
+    name: shop.name,
+    url: absoluteUrl(shop.path),
+    description: shop.description || undefined,
+    image: shop.imageUrl || undefined
+  };
+  return (
+    <ShopFrame>
+      <JsonLd data={data} />
+      <Breadcrumbs items={[{ name: "Home", href: "/" }, { name: shop.name }]} />
+      <article className="mk-hero">
+        <div>
+          <p className="mk-kicker">{shop.business ? "Business seller" : "Private seller"}</p>
+          <h1>{shop.name}</h1>
+          {shop.imageUrl ? <img className="mk-face" src={shop.imageUrl} alt={`${shop.name} profile`} /> : null}
+          {shop.description ? <p>{shop.description}</p> : null}
+          <p>{shop.activeListings} listings can be bought when this shop is taking orders. {shop.completedSales} paid card sales are recorded and have not been refunded. GrandmasterTCG runs the marketplace and is not the seller.</p>
+          {shop.vacation ? <p>This shop is not taking new orders. Listings that were already paused, removed or out of stock stay that way when the shop returns.</p> : null}
+          {shop.business && shop.legalName ? <p>{shop.legalName}. {shop.address}. {shop.contact}</p> : null}
+        </div>
+      </article>
+      <form className="inventory-filters" action={shop.path}>
+        <label>Search<input name="q" defaultValue={one(query.q)} /></label>
+        <label>Game<input name="game" defaultValue={one(query.game)} /></label>
+        <button type="submit">Search this shop</button>
+      </form>
+      {shop.listings.length === 0 ? <p>{shop.vacation ? "No cards are for sale while this shop is away." : "No cards match."}</p> : shop.listings.map((listing) => (
+        <article className="inventory-row" key={listing.id}>
+          <a href={`/listing/${listing.id}`}>{listing.name}</a>
+          <span>{listing.game}{listing.set_name ? ` · ${listing.set_name}` : ""}{listing.card_number ? ` · ${listing.card_number}` : ""}{listing.language ? ` · ${listing.language}` : ""} · {listing.condition} · {listing.stock} in stock</span>
+          <b>{gbp(listing.price_pence)}</b>
+        </article>
+      ))}
+      {pages > 1 ? <p>{page > 1 ? <a href={`${shop.path}?page=${page - 1}`}>Previous</a> : null} Page {shop.page} of {pages} {shop.page < pages ? <a href={`${shop.path}?page=${shop.page + 1}`}>Next</a> : null}</p> : null}
+    </ShopFrame>
+  );
+}

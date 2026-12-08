@@ -1,4 +1,5 @@
 import { loadDirectoryStrict, readCatalogueCards, readSitemapListings } from "@/lib/public-market";
+import { readSellerPaths } from "@/lib/seller-store";
 import { planSitemaps, type SitemapPart } from "@/lib/sitemap-plan";
 import { absoluteUrl, cardPath, isPrivatePath, listingPath, pageCount } from "@/lib/seo";
 import { siteOrigin } from "@/lib/indexing";
@@ -11,7 +12,7 @@ function missingConfig(error: unknown) {
 }
 
 export async function loadSitemapModel(): Promise<SitemapModel> {
-  const [directory, cards, listings] = await Promise.all([loadDirectoryStrict(), readCatalogueCards(), readSitemapListings()]);
+  const [directory, cards, listings, sellers] = await Promise.all([loadDirectoryStrict(), readCatalogueCards(), readSitemapListings(), readSellerPaths()]);
   const header: Item[] = ["/", "/terms", "/privacy"].map((path) => ({ path }));
   if (directory.games.length > 0) header.push({ path: "/games" });
   for (const game of directory.games) {
@@ -22,6 +23,7 @@ export async function loadSitemapModel(): Promise<SitemapModel> {
   if (directory.graded > 0) header.push({ path: "/browse/graded" });
   if (directory.sealed > 0) header.push({ path: "/browse/sealed" });
   if (directory.sports > 0) header.push({ path: "/browse/sports" });
+  header.push(...sellers);
   const homePages = pageCount(directory.games.reduce((sum, game) => sum + game.count, 0));
   for (let page = 2; page <= Math.min(homePages, 20); page += 1) header.push({ path: `/?page=${page}` });
   const products: Item[] = [

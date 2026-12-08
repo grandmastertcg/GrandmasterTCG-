@@ -39,6 +39,8 @@ export type PublicListing = {
   catalogue_slug: string | null;
   catalogue_language: string | null;
   sales: { pricePence: number; quantity: number; paidAt: string }[];
+  forSale?: boolean;
+  saleNote?: string;
 };
 
 type Db = ReturnType<typeof supabaseAdmin>;
@@ -143,17 +145,31 @@ type HomeRails = { recent: unknown[]; underFive: unknown[]; sealed: unknown[]; p
 export const loadListing = cache(async function loadListing(id: string): Promise<PublicListing | null> {
   try {
     const db = supabaseAdmin();
-    const row = await db.from("products").select(`${LISTING_COLUMNS},catalogue_cards(slug,language,finish,edition)`).eq("id", id).maybeSingle();
+    const withPause = await db.from("products").select(`${LISTING_COLUMNS},paused,seller_id,catalogue_cards(slug,language,finish,edition)`).eq("id", id).maybeSingle();
+    const row = withPause.error && /paused|seller_id/.test(withPause.error.message)
+      ? await db.from("products").select(`${LISTING_COLUMNS},catalogue_cards(slug,language,finish,edition)`).eq("id", id).maybeSingle()
+      : withPause;
     if (row.error || !row.data || row.data.active === false) return null;
     const card = Array.isArray(row.data.catalogue_cards) ? row.data.catalogue_cards[0] : row.data.catalogue_cards;
+    const sellerId = "seller_id" in row.data ? row.data.seller_id : null;
+    const paused = "paused" in row.data && row.data.paused === true;
+    const away = sellerId
+      ? await db.from("seller_profiles").select("vacation").eq("seller_id", sellerId).maybeSingle()
+      : { data: null, error: null };
+    const vacation = !away.error && away.data?.vacation === true;
+    const forSale = row.data.stock > 0 && !paused && !vacation;
     const sales = await completedSales(db, id);
     return {
       ...row.data,
+      seller_id: undefined,
+      paused: undefined,
       catalogue_cards: undefined,
       finish: card?.finish ?? null,
       edition: card?.edition ?? null,
       catalogue_slug: card?.slug ?? null,
       catalogue_language: card?.language ?? null,
+      forSale,
+      saleNote: forSale ? "" : paused ? "The seller has paused this listing." : vacation ? "This seller is not taking new orders." : "This listing is no longer in stock.",
       sales
     } as PublicListing;
   } catch {
@@ -221,14 +237,40 @@ async function readPages<T extends { id: string }>(expected: number, fetchPage: 
   return rows;
 }
 
+type StockQuery = {
+  eq: (column: string, value: unknown) => StockQuery;
+  gt: (column: string, value: unknown) => StockQuery;
+  not: (column: string, op: string, value: string) => StockQuery;
+};
+
+async function buyableRows(db: Db) {
+  const away = await db.from("seller_profiles").select("seller_id").eq("vacation", true);
+  const hidden = away.error ? [] : (away.data ?? []).map((row) => row.seller_id);
+  const probe = await db.from("products").select("id", { count: "exact", head: true }).eq("active", true).eq("paused", false).gt("stock", 0);
+  const usePaused = !(probe.error && /paused/.test(probe.error.message));
+  function filter<T>(query: T) {
+    let next = (query as unknown as StockQuery).eq("active", true).gt("stock", 0);
+    if (usePaused) next = next.eq("paused", false);
+    if (hidden.length) next = next.not("seller_id", "in", `(${hidden.join(",")})`);
+    return next as T;
+  }
+  return {
+    filter,
+    count(columns: string) {
+      return filter(db.from("products").select(columns, { count: "exact", head: true }));
+    }
+  };
+}
+
 export async function loadDirectoryStrict() {
   const db = supabaseAdmin();
   const grouped = await db.rpc("market_directories");
   if (!grouped.error && grouped.data) return directoryFromRpc(grouped.data);
-  const counted = await db.from("products").select("id", { count: "exact", head: true }).eq("active", true).gt("stock", 0);
+  const stock = await buyableRows(db);
+  const counted = await stock.count("id,game,set_name,created_at,grader,name,description");
   if (counted.error) throw new Error(counted.error.message);
   const rows = await readPages(counted.count ?? 0, (after) => {
-    const query = db.from("products").select("id,game,set_name,created_at,grader,name,description").eq("active", true).gt("stock", 0).order("id", { ascending: true }).limit(SUPABASE_MAX_ROWS);
+    const query = stock.filter(db.from("products").select("id,game,set_name,created_at,grader,name,description")).order("id", { ascending: true }).limit(SUPABASE_MAX_ROWS);
     return after ? query.gt("id", after) : query;
   });
   return directoryFromRows(rows);
@@ -257,10 +299,11 @@ export async function readCatalogueCards(): Promise<SitemapCard[]> {
 
 export async function readSitemapListings(): Promise<SitemapListing[]> {
   const db = supabaseAdmin();
-  const counted = await db.from("products").select("id", { count: "exact", head: true }).eq("active", true).gt("stock", 0);
+  const stock = await buyableRows(db);
+  const counted = await stock.count("id,created_at,language,catalogue_cards(slug,language)");
   if (counted.error) throw new Error(counted.error.message);
   const rows = await readPages(counted.count ?? 0, (after) => {
-    const query = db.from("products").select("id,created_at,language,catalogue_cards(slug,language)").eq("active", true).gt("stock", 0).order("id", { ascending: true }).limit(SUPABASE_MAX_ROWS);
+    const query = stock.filter(db.from("products").select("id,created_at,language,catalogue_cards(slug,language)")).order("id", { ascending: true }).limit(SUPABASE_MAX_ROWS);
     return after ? query.gt("id", after) : query;
   });
   return rows.map((row) => {

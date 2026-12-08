@@ -34,6 +34,10 @@ export function listingPath(id: string) {
   return `/listing/${id}`;
 }
 
+export function sellerPath(slug: string) {
+  return `/seller/${slug}`;
+}
+
 // The listing address stays available after a catalogue link. Search uses the card address.
 export function listingCanonicalPath(listing: { id: string; catalogue_slug?: string | null; catalogue_language?: string | null; language?: string | null }) {
   if (listing.catalogue_slug && sameCatalogueLanguage(listing.catalogue_language, listing.language)) return cardPath(listing.catalogue_slug);

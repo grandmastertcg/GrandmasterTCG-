@@ -18,7 +18,8 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const title = listingTitle(listing);
   const description = listingDescription(listing);
   const path = listingCanonicalPath(listing);
-  const index = listing.stock > 0 && path === listingPath(listing.id);
+  const forSale = listing.forSale !== false && listing.stock > 0;
+  const index = forSale && path === listingPath(listing.id);
   return {
     title,
     description,
@@ -34,6 +35,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
   const listing = await loadListing(id);
   if (!listing) notFound();
   const path = listingPath(listing.id);
+  const forSale = listing.forSale !== false && listing.stock > 0;
   const canonical = listingCanonicalPath(listing);
   const card = canonical === path ? null : canonical;
   const crumbs = [
@@ -55,7 +57,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
         game: listing.game,
         setName: listing.set_name,
         number: listing.card_number,
-        offers: listing.stock > 0 ? [{ pricePence: listing.price_pence, stock: listing.stock, url: absoluteUrl(path), sellerName: listing.seller_name }] : []
+        offers: forSale ? [{ pricePence: listing.price_pence, stock: listing.stock, url: absoluteUrl(path), sellerName: listing.seller_name }] : []
       })} />
       <Breadcrumbs items={crumbs} />
       <article className="mk-hero">
@@ -65,7 +67,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
           <h1>{listing.name}</h1>
           <p>{facts.join(" · ")}</p>
           <p>{seller ? `Sold by ${seller}${listing.seller_business ? ", a business seller" : ", a private seller"}.` : "This listing does not name its seller."} GrandmasterTCG runs the marketplace{seller === "GrandmasterTCG" ? " and is the seller named here." : " and is not the seller of this card."}</p>
-          <p>{listing.stock > 0 ? `${gbp(listing.price_pence)} · ${listing.stock} in stock` : "This listing is no longer in stock."}</p>
+          <p>{forSale ? `${gbp(listing.price_pence)} · ${listing.stock} in stock` : listing.saleNote || "This listing is no longer in stock."}</p>
           <p><a href="/">Back to the market</a></p>
           {card ? <p>This listing is also grouped on its <a href={card}>catalogue card</a>.</p> : null}
           {listing.description ? <p>{listing.description}</p> : null}

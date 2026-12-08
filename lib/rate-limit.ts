@@ -14,7 +14,12 @@ export const RATE_RULES = {
   "catalogue-request": { limit: 30, windowSeconds: 3600, scope: "user" },
   "catalogue-admin": { limit: 15, windowSeconds: 600, scope: "user" },
   "market-read": { limit: 300, windowSeconds: 300, scope: "ip" },
-  "payout-connect": { limit: 20, windowSeconds: 3600, scope: "user" }
+  "payout-connect": { limit: 20, windowSeconds: 3600, scope: "user" },
+  "inventory-read": { limit: 120, windowSeconds: 300, scope: "user" },
+  "inventory-bulk": { limit: 30, windowSeconds: 600, scope: "user" },
+  "inventory-export": { limit: 12, windowSeconds: 600, scope: "user" },
+  "shop-profile": { limit: 30, windowSeconds: 600, scope: "user" },
+  analytics: { limit: 60, windowSeconds: 300, scope: "user" }
 } as const;
 
 export type RateAction = keyof typeof RATE_RULES;

@@ -303,3 +303,15 @@ img.mk-face { background: #edf1f5; }
   .mk-hero-actions, .mk-toolbar { align-items: stretch; flex-direction: column; }
   .mk-cta { width: 100%; }
 }
+
+.inventory-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; align-items: end; }
+.inventory-filters label { display: grid; gap: 4px; font-size: 13px; font-weight: 700; }
+.inventory-filters input, .inventory-filters select, .inventory-filters textarea { width: 100%; }
+.inventory-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+.inventory-row { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
+.inventory-row input { width: 20px; height: 20px; margin-top: 4px; }
+.inventory-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+@media (max-width: 700px) {
+  .inventory-row { grid-template-columns: auto 1fr; }
+  .inventory-actions, .inventory-actions button, .inventory-actions a { width: 100%; }
+}

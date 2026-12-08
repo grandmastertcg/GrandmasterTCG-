@@ -11,13 +11,19 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
   if (!UUID.test(id)) return NextResponse.json({ error: "That card could not be found." }, { status: 404 });
 
   const db = supabaseAdmin();
-  const loaded = await db.from("products").select("seller_name,seller_business,business_legal_name,business_address,business_contact").eq("id", id).eq("active", true).gt("stock", 0).maybeSingle();
+  const withPause = await db.from("products").select("seller_id,seller_name,seller_business,business_legal_name,business_address,business_contact").eq("id", id).eq("active", true).eq("paused", false).gt("stock", 0).maybeSingle();
+  const loaded = withPause.error && /paused/.test(withPause.error.message)
+    ? await db.from("products").select("seller_id,seller_name,seller_business,business_legal_name,business_address,business_contact").eq("id", id).eq("active", true).gt("stock", 0).maybeSingle()
+    : withPause;
   if (loaded.error && /business_legal_name|business_address|business_contact|seller_business/.test(loaded.error.message)) {
     return NextResponse.json({ seller: null }, { headers: { "Cache-Control": "no-store" } });
   }
   if (loaded.error) return NextResponse.json({ error: "The seller details could not be loaded." }, { status: 500, headers: { "Cache-Control": "no-store" } });
   const row = loaded.data;
-  if (!row || (row.seller_name && !row.seller_business)) {
+  const away = row && "seller_id" in row && row.seller_id
+    ? await db.from("seller_profiles").select("vacation").eq("seller_id", row.seller_id).maybeSingle()
+    : { data: null, error: null };
+  if (!row || (!away.error && away.data?.vacation === true) || (row.seller_name && !row.seller_business)) {
     return NextResponse.json({ seller: null }, { headers: { "Cache-Control": "no-store" } });
   }
   return NextResponse.json({

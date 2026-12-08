@@ -19,7 +19,10 @@ export async function GET(request: NextRequest) {
     if (!user) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
 
     const db = supabaseAdmin();
-    const withSku = await db.from("products").select(`${identity},${columns},sku`).eq("seller_id", user.id).order("created_at", { ascending: false });
+    const withPaused = await db.from("products").select(`${identity},${columns},sku,paused`).eq("seller_id", user.id).order("created_at", { ascending: false });
+    const withSku = withPaused.error && /paused/.test(withPaused.error.message)
+      ? await db.from("products").select(`${identity},${columns},sku`).eq("seller_id", user.id).order("created_at", { ascending: false })
+      : withPaused;
     const full = withSku.error && /sku/.test(withSku.error.message)
       ? await db.from("products").select(`${identity},${columns}`).eq("seller_id", user.id).order("created_at", { ascending: false })
       : withSku;

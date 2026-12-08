@@ -115,7 +115,10 @@ export async function GET(request: NextRequest, context: { params: Promise<{ slu
     });
   }
 
-  const offers = await db.from("products").select("id,name,game,set_name,card_number,rarity,condition,grader,grade,cert_number,price_pence,image_url,back_image_url,stock,language,seller_id,seller_name,seller_business,postage_size,bundle_size,description").eq("catalogue_id", card.data.id).eq("active", true).gt("stock", 0);
+  const withPause = await db.from("products").select("id,name,game,set_name,card_number,rarity,condition,grader,grade,cert_number,price_pence,image_url,back_image_url,stock,language,seller_id,seller_name,seller_business,postage_size,bundle_size,description").eq("catalogue_id", card.data.id).eq("active", true).eq("paused", false).gt("stock", 0);
+  const offers = withPause.error && /paused/.test(withPause.error.message)
+    ? await db.from("products").select("id,name,game,set_name,card_number,rarity,condition,grader,grade,cert_number,price_pence,image_url,back_image_url,stock,language,seller_id,seller_name,seller_business,postage_size,bundle_size,description").eq("catalogue_id", card.data.id).eq("active", true).gt("stock", 0)
+    : withPause;
   if (offers.error) return NextResponse.json({ error: "The listings could not be loaded." }, { status: 500 });
 
   const counts = await db.from("shipments").select("seller_id,seller_key").is("refunded_at", null).or("received_at.not.is.null,delivered_at.not.is.null,transfer_id.not.is.null,released_at.not.is.null");
@@ -128,10 +131,13 @@ export async function GET(request: NextRequest, context: { params: Promise<{ slu
     }
   }
 
+  const away = await db.from("seller_profiles").select("seller_id").eq("vacation", true);
+  const hiddenSellers = new Set((away.error ? [] : away.data ?? []).map((row) => row.seller_id));
   const cardLanguage = "language" in card.data && (typeof card.data.language === "string" || card.data.language == null) ? card.data.language : undefined;
+  const offered = (offers.data ?? []).filter((product) => !product.seller_id || !hiddenSellers.has(product.seller_id));
   const visibleOffers = cardLanguage === undefined
-    ? (offers.data ?? [])
-    : (offers.data ?? []).filter((product) => listingBelongsOnCard(cardLanguage, product.language));
+    ? offered
+    : offered.filter((product) => listingBelongsOnCard(cardLanguage, product.language));
   const listings = visibleOffers.map((product) => ({
     ...product,
     condition: conditionLabel(product.condition),

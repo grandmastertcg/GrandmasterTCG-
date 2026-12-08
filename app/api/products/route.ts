@@ -90,8 +90,14 @@ export async function GET(request: NextRequest) {
       const group = body.group ? applyGroupCounts([body.group], await parcelCounts(db, [body.group.product?.seller_id].filter(Boolean)))[0] : null;
       const sellerId = group?.product?.seller_id;
       let mates: MarketOffer[] = [];
-      if (sellerId) {
-        const loaded = await db.from("products").select("id,name,game,set_name,card_number,condition,grader,price_pence,image_url,stock,seller_id,seller_name,postage_size,bundle_size,language").eq("seller_id", sellerId).eq("active", true).gt("stock", 0).lte("price_pence", 500).neq("id", listing).order("price_pence").limit(12);
+      const away = sellerId
+        ? await db.from("seller_profiles").select("vacation").eq("seller_id", sellerId).maybeSingle()
+        : { data: null, error: null };
+      if (sellerId && (away.error || away.data?.vacation !== true)) {
+        const withPause = await db.from("products").select("id,name,game,set_name,card_number,condition,grader,price_pence,image_url,stock,seller_id,seller_name,postage_size,bundle_size,language").eq("seller_id", sellerId).eq("active", true).eq("paused", false).gt("stock", 0).lte("price_pence", 500).neq("id", listing).order("price_pence").limit(12);
+        const loaded = withPause.error && /paused/.test(withPause.error.message)
+          ? await db.from("products").select("id,name,game,set_name,card_number,condition,grader,price_pence,image_url,stock,seller_id,seller_name,postage_size,bundle_size,language").eq("seller_id", sellerId).eq("active", true).gt("stock", 0).lte("price_pence", 500).neq("id", listing).order("price_pence").limit(12)
+          : withPause;
         mates = ((loaded.data ?? []) as MarketOffer[]).filter((product) => !product.grader).slice(0, 6).map(labelled);
       }
       return NextResponse.json({ group, mates }, { headers: { "Cache-Control": "no-store" } });

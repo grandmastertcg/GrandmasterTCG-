@@ -49,6 +49,7 @@ type Listing = {
   postage_size?: string | null;
   bundle_size?: number | null;
   sku?: string | null;
+  paused?: boolean;
 };
 
 const BASKET_KEY = "gmtcg-basket";
@@ -641,6 +642,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
           <a href="/">GrandmasterTCG</a>
           <h1>{label}</h1>
           <p>Buy from the market, and sell cards under this name. The shop keeps 3.5% of the cards in a basket, once, up to £150. Read the <a href="/terms">terms for sellers</a> before you list a card.</p>
+          <p><a href="/account/inventory">Inventory</a> · <a href="/account/analytics">Sales</a></p>
         </div>
         <div>
           {admin && <a href="/admin">Shop admin</a>}
@@ -839,6 +841,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
         <section className="account-panel">
           <h2>Upload a batch</h2>
           <p>On Card Uploader, open List / Export, then Export CSV, and choose Export Basic. An eBay, TCGplayer, Shopify or Whatnot CSV works as well. Prices in the file are read as pounds, and each row needs a front photo link. The cards in the file can add up to more than £2,500. A single card over £2,500 is left out and the rest are listed. Choose No SKU to list the cards without one. Or type a SKU and give each card its own, with -2 and -3 when more than one row needs it, or use that same SKU on every card.</p>
+          <p>Importing a CSV always creates new listings. A file downloaded from Inventory does not update the existing listings, even though it includes their listing ids. Change those prices and quantities with the inventory tools instead.</p>
           <form className="sell-form" onSubmit={uploadBatch}>
             <label>CSV file<input name="batch" type="file" accept=".csv,text/csv" required /></label>
             <label>SKU for this batch
@@ -889,7 +892,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
             <article className="my-listing" key={listing.id}>
               <div>
                 <strong>{listing.name}</strong>
-                <span>{listing.game}{languagesFor(listing.game).length > 1 ? ` · ${cardLanguage(listing.game, listing.language) ?? "Language not recorded"}` : ""} · {conditionLabel(listing.condition)}{(listing.bundle_size ?? 1) > 1 ? ` · bundle of ${listing.bundle_size} cards` : ""}{listing.sku ? ` · SKU ${listing.sku}` : ""} · {listing.seller_business ? "Business seller" : "Private seller"} · {listing.active && listing.stock > 0 ? `${listing.stock} in stock` : "Removed"} · you receive {gbp(listing.price_pence - commissionOnSale(listing.price_pence))} when this is the only card in the basket</span>
+                <span>{listing.game}{languagesFor(listing.game).length > 1 ? ` · ${cardLanguage(listing.game, listing.language) ?? "Language not recorded"}` : ""} · {conditionLabel(listing.condition)}{(listing.bundle_size ?? 1) > 1 ? ` · bundle of ${listing.bundle_size} cards` : ""}{listing.sku ? ` · SKU ${listing.sku}` : ""} · {listing.seller_business ? "Business seller" : "Private seller"} · {!listing.active ? "Removed" : listing.paused ? "Paused" : listing.stock > 0 ? `${listing.stock} in stock` : "Out of stock"} · you receive {gbp(listing.price_pence - commissionOnSale(listing.price_pence))} when this is the only card in the basket</span>
               </div>
               <div>
                 <b>{gbp(listing.price_pence)}</b>
