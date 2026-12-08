@@ -20,7 +20,10 @@ export const RATE_RULES = {
   "inventory-export": { limit: 12, windowSeconds: 600, scope: "user" },
   "shop-profile": { limit: 30, windowSeconds: 600, scope: "user" },
   analytics: { limit: 60, windowSeconds: 300, scope: "user" },
-  "basket-optimise": { limit: 30, windowSeconds: 300, scope: "user" }
+  "basket-optimise": { limit: 30, windowSeconds: 300, scope: "user" },
+  "collection-read": { limit: 120, windowSeconds: 300, scope: "user" },
+  "collection-write": { limit: 60, windowSeconds: 300, scope: "user" },
+  "collection-import": { limit: 6, windowSeconds: 600, scope: "user" }
 } as const;
 
 export type RateAction = keyof typeof RATE_RULES;

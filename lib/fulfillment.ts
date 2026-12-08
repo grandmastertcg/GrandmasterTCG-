@@ -1,7 +1,9 @@
+import { linkedAfterRestore, linkedAfterSale } from "@/lib/collection";
 import { DELIVERY_PAYOUT_DAYS, PAYOUT_REVIEW_PENCE, commissionOnBasket, splitCommission } from "@/lib/commission";
 import { ensureSellerBankDebit, sellerOwedPence, sellerPayoutsReady, setSellerOwedPence } from "@/lib/seller-payout";
 import { sendArrivalEmail, sendDeliveredEmail, sendPaidEmail, sendSaleEmails, sendUnpostedRefundEmail } from "@/lib/mail";
 import { gbp, saleCondition } from "@/lib/catalog";
+import { saleFacts } from "@/lib/price-history";
 import { bundleSize, deliveryMoment, lookupTracking, parcelQuote } from "@/lib/shipping";
 import { supabaseAdmin } from "@/lib/supabase";
 import { parcelRefundPence, payoutAlreadyRecorded, refundIdempotencyKey, reinstateIdempotencyKey, reversalIdempotencyKey, transferIdempotencyKey } from "@/lib/payment-guards";
@@ -63,6 +65,10 @@ type ProductRow = {
   postage_size?: string | null;
   bundle_size?: number | null;
   condition?: string | null;
+  language?: string | null;
+  grader?: string | null;
+  grade?: string | null;
+  catalogue_id?: string | null;
 };
 
 export async function createPendingOrder(input: {
@@ -81,6 +87,7 @@ export async function createPendingOrder(input: {
   const lines = input.items.map((item) => {
     const product = input.products.find((row) => row.id === item.product_id);
     if (!product) throw new Error("A card in this basket no longer exists.");
+    const facts = saleFacts(product);
     return {
       order_id: "",
       product_id: product.id,
@@ -90,6 +97,10 @@ export async function createPendingOrder(input: {
       seller_id: product.seller_id,
       seller_name: product.seller_name || "GrandmasterTCG",
       commission_pence: 0,
+      sale_catalogue_id: product.catalogue_id ?? null,
+      sale_condition: facts.condition,
+      sale_language: facts.language,
+      sale_grade: facts.grade,
       lineTotal: product.price_pence * item.quantity
     };
   });
@@ -109,7 +120,11 @@ export async function createPendingOrder(input: {
   if (error || !order) throw new Error(error?.message || "Order could not be saved.");
   for (const line of lines) line.order_id = order.id;
 
-  const { error: itemError } = await db.from("order_items").insert(lines.map(({ lineTotal: _lineTotal, ...row }) => row));
+  const itemRows = lines.map(({ lineTotal: _lineTotal, ...row }) => row);
+  let itemError = (await db.from("order_items").insert(itemRows)).error;
+  if (itemError && /sale_catalogue_id|sale_condition|sale_language|sale_grade/.test(itemError.message)) {
+    itemError = (await db.from("order_items").insert(itemRows.map(({ sale_catalogue_id: _catalogue, sale_condition: _condition, sale_language: _language, sale_grade: _grade, ...row }) => row))).error;
+  }
   if (itemError) throw new Error(itemError.message);
 
   const groups = new Map<string, { sellerId: string | null; sellerName: string; proceeds: number; commission: number }>();
@@ -769,7 +784,11 @@ async function takeStock(productId: string, quantity: number) {
     if (!product || product.stock < quantity) return false;
     const { data: taken, error: updateError } = await db.from("products").update({ stock: product.stock - quantity }).eq("id", productId).eq("stock", product.stock).select("id").maybeSingle();
     if (updateError) throw new Error(updateError.message);
-    if (taken) return true;
+    if (!taken) continue;
+    const linked = await moveLinkedCopies(productId, "sale", quantity);
+    if (linked === "kept") return true;
+    await restoreStockOnly(productId, quantity);
+    return false;
   }
   return false;
 }
@@ -782,8 +801,54 @@ async function restoreStock(productId: string, quantity: number) {
     if (!product) return;
     const { data: restored, error: updateError } = await db.from("products").update({ stock: product.stock + quantity }).eq("id", productId).eq("stock", product.stock).select("id").maybeSingle();
     if (updateError) throw new Error(updateError.message);
+    if (!restored) continue;
+    const linked = await moveLinkedCopies(productId, "restore", quantity);
+    if (linked === "kept") return;
+    await restoreStockOnly(productId, -quantity);
+  }
+}
+
+async function restoreStockOnly(productId: string, quantity: number) {
+  const db = supabaseAdmin();
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const { data: product, error } = await db.from("products").select("stock").eq("id", productId).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!product) return;
+    const { data: restored, error: updateError } = await db.from("products").update({ stock: product.stock + quantity }).eq("id", productId).eq("stock", product.stock).select("id").maybeSingle();
+    if (updateError) throw new Error(updateError.message);
     if (restored) return;
   }
+}
+
+async function moveLinkedCopies(productId: string, direction: "sale" | "restore", count: number) {
+  const db = supabaseAdmin();
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const row = await db.from("collection_items").select("id,quantity,linked_quantity,linked_out").eq("listing_id", productId).maybeSingle();
+    if (row.error) {
+      if (/collection_items|linked_out|relation/.test(row.error.message)) return "kept" as const;
+      throw new Error(row.error.message);
+    }
+    if (!row.data) return "kept" as const;
+    const listing = await db.from("products").select("stock").eq("id", productId).maybeSingle();
+    const stock = listing.data?.stock ?? 0;
+    const held = row.data.linked_out ?? 0;
+    const next = direction === "sale"
+      ? linkedAfterSale(row.data.quantity, row.data.linked_quantity, count)
+      : linkedAfterRestore(row.data.quantity, row.data.linked_quantity, Math.min(count, held), stock);
+    const released = direction === "sale" ? held + ("moved" in next ? next.moved : 0) : Math.max(0, held - ("released" in next ? next.released : 0));
+    const saved = await db.from("collection_items").update({
+      quantity: next.quantity,
+      linked_quantity: next.linked,
+      linked_out: released,
+      updated_at: new Date().toISOString()
+    }).eq("id", row.data.id).eq("quantity", row.data.quantity).eq("linked_quantity", row.data.linked_quantity).select("id").maybeSingle();
+    if (saved.error) {
+      if (/collection_items|linked_out|relation/.test(saved.error.message)) return "kept" as const;
+      throw new Error(saved.error.message);
+    }
+    if (saved.data) return "kept" as const;
+  }
+  return "failed" as const;
 }
 
 async function takeOrderStock(orderId: string) {

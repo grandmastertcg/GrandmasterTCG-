@@ -40,7 +40,10 @@ export async function POST(req: NextRequest) {
     const limited = await enforceRateLimit(req, "checkout", buyer.id);
     if (limited) return limited;
     const db = supabaseAdmin();
-    const withPause = await db.from("products").select("id,name,condition,price_pence,stock,active,paused,seller_id,seller_name,postage_size,bundle_size").in("id", ids);
+    const withSale = await db.from("products").select("id,name,condition,language,grader,grade,catalogue_id,price_pence,stock,active,paused,seller_id,seller_name,postage_size,bundle_size").in("id", ids);
+    const withPause = withSale.error && /language|grader|grade|catalogue_id/.test(withSale.error.message)
+      ? await db.from("products").select("id,name,condition,price_pence,stock,active,paused,seller_id,seller_name,postage_size,bundle_size").in("id", ids)
+      : withSale;
     const withBundle = withPause.error && /paused/.test(withPause.error.message)
       ? await db.from("products").select("id,name,condition,price_pence,stock,active,seller_id,seller_name,postage_size,bundle_size").in("id", ids)
       : withPause;
@@ -48,10 +51,14 @@ export async function POST(req: NextRequest) {
       ? await db.from("products").select("id,name,condition,price_pence,stock,active,seller_id,seller_name").in("id", ids)
       : withBundle;
     if (loaded.error || !loaded.data) throw loaded.error || new Error("Products unavailable");
-    const products: Array<{ id: string; name: string; condition: string; price_pence: number; stock: number; active: boolean; paused: boolean; seller_id: string | null; seller_name: string | null; postage_size: string | null; bundle_size: number }> = loaded.data.map((product) => ({
+    const products: Array<{ id: string; name: string; condition: string; language: string | null; grader: string | null; grade: string | null; catalogue_id: string | null; price_pence: number; stock: number; active: boolean; paused: boolean; seller_id: string | null; seller_name: string | null; postage_size: string | null; bundle_size: number }> = loaded.data.map((product) => ({
       id: product.id,
       name: product.name,
       condition: product.condition,
+      language: "language" in product && typeof product.language === "string" ? product.language : null,
+      grader: "grader" in product && typeof product.grader === "string" ? product.grader : null,
+      grade: "grade" in product && typeof product.grade === "string" ? product.grade : null,
+      catalogue_id: "catalogue_id" in product && typeof product.catalogue_id === "string" ? product.catalogue_id : null,
       price_pence: product.price_pence,
       stock: product.stock,
       active: product.active,

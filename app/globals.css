@@ -275,6 +275,16 @@ img.mk-face { background: #edf1f5; }
 .account h1 { margin: 0; font: 700 36px/1 "Space Grotesk", sans-serif; }
 .account-grid { display: grid; grid-template-columns: 1fr; gap: 16px; margin-top: 18px; }
 .account-panel { background: white; border: 1px solid var(--line); border-radius: 16px; padding: 18px; }
+.collection-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+.collection-tabs button[aria-selected="true"] { background: var(--navy); color: white; }
+.collection-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 0 0 16px; }
+.collection-stats div { border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
+.collection-stats strong { display: block; font-size: 1.2rem; }
+.collection-scroll { overflow-x: auto; }
+.collection-scroll table { width: 100%; border-collapse: collapse; }
+.collection-scroll th, .collection-scroll td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.collection-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-top: 12px; }
+.collection-form label, .collection-line { display: grid; gap: 4px; font-size: 0.92rem; }
 .account-panel h2 { margin: 0 0 12px; font: 700 20px "Space Grotesk", sans-serif; }
 .my-listing { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
 .my-listing span { display: block; color: var(--muted); font-size: 13px; }

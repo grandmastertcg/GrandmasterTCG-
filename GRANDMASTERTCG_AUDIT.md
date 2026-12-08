@@ -1,6 +1,6 @@
 # GrandmasterTCG production audit
 
-Updated 8 December 2026. The security migration, catalogue language migration, Stripe webhook event tracking, request limits, marketplace search, the public game, set, and listing pages, the multilingual catalogue structure, and the provider columns for later catalogues are live. No catalogue cards have been imported. Magic downloads stay off because Scryfall’s current guidelines do not separately permit a commission marketplace. Phase 7 seller tools are live. The pause column and shop profiles exist. No existing listing was paused and no shop profile was created by the migration. Phase 8 basket optimisation is live on commit `4d1f88e`. This does not claim that every legal or payment question is settled, and it does not claim that Google has indexed the site.
+Updated 8 December 2026. The security migration, catalogue language migration, Stripe webhook event tracking, request limits, marketplace search, the public game, set, and listing pages, the multilingual catalogue structure, and the provider columns for later catalogues are live. No catalogue cards have been imported. Magic downloads stay off because Scryfall’s current guidelines do not separately permit a commission marketplace. Phase 7 seller tools are live. The pause column and shop profiles exist. No existing listing was paused and no shop profile was created by the migration. Phase 8 basket optimisation is live on commit `4d1f88e`. Phase 9, the collection manager, is prepared locally and has not been deployed. This does not claim that every legal or payment question is settled, and it does not claim that Google has indexed the site.
 
 ## Production security
 
@@ -507,7 +507,8 @@ Rollback, if these tools must be removed: deploy the previous application first.
 - Keep running `supabase/permission-audit.sql` after each shop migration.
 - Finish the Search Console URL-prefix property for `https://grandmastertcg.co.uk` when an HTML check can be placed on the site. Do not change DNS for it.
 - Phase 7 seller tools are live. Do not run `supabase/seller-tools.sql` or `supabase/seller-tools-search.sql` again.
-- Phase 8 basket optimisation is live. No SQL was required. Do not begin Phase 9 from this record.
+- Phase 8 basket optimisation is live. No SQL was required.
+- Phase 9 collection manager is prepared locally. Do not deploy it, and do not run `supabase/collection.sql`, until that deployment is approved. Do not begin Phase 10 from this record.
 
 ## Smart basket
 
@@ -556,3 +557,45 @@ Database requirement: none. Phase 8 adds no table, column, function, or grant.
 Files: `lib/basket-optimise.ts`, `app/api/basket/optimise/route.ts`, `app/home-market.tsx`, `app/globals.css`, `lib/rate-limit.ts`, `scripts/basket-optimise-check.ts`, and this audit.
 
 Rollback: deploy `3b95d88`. Baskets already saved in a browser stay as they are. There is no database change to undo. Do not run SQL as part of the rollback.
+
+## Collection manager, local
+
+Phase 9 is not deployed. It is not on `main`, and `supabase/collection.sql` has not been run on the live database. Production still serves commit `a6a61f5`. No catalogue card was imported, the 44 pending catalogue reviews were not approved, and no payment, refund, or seller transfer was created. Commission stays 3.5% of the card prices, capped at £150. Postage, Stripe settings, and seller payout rules are unchanged. No paid notification service was added.
+
+Signed-in collectors get a private My collection page at `/account/collection`. A card can record the game, name, set, collector number, language, edition, finish, condition, grade, quantity, purchase price, purchase date, and a note. A catalogue id is copied only when that printing exists and has a verified language. Otherwise the card is stored as a manual entry, including for Magic and every other game without a catalogue provider. Adding a card writes `collection_items` only. It does not insert a product and does not list the card for sale.
+
+The dashboard counts cards owned, unique printings, sets being collected, duplicate printings, recently added cards, and the purchase spend recorded on the cards that have a price. Cards with no purchase price are counted separately and are not given a guessed price. The list can be searched, filtered, sorted, and paged at 24 cards.
+
+Set goals store the game, set, language, edition, finish, and either standard or master completion. A percentage is shown only when the shop catalogue lists the slots for that choice. Languages and editions stay apart: a blank choice is not treated as every language or every edition, and the page says to choose one instead of showing a combined percentage. Standard completion counts each collector number once for that language and edition. Master completion counts each finish, and it shows no percentage when any catalogue printing has a blank finish. The live catalogue has no cards, so a set goal currently says the catalogue coverage is incomplete and shows no percentage. The page does not invent a set size.
+
+Missing cards are listings that are active, in stock, not paused, and not in a vacation shop. A verified catalogue printing matches only that catalogue id. A manual card matches only when the game, set, number, language, edition, and finish are all present and equal. The collector can filter by a minimum condition, and a worse condition is left out. The page shows the seller and price. Preview completion cost calls the existing `/api/basket/optimise` route, so the postage is the same `parcelQuote` checkout uses. Nothing is written to the basket until the collector chooses Add the selected cards to my basket, or separately chooses the reviewed cheaper cards. The optimiser does not accept a replacement by itself.
+
+A wishlist stores the printing, desired condition, quantity, and an optional target price. Available sellers are shown when a listing matches that printing and condition. One seller can be added on its own. Several can be previewed and then added with a separate button. Neither path changes the basket before that click.
+
+In-app alerts can say that a wishlist card is available, that the lowest current price is at or below the target, or that a missing catalogue card has stock. The same alert is not inserted twice. One refresh stores at most 20 new alerts. The collector can turn alerts off, mark one read, and record an email opt-in. The email choice defaults to off. No collection email is sent, because the shop has no collection mail sender and no paid mail service was added. Alerts are created when the alerts page is opened. There is no new cron.
+
+Duplicates are extra copies of one verified printing, or of one fully entered manual printing. A different finish, edition, language, or condition stays on its own row. The collector marks each row keep or sell. That mark does not create a listing.
+
+Sell opens the existing listing form with the card's name, game, set, number, and language filled in. The seller still has to confirm the price, quantity, and condition, provide front and back photographs, and meet the existing seller checks. The listing is created only by that submission, through `/api/account/listings`. Linking is a second explicit step. The linked quantity cannot exceed the owned quantity or the listing stock, and one listing cannot be linked to two collection cards. The owned quantity is not added on top of the listing stock. If the listing stock falls, the linked count is reduced to the stock that remains. The owned quantity is left as the collector recorded it.
+
+A value is the median of completed GrandmasterTCG sales for the same verified catalogue printing, condition, language, and grade. A sale counts only when its parcel is delivered and not refunded. Three matching sales are required. The result shows the number of sales and the valuation date. Current asking prices are not used. Fewer than three sales, a manual card, or a different condition, language, or grade shows Valuation unavailable. The tests used sale figures in memory. No synthetic sale was inserted into the local shop database or production.
+
+CSV export prefixes a cell that starts with a spreadsheet formula. CSV import checks the header, the game, the quantities, the dates, and formula cells, then shows a preview. An existing printing and condition is skipped unless that line is ticked to merge. Saving the import writes collection rows only. It does not create listings. Another collector's rows are not included.
+
+`collection_items`, `collection_goals`, `wishlist_items`, `collection_alerts`, and `collection_settings` enable row level security. `anon` and `authenticated` have no privileges on them. `service_role` can select, insert, update, and delete them, and cannot truncate them. The collection page is under `/account`, so the account layout's `noindex` covers it. It is not added to the public sitemap, and the public product API does not read these tables. Every collection route starts from the signed-in user and filters `owner_id` to that user. The new limits are `collection-read` (120 per 5 minutes), `collection-write` (60 per 5 minutes), and `collection-import` (6 per 10 minutes), all scoped to the user. The Stripe webhook and the cron routes are not rate limited.
+
+A collection is capped at 20,000 rows, and one import at 10,000. The planning figure is 480 bytes a row, so 1,000 rows are about 0.48 MB and 10,000 rows are about 4.8 MB. That sits inside the 256 MB reserve kept for shop data and does not use the catalogue printing ceiling. It is a planning figure, not a reading of the live disk. The catalogue search on this page reads the shop catalogue only and does not call a card provider.
+
+Measured in process, with the cards built in memory rather than inserted into a database: 1,000 cards in 1.6 ms and 10,000 cards in 14.4 ms. Those times cover the dashboard totals and the duplicate groups.
+
+`scripts/collection-check.ts` passed. It covers language, finish, and edition separation, missing identity fields, dashboard totals, duplicate rows, standard and master completion, incomplete catalogue coverage, mixed languages and editions, minimum condition, verified printing matches, valuation from three synthetic sales and the refusal below that, formula-safe CSV, import preview and merge, alert deduplication, the 20-alert cap, disabled alerts, and the 1,000 and 10,000 card timings. `scripts/collection-db-test.ts` applied `supabase/collection.sql` on PGlite, ran `supabase/permission-audit.sql`, rejected a linked quantity above the owned quantity, rejected one listing linked to two cards, rejected a direct read by the `authenticated` role, and stopped `supabase/collection-rollback.sql` while a collection row existed. After the row was removed, the rollback dropped only the collection tables.
+
+A local production server on port 3312 served `/account/collection` with `noindex, follow`. Without a signed-in session the page redirected to `/login`. An unsigned read and an unsigned create both returned 401, “Please sign in.” The homepage on that server returned 200. The signed-in collection screens were not opened in the browser, because this check did not sign in.
+
+The existing checks passed in the same local run: basket optimisation, seller tools, audit stage, security phase, SEO, market query, Stripe events, the permission audit, seller tools migration, catalogue providers, catalogue language, security grants, catalogue set language, and the additional catalogue languages. `npx tsc --noEmit --pretty false --incremental false` passed. `npx next build` passed on Next.js 15.5.29. The build includes `/account/collection` and `/api/account/collection`.
+
+Files: `lib/collection.ts`, `lib/rate-limit.ts`, `app/api/account/collection/route.ts`, `app/account/collection/page.tsx`, `app/account/page.tsx`, `app/globals.css`, `supabase/collection.sql`, `supabase/collection-rollback.sql`, `scripts/collection-check.ts`, `scripts/collection-db-test.ts`, and this audit.
+
+Deployment, when it is approved: push the application, confirm Vercel is serving that commit, then run `supabase/collection.sql` once, as one transaction. Do not run it before the application is deployed. Do not re-run the earlier shop, catalogue, or seller SQL. Do not import catalogue cards. Do not insert sales.
+
+Rollback: if the application is deployed and the SQL has not been run, deploy `a6a61f5`. If the SQL has been run and the collection tables are empty, run `supabase/collection-rollback.sql`. If a collection card, wishlist card, set goal, or alert exists, that file stops and leaves the rows in place. Do not delete those rows as part of the rollback. Do not drop products, orders, or catalogue rows.
