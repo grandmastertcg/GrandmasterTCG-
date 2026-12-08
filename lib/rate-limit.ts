@@ -23,7 +23,8 @@ export const RATE_RULES = {
   "basket-optimise": { limit: 30, windowSeconds: 300, scope: "user" },
   "collection-read": { limit: 120, windowSeconds: 300, scope: "user" },
   "collection-write": { limit: 60, windowSeconds: 300, scope: "user" },
-  "collection-import": { limit: 6, windowSeconds: 600, scope: "user" }
+  "collection-import": { limit: 6, windowSeconds: 600, scope: "user" },
+  "scan-search": { limit: 30, windowSeconds: 300, scope: "user" }
 } as const;
 
 export type RateAction = keyof typeof RATE_RULES;

@@ -4,7 +4,7 @@ import { parseBatchCsv } from "../lib/batch-csv";
 import { stripPersonalMetadata } from "../lib/photo-metadata";
 import { photoKind } from "../lib/photos";
 import { RATE_RULES, decideRateFailure, rateBucket, requestAddress, tooManyRequests } from "../lib/rate-limit";
-import { securityHeaders } from "../lib/security-headers";
+import { securityHeaderRoutes, securityHeaders } from "../lib/security-headers";
 import { marketplaceQuery, spreadsheetFormula } from "../lib/search-text";
 
 const require = createRequire("C:/Users/james/AppData/Local/Temp/gm-pglite/package.json");
@@ -48,6 +48,16 @@ async function main() {
   assert(policy.includes("img-src 'self' data: blob: https:"), "Catalogue and seller pictures on HTTPS stay allowed.");
   assert(policy.includes("frame-ancestors 'none'") && policy.includes("X-Frame-Options: DENY"), "The shop cannot be framed.");
   assert(policy.includes("nosniff") && policy.includes("strict-origin-when-cross-origin"), "Downloads and referrers are restricted.");
+  assert(policy.includes("camera=()") && policy.includes("microphone=()") && policy.includes("geolocation=()") && !policy.includes("camera=(self)") && !policy.includes("wasm-unsafe-eval"), "The shop keeps the camera off and does not allow WebAssembly compilation.");
+  const scanPolicy = securityHeaders({ scan: true }).map((header) => `${header.key}: ${header.value}`).join("\n");
+  assert(scanPolicy.includes("camera=(self)") && scanPolicy.includes("microphone=()") && scanPolicy.includes("geolocation=()") && scanPolicy.includes("'wasm-unsafe-eval'") && scanPolicy.includes("worker-src 'self'") && scanPolicy.includes("https://js.stripe.com"), "The scanner page can ask for the camera and compile its local text reader without opening the microphone or location.");
+  const routes = securityHeaderRoutes();
+  const scanRoute = routes.find((route) => route.source === "/account/scan");
+  const ocrRoute = routes.find((route) => route.source === "/ocr/:path*");
+  const shopRoutes = routes.filter((route) => route !== scanRoute && route !== ocrRoute);
+  assert(Boolean(scanRoute?.headers.some((header) => header.value.includes("camera=(self)") && header.value.includes("microphone=()"))), "Only the scanner route receives the camera exception.");
+  assert(shopRoutes.every((route) => route.headers.some((header) => header.value.includes("camera=()") && !header.value.includes("wasm-unsafe-eval"))), "The shop routes keep the camera off and do not allow WebAssembly compilation.");
+  assert(ocrRoute?.headers.length === 1 && ocrRoute.headers[0].key === "Cache-Control" && ocrRoute.headers[0].value.includes("max-age=604800"), "The text-reader files can be cached without a looser security policy.");
 
   assert(spreadsheetFormula("=HYPERLINK(\"http://evil\")"), "A formula cell is recognised.");
   assert(!spreadsheetFormula("Pikachu"), "A card name is not treated as a formula.");

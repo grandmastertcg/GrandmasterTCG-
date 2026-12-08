@@ -1,0 +1,426 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { SALE_CONDITIONS, SALE_GAMES, languagesFor } from "@/lib/catalog";
+import { CAMERA_CONSTRAINTS, CAMERA_FALLBACK, LISTING_DRAFT_KEY, OCR_TEXT_FLOOR, SCAN_BATCH_CAP, cameraFailure, collectionPayload, duplicateOf, listingDraft, rankMatches, readCardText, scanKey, type ConfirmedScan, type ScanMatch } from "@/lib/card-scan";
+import { SCAN_MAX_EDGE, scanImageError } from "@/lib/scan-image";
+
+type QueueItem = ConfirmedScan & { id: string; status: string; duplicate: boolean; allowDuplicate: boolean };
+
+const emptyCard = (): ConfirmedScan => ({
+  catalogueId: null,
+  game: "Pokémon",
+  name: "",
+  setName: "",
+  cardNumber: "",
+  language: "English",
+  edition: "",
+  finish: "",
+  quantity: 1,
+  condition: "",
+  purchasePence: null,
+  notes: "",
+  confirmed: false
+});
+
+export default function Scanner({ token }: { token: string }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const previewRef = useRef<HTMLCanvasElement>(null);
+  const sourceRef = useRef<HTMLCanvasElement | null>(null);
+  const [message, setMessage] = useState("");
+  const [progress, setProgress] = useState("");
+  const [reading, setReading] = useState(false);
+  const [card, setCard] = useState<ConfirmedScan>(emptyCard);
+  const [matches, setMatches] = useState<ScanMatch[]>([]);
+  const [matchNote, setMatchNote] = useState("");
+  const [selected, setSelected] = useState("");
+  const [turns, setTurns] = useState(0);
+  const [crop, setCrop] = useState({ left: 0, top: 0, width: 100, height: 100 });
+  const [confidence, setConfidence] = useState<number | null>(null);
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const [queue, setQueue] = useState<QueueItem[]>([]);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const stop = () => stopCamera();
+    window.addEventListener("pagehide", stop);
+    return () => {
+      window.removeEventListener("pagehide", stop);
+      stopCamera();
+    };
+  }, []);
+  useEffect(() => {
+    drawPreview();
+  });
+
+  function stopCamera() {
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+  }
+
+  async function startCamera() {
+    setMessage("");
+    stopCamera();
+    try {
+      const stream = await openCamera();
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play();
+      }
+    } catch (error) {
+      stopCamera();
+      setMessage(cameraFailure(error instanceof DOMException ? error.name : ""));
+    }
+  }
+
+  function captureFrame() {
+    const video = videoRef.current;
+    if (!video || video.videoWidth < 2) {
+      setMessage("The camera picture is not ready yet.");
+      return;
+    }
+    const fitted = fit(video.videoWidth, video.videoHeight);
+    const canvas = document.createElement("canvas");
+    canvas.width = fitted.width;
+    canvas.height = fitted.height;
+    canvas.getContext("2d")?.drawImage(video, 0, 0, fitted.width, fitted.height);
+    sourceRef.current = canvas;
+    drawPreview();
+    stopCamera();
+  }
+
+  async function useFile(file: File | null) {
+    setMessage("");
+    if (!file) return;
+    const problem = scanImageError(file.size);
+    if (problem) {
+      setMessage(problem);
+      return;
+    }
+    const decoded = await createImageBitmap(file).catch(() => null);
+    if (!decoded) {
+      setMessage("That photograph could not be read. Use a JPEG, PNG or WebP.");
+      return;
+    }
+    const fitted = fit(decoded.width, decoded.height);
+    const canvas = document.createElement("canvas");
+    canvas.width = fitted.width;
+    canvas.height = fitted.height;
+    canvas.getContext("2d")?.drawImage(decoded, 0, 0, fitted.width, fitted.height);
+    decoded.close();
+    sourceRef.current = canvas;
+    setTurns(0);
+    drawPreview();
+  }
+
+  function drawPreview() {
+    const preview = previewRef.current;
+    const source = sourceRef.current;
+    if (!preview) return;
+    if (!source) {
+      preview.width = 0;
+      preview.height = 0;
+      return;
+    }
+    const turned = turnCanvas(source, turns);
+    const cropped = cropCanvas(turned, crop);
+    preview.width = cropped.width;
+    preview.height = cropped.height;
+    preview.getContext("2d")?.drawImage(cropped, 0, 0);
+  }
+
+  async function readPreview() {
+    const preview = previewRef.current;
+    if (!preview || preview.width < 2) {
+      setMessage("Add a photograph or capture the camera picture first.");
+      return;
+    }
+    setReading(true);
+    setProgress("Loading the text reader…");
+    setMessage("");
+    try {
+      const { recogniseLocally } = await import("@/lib/scan-ocr");
+      const result = await recogniseLocally(preview, (value) => setProgress(`Reading the card… ${Math.round(value * 100)}%`));
+      const clearEnough = result.confidence >= OCR_TEXT_FLOOR;
+      const reading = readCardText(clearEnough ? result.text : "");
+      setConfidence(Number.isFinite(result.confidence) ? Math.round(result.confidence) : null);
+      setWarnings(reading.warnings);
+      if (!clearEnough) setMessage("The photograph was not clear enough to fill the card in. Rotate it, crop it, or type the card.");
+      setCard((current) => ({
+        ...current,
+        name: reading.name,
+        cardNumber: reading.cardNumber,
+        game: reading.game || current.game,
+        language: reading.language || current.language,
+        setName: "",
+        edition: "",
+        finish: "",
+        condition: "",
+        catalogueId: null,
+        confirmed: false
+      }));
+      setMatches([]);
+      setSelected("");
+      setMatchNote(clearEnough ? "Check the recognised text, then search. The set, edition and finish stay blank until a confirmed match or you type them." : "The fields were left blank because the reading was uncertain.");
+      setProgress("");
+    } catch (error) {
+      setProgress("");
+      setMessage(error instanceof Error && /terminated|cancel/i.test(error.message) ? "The reading was cancelled." : "The card text could not be read. You can type it instead.");
+    } finally {
+      setReading(false);
+    }
+  }
+
+  async function cancelReading() {
+    const { stopRecognition } = await import("@/lib/scan-ocr");
+    await stopRecognition();
+    setReading(false);
+    setProgress("");
+    setMessage("The reading was cancelled.");
+  }
+
+  async function search() {
+    setMessage("");
+    setMatchNote("");
+    const response = await fetch("/api/account/scan", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ game: card.game, name: card.name, setName: card.setName, cardNumber: card.cardNumber, language: card.language })
+    });
+    const body = await response.json();
+    if (!response.ok) {
+      setMatches([]);
+      setMessage(body.error || "The card search failed.");
+      return;
+    }
+    const found = Array.isArray(body.matches) ? body.matches as ScanMatch[] : [];
+    const ranked = rankMatches(card, found);
+    setMatches(ranked.ranked.map((item) => item.match));
+    setSelected("");
+    setCard((current) => ({ ...current, catalogueId: null, confirmed: false }));
+    setMatchNote(body.manual ? "This game has no connected catalogue provider. Choose a match from the shop catalogue, or keep what you typed." : ranked.reason);
+  }
+
+  function chooseMatch(match: ScanMatch | null) {
+    setSelected(match ? matchLabel(match) : "typed");
+    setCard((current) => match ? {
+      ...current,
+      catalogueId: match.catalogueId,
+      game: match.game,
+      name: match.name,
+      setName: match.setName,
+      cardNumber: match.cardNumber,
+      language: match.language,
+      edition: match.edition,
+      finish: match.finish,
+      confirmed: false
+    } : { ...current, catalogueId: null, confirmed: false });
+  }
+
+  function queueCard() {
+    if (queue.length >= SCAN_BATCH_CAP) {
+      setMessage(`The review queue holds ${SCAN_BATCH_CAP} cards. Save or remove one before adding another.`);
+      return;
+    }
+    const item: QueueItem = { ...card, id: `${Date.now()}`, status: card.confirmed ? "Ready to review" : "Needs confirmation", duplicate: duplicateOf(card, queue), allowDuplicate: false };
+    setQueue((current) => [...current, item]);
+    setCard(emptyCard());
+    setMatches([]);
+    setSelected("");
+    setConfidence(null);
+    setWarnings([]);
+    setMatchNote("");
+    sourceRef.current = null;
+    const preview = previewRef.current;
+    if (preview) {
+      preview.width = 0;
+      preview.height = 0;
+    }
+    setMessage("The card is in the review queue. It has not been saved.");
+  }
+
+  async function saveCollection(target: ConfirmedScan & { id?: string }, allowDuplicate: boolean) {
+    const others = queue.filter((item) => item.id !== target.id);
+    if (duplicateOf(target, others) && !allowDuplicate) {
+      setMessage("This printing is already in the review queue. Confirm that you want another copy before saving.");
+      return;
+    }
+    const payload = collectionPayload(target);
+    if ("error" in payload) {
+      setMessage(payload.error);
+      return;
+    }
+    setSaving(true);
+    try {
+      const response = await fetch("/api/account/collection", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify(payload.body)
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "The card was not added to your collection.");
+      setMessage("Added to your collection. It is not listed for sale.");
+      setQueue((current) => current.map((item) => scanKey(item) === scanKey(target) && item.name === target.name ? { ...item, status: "Saved to the collection" } : item));
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "The card was not added to your collection.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function leaveScanner(event: { preventDefault(): void }) {
+    event.preventDefault();
+    stopCamera();
+    window.location.assign("/account");
+  }
+
+  function prepareListing(target: ConfirmedScan) {
+    const draft = listingDraft(target);
+    if ("error" in draft) {
+      setMessage(draft.error);
+      return;
+    }
+    sessionStorage.setItem(LISTING_DRAFT_KEY, JSON.stringify(draft.draft));
+    stopCamera();
+    window.location.assign("/account");
+  }
+
+  return (
+    <main className="account">
+      <header className="account-top">
+        <div>
+          <a href="/account" onClick={leaveScanner}>Account</a>
+          <h1>Card scanner <span className="scan-beta">Beta</span></h1>
+          <p>Beta. Check every card yourself. Phone testing is still incomplete.</p>
+          <p>The photograph stays on this device unless you later attach your own picture to a listing. The scanner does not authenticate a card, detect a counterfeit, or decide a professional grade.</p>
+        </div>
+      </header>
+      {message && <p className="join-error" role="status">{message}</p>}
+      <section className="account-panel">
+        <h2>Photograph</h2>
+        <p>English text is the measured OCR language. Other card languages can be typed or chosen after the reading. The camera starts only when you ask, and it does not use the microphone or your location.</p>
+        <div className="scan-actions">
+          <button type="button" onClick={() => void startCamera()}>Use camera</button>
+          <label>Upload a photograph<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => void useFile(event.target.files?.[0] ?? null)} /></label>
+          <button type="button" onClick={captureFrame}>Capture</button>
+          <button type="button" onClick={stopCamera}>Close camera</button>
+        </div>
+        <video ref={videoRef} className="scan-video" playsInline muted />
+        <div className="scan-actions">
+          <button type="button" onClick={() => { setTurns((value) => (value + 3) % 4); }}>Rotate left</button>
+          <button type="button" onClick={() => { setTurns((value) => (value + 1) % 4); }}>Rotate right</button>
+          <button type="button" onClick={() => { sourceRef.current = null; setTurns(0); drawPreview(); setMessage("The photograph was cleared. You can capture it again."); }}>Rescan</button>
+        </div>
+        <div className="collection-form">
+          <label>Crop left %<input type="number" min={0} max={90} value={crop.left} onChange={(event) => setCrop({ ...crop, left: Number(event.target.value) })} /></label>
+          <label>Crop top %<input type="number" min={0} max={90} value={crop.top} onChange={(event) => setCrop({ ...crop, top: Number(event.target.value) })} /></label>
+          <label>Crop width %<input type="number" min={10} max={100} value={crop.width} onChange={(event) => setCrop({ ...crop, width: Number(event.target.value) })} /></label>
+          <label>Crop height %<input type="number" min={10} max={100} value={crop.height} onChange={(event) => setCrop({ ...crop, height: Number(event.target.value) })} /></label>
+        </div>
+        <button type="button" onClick={drawPreview}>Update preview</button>
+        <canvas ref={previewRef} className="scan-preview" />
+        <div className="scan-actions">
+          <button type="button" disabled={reading} onClick={() => void readPreview()}>{reading ? "Reading…" : "Read this card"}</button>
+          <button type="button" onClick={() => void cancelReading()}>Cancel reading</button>
+        </div>
+        {progress && <p role="status">{progress}</p>}
+        {confidence != null && <p>Text recognition confidence: {confidence}. This is not a grade and it is not proof of the printing.</p>}
+        {warnings.map((warning) => <p key={warning}>{warning}</p>)}
+      </section>
+      <section className="account-panel">
+        <h2>Check the card</h2>
+        <div className="collection-form">
+          <label>Game<select value={card.game} onChange={(event) => setCard({ ...card, game: event.target.value, confirmed: false, catalogueId: null })}>{SALE_GAMES.map((game) => <option key={game}>{game}</option>)}</select></label>
+          <label>Name<input value={card.name} onChange={(event) => setCard({ ...card, name: event.target.value, confirmed: false, catalogueId: null })} /></label>
+          <label>Set<input value={card.setName} onChange={(event) => setCard({ ...card, setName: event.target.value, confirmed: false, catalogueId: null })} /></label>
+          <label>Number<input value={card.cardNumber} onChange={(event) => setCard({ ...card, cardNumber: event.target.value, confirmed: false, catalogueId: null })} /></label>
+          <label>Language<select value={card.language} onChange={(event) => setCard({ ...card, language: event.target.value, confirmed: false, catalogueId: null })}><option value="">Choose</option>{languagesFor(card.game).map((language) => <option key={language}>{language}</option>)}</select></label>
+          <label>Edition<input value={card.edition} onChange={(event) => setCard({ ...card, edition: event.target.value, confirmed: false })} /></label>
+          <label>Finish<input value={card.finish} onChange={(event) => setCard({ ...card, finish: event.target.value, confirmed: false })} /></label>
+          <label>Condition<select value={card.condition} onChange={(event) => setCard({ ...card, condition: event.target.value })}><option value="">Choose a condition</option>{SALE_CONDITIONS.map((condition) => <option key={condition}>{condition}</option>)}</select></label>
+          <label>Quantity<input type="number" min={1} max={9999} value={card.quantity} onChange={(event) => setCard({ ...card, quantity: Number(event.target.value) })} /></label>
+          <label>Purchase price in pence<input value={card.purchasePence ?? ""} onChange={(event) => setCard({ ...card, purchasePence: event.target.value === "" ? null : Number(event.target.value) })} /></label>
+          <label>Notes<input value={card.notes} onChange={(event) => setCard({ ...card, notes: event.target.value })} /></label>
+        </div>
+        <button type="button" onClick={() => void search()}>Search</button>
+        {matchNote && <p>{matchNote}</p>}
+        {matches.map((match) => <label key={matchLabel(match)} className="collection-line"><input type="radio" name="scan-match" checked={selected === matchLabel(match)} onChange={() => chooseMatch(match)} />{match.name} · {match.setName} · {match.cardNumber} · {match.language} {match.edition} {match.finish} · {match.catalogueId ? "Shop catalogue" : "TCGdex, not imported"}</label>)}
+        <label className="collection-line"><input type="radio" name="scan-match" checked={selected === "typed"} onChange={() => chooseMatch(null)} />None of these. Keep what I typed.</label>
+        <label className="check-row"><input type="checkbox" checked={card.confirmed} onChange={(event) => setCard({ ...card, confirmed: event.target.checked })} />I confirm this printing, including its language, edition and finish.</label>
+        <div className="scan-actions">
+          <button type="button" disabled={saving} onClick={() => void saveCollection(card, false)}>Add to my collection</button>
+          <button type="button" onClick={() => prepareListing(card)}>Prepare a listing</button>
+          <button type="button" onClick={queueCard}>Add to the review queue</button>
+        </div>
+        <p>Preparing a listing fills the existing form and does not publish it. You still choose the condition, price, quantity and your own front and back photographs. A catalogue picture is not used as the listing photo.</p>
+      </section>
+      <section className="account-panel">
+        <h2>Review queue</h2>
+        <p>{queue.length} of {SCAN_BATCH_CAP}. Cards are read one at a time. Nothing here is saved until you choose it.</p>
+        {queue.length === 0 && <p>No cards are waiting.</p>}
+        {queue.map((item) => <article key={item.id}>
+          <h3>{item.name || "Unnamed card"}</h3>
+          <p>{item.game} · {item.setName} · {item.cardNumber} · {item.language} {item.edition} {item.finish}</p>
+          <p>{item.status}{item.duplicate ? ". This looks like another card in the queue." : ""}</p>
+          {item.duplicate && <label className="check-row"><input type="checkbox" checked={item.allowDuplicate} onChange={(event) => setQueue((current) => current.map((row) => row.id === item.id ? { ...row, allowDuplicate: event.target.checked } : row))} />Save this extra copy</label>}
+          <div className="scan-actions">
+            <button type="button" disabled={saving} onClick={() => void saveCollection(item, item.allowDuplicate)}>Save to collection</button>
+            <button type="button" onClick={() => prepareListing(item)}>Prepare a listing</button>
+            <button type="button" onClick={() => setQueue((current) => current.filter((row) => row.id !== item.id))}>Remove</button>
+          </div>
+        </article>)}
+      </section>
+    </main>
+  );
+}
+
+async function openCamera() {
+  try {
+    return await navigator.mediaDevices.getUserMedia(CAMERA_CONSTRAINTS);
+  } catch (error) {
+    if (error instanceof DOMException && (error.name === "NotAllowedError" || error.name === "PermissionDeniedError")) throw error;
+    return navigator.mediaDevices.getUserMedia(CAMERA_FALLBACK);
+  }
+}
+
+function fit(width: number, height: number) {
+  const scale = Math.min(1, SCAN_MAX_EDGE / Math.max(width, height, 1));
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+}
+
+function turnCanvas(source: HTMLCanvasElement, turns: number) {
+  const quarter = ((turns % 4) + 4) % 4;
+  if (quarter === 0) return source;
+  const canvas = document.createElement("canvas");
+  canvas.width = quarter % 2 === 0 ? source.width : source.height;
+  canvas.height = quarter % 2 === 0 ? source.height : source.width;
+  const context = canvas.getContext("2d");
+  if (!context) return source;
+  context.translate(canvas.width / 2, canvas.height / 2);
+  context.rotate(quarter * Math.PI / 2);
+  context.drawImage(source, -source.width / 2, -source.height / 2);
+  return canvas;
+}
+
+function cropCanvas(source: HTMLCanvasElement, crop: { left: number; top: number; width: number; height: number }) {
+  const left = clamp(source.width * crop.left / 100, 0, source.width - 1);
+  const top = clamp(source.height * crop.top / 100, 0, source.height - 1);
+  const width = clamp(source.width * crop.width / 100, 1, source.width - left);
+  const height = clamp(source.height * crop.height / 100, 1, source.height - top);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width));
+  canvas.height = Math.max(1, Math.round(height));
+  canvas.getContext("2d")?.drawImage(source, left, top, width, height, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+function clamp(value: number, low: number, high: number) {
+  return Math.min(high, Math.max(low, value));
+}
+
+function matchLabel(match: ScanMatch) {
+  return `${match.source}:${match.catalogueId ?? ""}:${match.name}:${match.setName}:${match.cardNumber}:${match.language}:${match.edition}:${match.finish}`;
+}

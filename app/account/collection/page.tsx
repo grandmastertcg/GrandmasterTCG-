@@ -279,7 +279,7 @@ export default function CollectionPage() {
         <div>
           <a href="/account">Account</a>
           <h1>My collection</h1>
-          <p>Cards you add here stay in your collection. Adding a card does not list it for sale.</p>
+          <p>Cards you add here stay in your collection. Adding a card does not list it for sale. <a href="/account/scan" onClick={openScanner}>Scan a card</a></p>
         </div>
       </header>
       {message && <p className="join-error" role="status">{message}</p>}
@@ -525,4 +525,9 @@ export default function CollectionPage() {
       </>}
     </main>
   );
+}
+
+function openScanner(event: { preventDefault(): void }) {
+  event.preventDefault();
+  window.location.assign("/account/scan");
 }

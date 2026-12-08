@@ -1,0 +1,5 @@
+The scanner loads these files from this site. It does not load them from a third-party CDN.
+
+tesseract.js 7.0.0 and tesseract.js-core are Apache License 2.0.
+The English file eng.traineddata.gz is the Tesseract 4.0.0 integer LSTM model distributed for tesseract.js, also Apache License 2.0.
+worker.min.js includes buffer (MIT), ieee754 (BSD-3-Clause), regenerator-runtime (MIT), and zlib.js (MIT).

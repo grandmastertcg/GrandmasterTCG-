@@ -7,6 +7,7 @@ import { POKEMON_NOTES, SALE_GAMES, cardLanguage, conditionLabel, conditionNote,
 import { languageLabel } from "@/lib/language-normalise";
 import { DELIVERY_PAYOUT_DAYS, MAX_CARD_MESSAGE, MAX_CARD_PENCE, PAYOUT_REVIEW_PENCE, commissionOnSale } from "@/lib/commission";
 import { PostageRates } from "@/components/postage-rates";
+import { LISTING_DRAFT_KEY } from "@/lib/card-scan";
 import { CARRIERS } from "@/lib/shipping";
 import { GRADERS, GRADES } from "@/lib/grades";
 
@@ -109,6 +110,31 @@ export default function AccountPage() {
   const [findNumber, setFindNumber] = useState("");
   const [catalogueHits, setCatalogueHits] = useState<{ id: string | null; provider?: string | null; cardId?: string | null; name: string; game: string; set_name: string; card_number: string; rarity: string | null; finish: string; edition: string; language?: string | null }[]>([]);
   const [catalogueNote, setCatalogueNote] = useState("");
+
+  useEffect(() => {
+    const raw = sessionStorage.getItem(LISTING_DRAFT_KEY);
+    if (!raw) return;
+    sessionStorage.removeItem(LISTING_DRAFT_KEY);
+    try {
+      const draft = JSON.parse(raw) as { purpose?: string; catalogueId?: string; game?: string; name?: string; setName?: string; cardNumber?: string; language?: string; edition?: string; finish?: string; quantity?: number };
+      if (draft.purpose !== "listing") return;
+      setForm((current) => ({
+        ...current,
+        catalogue_id: draft.catalogueId || "",
+        game: draft.game || current.game,
+        name: draft.name || "",
+        set_name: draft.setName || "",
+        card_number: draft.cardNumber || "",
+        language: draft.language || current.language,
+        condition: "",
+        price: "",
+        stock: String(draft.quantity && draft.quantity > 0 ? draft.quantity : 1)
+      }));
+      setMessage(`Scanned card filled in. Edition: ${draft.edition || "not recognised"}. Finish: ${draft.finish || "not recognised"}. Choose the condition, price and your own photographs. Nothing is listed until you submit this form.`);
+    } catch {
+      setMessage("The scanned card could not be prepared. You can still list it by hand.");
+    }
+  }, []);
 
   useEffect(() => {
     supabase.auth.getSession().then(async ({ data }) => {
@@ -642,7 +668,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
           <a href="/">GrandmasterTCG</a>
           <h1>{label}</h1>
           <p>Buy from the market, and sell cards under this name. The shop keeps 3.5% of the cards in a basket, once, up to £150. Read the <a href="/terms">terms for sellers</a> before you list a card.</p>
-          <p><a href="/account/collection">My collection</a> · <a href="/account/inventory">Inventory</a> · <a href="/account/analytics">Sales</a></p>
+          <p><a href="/account/collection">My collection</a> · <a href="/account/scan" onClick={openScanner}>Scan a card</a> · <a href="/account/inventory">Inventory</a> · <a href="/account/analytics">Sales</a></p>
         </div>
         <div>
           {admin && <a href="/admin">Shop admin</a>}
@@ -788,6 +814,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
             ) : (
               <label>Condition
                 <select value={form.condition} onChange={(event) => setForm({ ...form, condition: event.target.value })}>
+                  <option value="">Choose a condition</option>
                   {conditionsFor(form.game).map((condition) => <option key={condition}>{condition}</option>)}
                 </select>
               </label>
@@ -941,4 +968,9 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
       </div>
     </main>
   );
+}
+
+function openScanner(event: { preventDefault(): void }) {
+  event.preventDefault();
+  window.location.assign("/account/scan");
 }
