@@ -11,12 +11,21 @@ function day(value: string | null) {
 
 async function loadAnalytics(sellerId: string, from: string | null, to: string | null) {
   const db = supabaseAdmin();
-  const items = await db.from("order_items").select("product_name,quantity,unit_price_pence,order_id,orders!inner(status,created_at,paid_at)").eq("seller_id", sellerId).limit(5000);
-  const parcels = await db.from("shipments").select("order_id,proceeds_pence,commission_pence,stripe_fee_pence,refunded_at,transfer_id,released_at,created_at").eq("seller_id", sellerId).limit(5000);
+  const items = await db.from("order_items").select("id,product_name,quantity,unit_price_pence,order_id").eq("seller_id", sellerId).order("id", { ascending: true }).limit(1000);
+  const withFee = await db.from("shipments").select("id,order_id,proceeds_pence,commission_pence,stripe_fee_pence,refunded_at,transfer_id,released_at,created_at").eq("seller_id", sellerId).order("id", { ascending: true }).limit(1000);
+  const parcels = withFee.error && /stripe_fee_pence/.test(withFee.error.message)
+    ? await db.from("shipments").select("id,order_id,proceeds_pence,commission_pence,refunded_at,transfer_id,released_at,created_at").eq("seller_id", sellerId).order("id", { ascending: true }).limit(1000)
+    : withFee;
   if (items.error || parcels.error) return null;
+  const orderIds = [...new Set((items.data ?? []).map((row) => row.order_id))];
+  const orders = orderIds.length
+    ? await db.from("orders").select("id,status,created_at,paid_at").in("id", orderIds)
+    : { data: [], error: null };
+  if (orders.error) return null;
+  const byId = new Map((orders.data ?? []).map((order) => [order.id, order]));
   const sales: AnalyticsItem[] = [];
   for (const row of items.data ?? []) {
-    const order = Array.isArray(row.orders) ? row.orders[0] : row.orders;
+    const order = byId.get(row.order_id);
     if (!order || order.status !== "paid") continue;
     const createdAt = order.paid_at || order.created_at;
     if (!createdAt) continue;
@@ -32,7 +41,7 @@ async function loadAnalytics(sellerId: string, from: string | null, to: string |
     orderId: row.order_id,
     proceedsPence: row.proceeds_pence,
     commissionPence: row.commission_pence,
-    stripeFeePence: row.stripe_fee_pence,
+    stripeFeePence: "stripe_fee_pence" in row && typeof row.stripe_fee_pence === "number" ? row.stripe_fee_pence : null,
     refundedAt: row.refunded_at,
     transferId: row.transfer_id,
     releasedAt: row.released_at,
