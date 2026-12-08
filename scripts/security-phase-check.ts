@@ -105,6 +105,13 @@ async function main() {
   const second = await db.query<{ allowed: boolean }>("select allowed from public.rate_limit_take('checkout:user:one', 2, 60)");
   const third = await db.query<{ allowed: boolean; retry_after: number }>("select allowed, retry_after from public.rate_limit_take('checkout:user:one', 2, 60)");
   assert(first.rows[0].allowed === true && second.rows[0].allowed === true && third.rows[0].allowed === false && third.rows[0].retry_after >= 1, "The third request in a window of two is refused.");
+  let providerAllowed = 0;
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    const slot = await db.query<{ allowed: boolean }>("select allowed from public.rate_limit_take('provider:tcgdex', 30, 60)");
+    if (slot.rows[0].allowed) providerAllowed += 1;
+  }
+  const providerBlocked = await db.query<{ allowed: boolean }>("select allowed from public.rate_limit_take('provider:tcgdex', 30, 60)");
+  assert(providerAllowed === 30 && providerBlocked.rows[0].allowed === false, "Concurrent import workers share one provider allowance of 30 a minute.");
   await db.exec("update public.rate_limits set reset_at = statement_timestamp() - interval '1 minute' where bucket = 'checkout:user:one'");
   const renewed = await db.query<{ allowed: boolean }>("select allowed from public.rate_limit_take('checkout:user:one', 2, 60)");
   const renewedHits = await db.query<{ hits: number }>("select hits from public.rate_limits where bucket = 'checkout:user:one'");

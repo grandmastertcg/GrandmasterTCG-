@@ -6,7 +6,21 @@ import { supabase } from "@/lib/supabase-browser";
 
 type RequestRow = { id: string; game: string; name: string; set_name: string; card_number: string; finish: string; edition: string; product_type: string; note: string | null };
 type ReviewRow = { id: string; reason: string; products: { name: string; game: string; set_name: string | null; card_number: string | null } | { name: string; game: string; set_name: string | null; card_number: string | null }[] | null };
-type TcgdexStatus = { ready: boolean; lastRun?: string | null; lastError?: string | null; setsDone?: number; setsTotal?: number; cards?: number };
+type LanguageStatus = {
+  code: string;
+  language: string;
+  paused: boolean;
+  selected: boolean;
+  availableSets: number;
+  availableCards: number;
+  importedCards: number;
+  setsDone: number;
+  setsTotal: number;
+  lastSuccess: string | null;
+  lastError: string | null;
+};
+type TcgdexStatus = { ready: boolean; lastRun?: string | null; lastError?: string | null; paused?: boolean; busy?: boolean; ceiling?: number; languages?: LanguageStatus[] };
+type SetChoice = { id: string; name: string; card_count: number; next_index: number; selected: boolean; skipped: boolean; synced_at: string | null };
 type CatalogueCard = { id: string; game: string; name: string; set_name: string; card_number: string; rarity: string | null; finish: string; edition: string; language?: string | null; source_id: string | null };
 
 export default function CatalogueAdminPage() {
@@ -23,6 +37,10 @@ export default function CatalogueAdminPage() {
   const [catalogueCards, setCatalogueCards] = useState<CatalogueCard[]>([]);
   const [drafts, setDrafts] = useState<Record<string, CatalogueCard>>({});
   const [mergeTarget, setMergeTarget] = useState("");
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [setCode, setSetCode] = useState("");
+  const [sets, setSets] = useState<SetChoice[]>([]);
+  const [pickedSets, setPickedSets] = useState<string[]>([]);
 
   async function load(sessionToken: string) {
     const response = await fetch("/api/admin/catalogue", { headers: { Authorization: `Bearer ${sessionToken}` }, cache: "no-store" });
@@ -35,7 +53,9 @@ export default function CatalogueAdminPage() {
     setReady(body.ready !== false);
     setRequests(Array.isArray(body.requests) ? body.requests : []);
     setReviews(Array.isArray(body.reviews) ? body.reviews : []);
-    setTcgdex(body.tcgdex ?? { ready: false });
+    const status = body.tcgdex ?? { ready: false };
+    setTcgdex(status);
+    if (Array.isArray(status.languages)) setChosen(status.languages.filter((item: LanguageStatus) => item.selected).map((item: LanguageStatus) => item.code));
   }
 
   useEffect(() => {
@@ -129,11 +149,12 @@ export default function CatalogueAdminPage() {
         const body = await response.json();
         if (!response.ok) throw new Error(body.error || "The Pokémon catalogue could not be imported.");
         if (body.ready === false) throw new Error("The Pokémon catalogue tables are not in the database yet.");
+        const language = body.language ? `${body.language}: ` : "";
         setReport(body.done
-          ? `English Pokémon sets are cached. ${body.setsDone ?? 0} sets.`
-          : `${body.setsDone ?? 0} of ${body.setsTotal ?? 0} English sets cached.`);
+          ? `Selected Pokémon sets are cached. ${body.setsDone ?? 0} sets.`
+          : `${language}${body.setsDone ?? 0} of ${body.setsTotal ?? 0} selected sets cached.`);
+        if (body.error) throw new Error(body.error);
         if (body.done) break;
-        if (body.error && !body.imported) throw new Error(body.error);
       }
       await load(token);
     } catch (importError) {
@@ -141,6 +162,36 @@ export default function CatalogueAdminPage() {
     } finally {
       setImporting(false);
     }
+  }
+
+  async function catalogueAction(action: string, extra: Record<string, unknown> = {}) {
+    setError("");
+    const response = await fetch("/api/admin/catalogue", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ action, ...extra })
+    });
+    const body = await response.json();
+    if (!response.ok) {
+      setError(body.error || "That could not be saved.");
+      return;
+    }
+    setReport(action === "tcgdex-pause" ? "Import paused. Progress was kept." : action === "tcgdex-resume" ? "Import can continue from the saved set." : "Catalogue selection saved. Nothing was imported yet.");
+    await load(token);
+  }
+
+  async function showSets(code: string) {
+    setError("");
+    const response = await fetch(`/api/admin/catalogue?sets=${encodeURIComponent(code)}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+    const body = await response.json();
+    if (!response.ok) {
+      setError(body.error || "Those sets could not be loaded.");
+      return;
+    }
+    const rows = Array.isArray(body.sets) ? body.sets as SetChoice[] : [];
+    setSetCode(code);
+    setSets(rows);
+    setPickedSets(rows.filter((row) => row.selected).map((row) => row.id));
   }
 
   function reviewName(review: ReviewRow) {
@@ -154,18 +205,63 @@ export default function CatalogueAdminPage() {
         <div>
           <p className="desk-kicker">GrandmasterTCG</p>
           <h1>Catalogue</h1>
-          <p>Approve a missing card, link an exact set and collector number, or cache the English Pokémon cards from TCGdex.</p>
-          <p>Pokémon card data is from <a href="https://tcgdex.dev">TCGdex</a> under the MIT Licence. Copyright (c) 2021 TCGdex. GrandmasterTCG is not produced, endorsed, or affiliated with Nintendo, The Pokémon Company, or TCGdex.</p>
+          <p>Approve a missing card, link an exact set and collector number, or import selected Pokémon languages and sets from TCGdex.</p>
+          <p>Pokémon card text is from <a href="https://tcgdex.dev">TCGdex</a> under the MIT Licence. Copyright (c) 2021 TCGdex. That licence does not cover card artwork, and a hotlink is not permission to display it. Pictures stay hidden until artwork permission is confirmed. GrandmasterTCG is not produced, endorsed, or affiliated with Nintendo, The Pokémon Company, or TCGdex.</p>
         </div>
         <div className="desk-actions">
           <a href="/admin">Transactions</a>
-          <button type="button" onClick={importPokemon} disabled={importing}>{importing ? "Importing…" : "Import Pokémon cards"}</button>
+          <button type="button" onClick={importPokemon} disabled={importing || tcgdex.busy}>{importing ? "Importing…" : "Import selected sets"}</button>
+          <button type="button" onClick={() => catalogueAction("tcgdex-pause")}>Pause imports</button>
           <button type="button" onClick={() => act("preview")}>Preview matches</button>
           <button type="button" onClick={() => act("apply")}>Link exact matches</button>
         </div>
       </header>
       {!ready && <p className="desk-empty">The catalogue tables are not in the database yet.</p>}
-      {tcgdex.ready && <p className="desk-empty">{tcgdex.cards ?? 0} Pokémon printings cached. {tcgdex.setsDone ?? 0} of {tcgdex.setsTotal ?? 0} English sets finished.{tcgdex.lastError ? ` Last problem: ${tcgdex.lastError}` : ""}</p>}
+      {tcgdex.ready && (
+        <section className="desk-table">
+          <h2>Pokémon languages</h2>
+          <p className="desk-empty">{tcgdex.paused ? "All imports are paused. " : ""}{tcgdex.busy ? "An import is running. " : ""}{tcgdex.lastError ? `Last problem: ${tcgdex.lastError}` : "No import error."}</p>
+          {(tcgdex.languages ?? []).map((item) => (
+            <article key={item.code}>
+              <div>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={chosen.includes(item.code)}
+                    onChange={(event) => setChosen(event.target.checked ? [...chosen, item.code] : chosen.filter((code) => code !== item.code))}
+                  />
+                  {item.language}
+                </label>
+                <span>{item.availableCards.toLocaleString("en-GB")} available · {item.importedCards.toLocaleString("en-GB")} imported · {item.availableSets.toLocaleString("en-GB")} sets</span>
+                <span>{item.setsDone} of {item.setsTotal} selected sets finished{item.paused ? " · paused" : ""}</span>
+                <span>{item.lastSuccess ? `Last success ${new Date(item.lastSuccess).toLocaleString("en-GB")}` : "No successful update yet"}{item.lastError ? ` · ${item.lastError}` : ""}</span>
+              </div>
+              <div>
+                <button type="button" onClick={() => catalogueAction("tcgdex-refresh", { languages: [item.code] })}>Refresh counts</button>
+                <button type="button" onClick={() => showSets(item.code)}>Choose sets</button>
+                {item.paused ? <button type="button" onClick={() => catalogueAction("tcgdex-resume", { code: item.code })}>Resume</button> : <button type="button" onClick={() => catalogueAction("tcgdex-pause", { code: item.code })}>Pause</button>}
+              </div>
+            </article>
+          ))}
+          <button type="button" onClick={() => catalogueAction("tcgdex-select", { languages: chosen })}>Save language selection</button>
+          {setCode && (
+            <div>
+              <h3>{setCode} sets</h3>
+              {sets.length === 0 ? <p className="desk-empty">Refresh this language before choosing sets.</p> : sets.map((set) => (
+                <label key={set.id}>
+                  <input
+                    type="checkbox"
+                    checked={pickedSets.includes(set.id)}
+                    onChange={(event) => setPickedSets(event.target.checked ? [...pickedSets, set.id] : pickedSets.filter((id) => id !== set.id))}
+                  />
+                  {set.name} · {set.card_count} cards{set.synced_at ? " · cached" : set.next_index ? ` · paused at card ${set.next_index}` : ""}
+                </label>
+              ))}
+              <button type="button" onClick={() => catalogueAction("tcgdex-select", { languages: chosen.includes(setCode) ? chosen : [...chosen, setCode], sets: { code: setCode, ids: pickedSets } })}>Save set selection</button>
+            </div>
+          )}
+        </section>
+      )}
       {report && <p className="desk-empty" role="status">{report}</p>}
       {error && <p className="desk-error" role="alert">{error}</p>}
       <section className="desk-table">

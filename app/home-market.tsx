@@ -789,8 +789,8 @@ export default function HomeMarket({ initial = null }: { initial?: HomeInitial |
                 <button onClick={resetFilters}>Clear filters</button>
               </div>
             ) : view === "list" ? (
-              <div className="mk-table" role="table">
-                <div className="mk-row mk-head" role="row">
+              <div className="mk-table">
+                <div className="mk-row mk-head">
                   <span>Card</span><span>Set</span><span>Sellers</span><span>Stock</span><span>From</span><span />
                 </div>
                 {groups.map((group) => (

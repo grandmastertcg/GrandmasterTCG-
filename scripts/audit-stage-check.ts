@@ -1,5 +1,9 @@
 import { parseBatchCsv } from "../lib/batch-csv";
 import { catalogueSlug, explicitLanguage, identityKey, identityParts, providerLanguage } from "../lib/catalogue";
+import { CATALOGUE_DATABASE_BUDGET_BYTES, catalogueHasRoom, cataloguePrintingCeiling } from "../lib/catalogue-capacity";
+import { canRetireMissingCards, importStillHoldsLock } from "../lib/catalogue-sync";
+import { catalogueCardFields, cardPrintings, displayableImage, TCGDEX_ARTWORK_DISPLAY_PERMITTED } from "../lib/tcgdex";
+import { tcgdexCode } from "../lib/tcgdex-languages";
 import { languageReviewReason, listingBelongsOnCard, planCatalogueLanguageMigration } from "../lib/catalogue-language";
 import { chartableBuckets, groupSales, saleFacts } from "../lib/price-history";
 import { PRIVATE_PATHS, publicSitemap, robotsPolicy } from "../lib/indexing";
@@ -56,6 +60,24 @@ assert(explicitLanguage("Pokémon", "ENG") === "English" && explicitLanguage("Po
 assert(providerLanguage("tcgdex", "tcgdex:en:base1-58:normal") === "English", "The TCGdex id is the language source.");
 assert(providerLanguage("tcgdex", "tcgdex:ja:card:normal") === "Japanese" && providerLanguage("tcgdex", "tcgdex:zh-cn:card:normal") === "Simplified Chinese", "Known provider prefixes keep their language.");
 assert(providerLanguage("tcgdex", "tcgdex:zh:card:normal") === null, "A zh provider id without a script stays unknown.");
+assert(providerLanguage("tcgdex", "tcgdex:id:card:normal") === "Indonesian" && providerLanguage("tcgdex", "tcgdex:th:card:normal") === "Thai", "Indonesian and Thai stay on their own codes.");
+assert(providerLanguage("tcgdex", "tcgdex:pt-br:card:normal") === null, "The Pocket pt-br code is not the Brazilian paper catalogue.");
+assert(tcgdexCode("Chinese") === null && tcgdexCode("Klingon") === null && tcgdexCode("zh-hans") === "zh-cn", "Unknown languages are not searched as English.");
+assert(tcgdexCode("Brazilian Portuguese") === "pt" && tcgdexCode("ja") === "ja" && tcgdexCode("Traditional Chinese") === "zh-tw", "Shop names use the TCGdex path codes.");
+const priced = catalogueCardFields({
+  id: "base1-4",
+  localId: "4",
+  name: "Charizard",
+  rarity: "Rare",
+  image: "https://assets.tcgdex.net/en/base/base1/4",
+  variants: { firstEdition: true, holo: true, normal: false, reverse: false },
+  pricing: { cardmarket: { avg: 100 } }
+} as never, { id: "base1", name: "Base Set", releaseDate: "1999-01-09" }, "en");
+assert(priced.length === 2 && priced.every((row) => !("pricing" in row) && !("price" in row)), "Catalogue rows do not store TCGdex prices.");
+assert(priced.map((row) => row.finish).sort().join("|") === "|Holofoil" && priced.some((row) => row.edition === "1st Edition"), "Finish and edition stay on separate printings.");
+assert(new Set(priced.map((row) => row.source_id)).size === 2 && priced.every((row) => row.source_id.startsWith("tcgdex:en:base1-4:")), "Each printing keeps its own English id.");
+assert(cardPrintings({ id: "sv1-1", name: "Rowlet" }, "ja")[0].sourceId === "tcgdex:ja:sv1-1:base", "A Japanese card is not stored under the English id.");
+assert(catalogueCardFields({ id: "ja-1", localId: "001", name: "フシギダネ", variants: { normal: true } }, { id: "PMCG1", name: "拡張パック" }, "ja")[0].language === "Japanese", "The Japanese endpoint keeps the Japanese name and language.");
 assert(providerLanguage(null, null) === null, "A manual card has no provider language.");
 assert(!catalogueSlug(printing).includes("english"), "A card with no language keeps a slug without a language segment.");
 assert(catalogueSlug({ ...printing, language: "Japanese" }).includes("japanese"), "A new Japanese card gets its own slug.");
@@ -78,5 +100,17 @@ const unlabelled = parseBatchCsv("name,price,image\nPikachu,1.00,https://example
 assert(unlabelled.cards[0]?.language === null, "A CSV row with no language must not be stored as English.");
 const labelled = parseBatchCsv("name,price,image,language\nPikachu,1.00,https://example.com/a.jpg,Japanese", "Pokémon", "English");
 assert(labelled.cards[0]?.language === "Japanese", "A Japanese CSV row stays Japanese.");
+assert(canRetireMissingCards({ cards: [{ id: "a" }], cardCount: { total: 2 } }, false) === false, "A short set list must not retire cards.");
+assert(canRetireMissingCards({ cards: [{ id: "a" }, { id: "b" }], cardCount: { total: 2 } }, true) === false, "A failed card read must not retire cards.");
+assert(canRetireMissingCards({ cards: [{ id: "a" }], cardCount: {} }, false) === false, "A set with no claimed total must not retire cards.");
+assert(canRetireMissingCards({ cards: [{ id: "a" }, { id: "b" }], cardCount: { total: 2 } }, false) === true, "A complete set list may retire cards that left the set.");
+assert(catalogueHasRoom(0, 1, 1024 * 1024) === true, "An empty catalogue in a small database has room for one printing.");
+assert(catalogueHasRoom(cataloguePrintingCeiling(), 1, 1024 * 1024) === false, "The import stops before the estimated rows use the reserved database space.");
+assert(catalogueHasRoom(0, 1, CATALOGUE_DATABASE_BUDGET_BYTES - 1024) === false, "A database that is already near the budget stops the import even when few catalogue rows exist.");
+assert(importStillHoldsLock("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa") === false, "An expired worker must not write after another worker takes the lock.");
+assert(importStillHoldsLock("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa") === true, "The worker that still owns the lock may continue.");
+assert(TCGDEX_ARTWORK_DISPLAY_PERMITTED === false, "Artwork stays hidden until permission is confirmed.");
+assert(displayableImage("https://assets.tcgdex.net/en/base/base1/4/low.webp") === null, "A TCGdex picture address is not shown.");
+assert(displayableImage("https://example.com/seller.jpg") === "https://example.com/seller.jpg", "A seller photograph still shows.");
 
 console.log("audit stage checks passed");

@@ -114,7 +114,7 @@ export const SALE_GAMES = [
 ] as const;
 
 export const GAME_LANGUAGES: Partial<Record<(typeof SALE_GAMES)[number], readonly string[]>> = {
-  "Pokémon": ["English", "Japanese", "Chinese", "Korean", "French", "German"],
+  "Pokémon": ["English", "Japanese", "Traditional Chinese", "Simplified Chinese", "Korean", "French", "German", "Spanish", "Italian", "Portuguese", "Indonesian", "Thai", "Chinese"],
   "Magic: The Gathering": ["English", "Japanese"],
   "Yu-Gi-Oh!": ["English", "Japanese"],
   "One Piece": ["English", "Japanese"],

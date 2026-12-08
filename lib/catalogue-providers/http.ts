@@ -1,3 +1,6 @@
+import { decideRateFailure } from "@/lib/rate-limit";
+import { supabaseAdmin } from "@/lib/supabase";
+
 const buckets = new Map<string, number[]>();
 let tail = Promise.resolve();
 
@@ -21,6 +24,31 @@ async function takeSlot(provider: string) {
   buckets.set(provider, recent);
 }
 
+/** One database counter for every import worker. A second process cannot keep its own allowance of 30. */
+export async function sharedProviderSlot(provider: string) {
+  let data: unknown;
+  let error: { message: string } | null = null;
+  try {
+    const result = await supabaseAdmin().rpc("rate_limit_take", {
+      p_bucket: `provider:${provider}`.slice(0, 200),
+      p_maximum: 30,
+      p_window_seconds: 60
+    });
+    data = result.data;
+    error = result.error;
+  } catch (caught) {
+    const message = caught instanceof Error ? caught.message : "";
+    if (message.includes("Supabase environment variables are not configured.")) return;
+    throw caught;
+  }
+  if (error) {
+    if (decideRateFailure(error.message) === "allow") return;
+    throw new Error("The card provider is busy. Try again in a moment.");
+  }
+  const row = (Array.isArray(data) ? data[0] : data) as { allowed?: boolean } | null;
+  if (!row || row.allowed !== true) throw new Error("The card provider is busy. Try again in a moment.");
+}
+
 export function pace(provider: string) {
   const run = tail.then(() => takeSlot(provider));
   tail = run.then(() => undefined, () => undefined);
@@ -32,6 +60,7 @@ export async function providerFetch<T>(provider: string, url: string): Promise<T
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
       await pace(provider);
+      await sharedProviderSlot(provider);
       const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(8000) });
       if (response.status === 404) throw new Error("That card was not found.");
       if (response.status === 429 || response.status >= 500) {

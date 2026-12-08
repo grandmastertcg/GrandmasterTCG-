@@ -49,7 +49,7 @@ export default function TermsPage() {
 
       <h2>Sets and languages</h2>
       <p>The sell form lists trading-card games and sports cards. Football on the shop means association football. Where the shop has a set list for that game, you choose the set from the list, or you type a set that is not in the list. Where the shop has no list, you type the set. The list is the published names the shop had when it was last updated. It is not a promise that every future set is already there.</p>
-      <p>If the game has a language choice, the language on the listing is the language of the card. Choosing a language shows only the sets marked for that language. A set with no language in its name is treated as English. A Japanese, Chinese, Korean, French or German printing uses the matching language, and its set name shows that language.</p>
+      <p>If the game has a language choice, the language on the listing is the language of the card. Choosing a language shows only the sets marked for that language. A set with no language in its name is treated as English. Japanese, Traditional Chinese, Simplified Chinese, Korean, French, German, Spanish, Italian, Portuguese, Indonesian and Thai are separate choices. Portuguese on the shop is the Brazilian catalogue. A listing marked only Chinese is not Traditional Chinese, Simplified Chinese, or English.</p>
 
       <h2>Batch uploads and SKUs</h2>
       <p>You can list many cards from one CSV file. Prices in the file are read as pounds, and each row needs a front photo link. The cards in one file can add up to more than £2,500. A single card over £2,500 is left out, and the other cards in the file are still listed.</p>

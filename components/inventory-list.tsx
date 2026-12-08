@@ -12,7 +12,7 @@ export function InventoryList({ groups, page, total, path }: { groups: MarketGro
     <>
       <p>{total} {total === 1 ? "listing" : "listings"}</p>
       {groups.length === 0 ? <p>No listings are for sale in this category.</p> : (
-        <div className="mk-table" role="table">
+        <div className="mk-table">
           {groups.map((group) => (
             <article key={group.key} className="mk-row">
               <div className="mk-identity">

@@ -1,6 +1,6 @@
 # GrandmasterTCG production audit
 
-Updated 7 December 2026. The security migration, catalogue language migration, Stripe webhook event tracking, request limits, marketplace search, and the public game, set, and listing pages are live. This does not claim that every legal or payment question is settled, and it does not claim that Google has indexed the site.
+Updated 8 December 2026. The security migration, catalogue language migration, Stripe webhook event tracking, request limits, marketplace search, and the public game, set, and listing pages are live. The multilingual catalogue work below is local only and has not been deployed. This does not claim that every legal or payment question is settled, and it does not claim that Google has indexed the site.
 
 ## Production security
 
@@ -267,10 +267,84 @@ Next.js puts the title, description, and canonical link in the first `<head>` fo
 
 Live mobile Lighthouse, using the production shop, measured the homepage at performance 99, accessibility 95, best practices 100, and SEO 100. Largest Contentful Paint was 1.1 seconds, Cumulative Layout Shift was 0, and Total Blocking Time was 10 ms. The same lab run on one listing page measured 100 in all four categories, with Largest Contentful Paint at 0.8 seconds, Cumulative Layout Shift at 0, and Total Blocking Time at 10 ms. Interaction to Next Paint is not part of either lab run. The homepage accessibility deduction is `role="table"` on the market list, whose children are articles rather than rows. A 390-pixel-wide layout of the homepage does not overflow horizontally. Homepage first-load JavaScript remains 184 kB. Security headers are unchanged.
 
+## Multilingual catalogue, local
+
+Phase 5 is prepared on this machine and is not on the live shop. No production SQL was applied, no catalogue card was imported into the live database, and none of the 44 pending reviews was approved, dismissed, or linked. Listings, prices, stock, photographs, commission, postage, and payouts were not changed. Stripe was not changed. DNS was not changed.
+
+The twelve catalogue languages are English `en`, Japanese `ja`, Traditional Chinese `zh-tw`, Simplified Chinese `zh-cn`, Korean `ko`, French `fr`, German `de`, Spanish `es`, Italian `it`, Portuguese `pt` (the Brazilian paper catalogue), Indonesian `id`, and Thai `th`. A blank search still uses the English endpoint. `Chinese`, `zh`, `pt-br`, and any other unknown value do not become English. Pokémon TCG Pocket, `pt-pt`, Dutch, Polish, and Russian are not connected. Prices and marketplace ids are not stored.
+
+### Set migration
+
+`supabase/catalogue-sets-language.sql` adds `language` to `catalogue_sets`, fills existing rows with `en`, and replaces the primary key with `(language, id)`, so English `base1` and French `base1` can both exist. It adds `selected` on each set, a pause flag and a single-flight lock on `catalogue_sync`, and `catalogue_import_languages`. Every language starts paused and unselected, so applying the file does not start an import. The new table has row-level security and is granted to `service_role` only. The local PGlite test inserted English `base1` with its cursor at card 40, applied the migration, inserted Japanese `base1`, and both rows remained. The same test ran `supabase/permission-audit.sql` successfully. `supabase/catalogue-sets-language-rollback.sql` refused while the Japanese row existed and, after that row was removed, restored the English-only primary key without deleting the English set. It does not delete catalogue cards, listings, prices, stock, photos, orders, or reviews.
+
+`supabase/catalogue-more-languages.sql` remains a function-only change. It teaches `catalogue_language` and `market_language` the Indonesian, Thai, and Brazilian Portuguese aliases. It does not rewrite rows. It is tested locally and is not on the live database. Indonesian and Thai catalogue writes fail the live identity guard until it is applied.
+
+### Import behaviour
+
+The batch importer now walks only languages an administrator has selected and resumed, and only the sets selected for that language. It saves its place after each slice of eight cards. The existing provider pace is 30 requests a minute, with three attempts. A second import cannot take the lock while the first lock is under three minutes old. A lock older than that can be recovered. The same provider id or identity key is not inserted twice. `retireMissing` runs only when the provider returned every card it claimed and no card read failed. An empty list, a short list, a missing total, or a failed card read leaves existing cards in place and does not mark the set finished. The scheduled catalogue route still has no rate limit. With nothing selected, a run finishes without reading cards.
+
+The administrator catalogue screen lists each language with available cards, imported cards, available sets, selected-set progress, the last successful update, and the last error. An administrator can refresh counts, choose languages and sets, pause one language or every import, and resume later. Saving a selection does not import cards. Preview, apply, approve, and dismiss are still separate actions and were not used.
+
+### Pilot and storage
+
+The pilot used a separate local database, not the live shop. It read TCGdex on 8 December 2026 and stored only the permitted fields.
+
+- English set `bog`: the first 8 cards became 8 English printings.
+- Japanese set `PMCG1`: the first 8 cards became 8 Japanese printings. The two languages stayed in separate rows.
+- Importing those cards a second time did not add rows.
+- Japanese card `PMCG3-001` has no picture. Its stored image address is null.
+- English `base1-4` Charizard produced two printings, Holofoil and 1st Edition, with source ids `tcgdex:en:base1-4:holo` and `tcgdex:en:base1-4:firstEdition` and two different identity keys. No price was stored.
+- An empty or short card list does not satisfy the retire check.
+
+Storage, including indexes:
+
+- PGlite, 2,016 rows and the btree indexes: 1,449,984 bytes, 720 bytes per printing. That build could not create `pg_trgm`.
+- Local Postgres 17.12 database `gmphase5pilot`, 2,000 distinct printings, the same btree indexes, and the name trigram index: table 557,056 bytes, indexes 761,856 bytes, total 1,351,680 bytes, 676 bytes per printing.
+
+The safeguard uses the higher figure, 720 bytes. Its planning budget is 500 MB, with 256 MB reserved for listings, orders, security records, and growth. That leaves room for 355,350 printings. One printing for each of the 165,930 available card records is about 114 MB. Two printings for every record is about 228 MB and still fits. A third printing for every record would be refused before the reserved space is used. These are local measurements, not a reading of the live Supabase disk, and the 500 MB figure is a planning cap rather than a claim about the current plan. The import stops when the next batch would pass 355,350 printings.
+
+The 16-card pilot was one printing per card. Charizard shows that some cards are two. The import does not assume a ratio. It counts stored printings.
+
+### Review suggestions
+
+The public product list still reports 44 groups. A local script compared each listing title with the English TCGdex set list. All 44 match one card by set name and collector number: Destined Rivals is `sv10` and Ascended Heroes is `me02.5`. The suggestions are in `scripts/catalogue-review-suggestions.json`. `applied` is false. No catalogue id was written, and no review was approved, dismissed, or linked.
+
+### Shop checks
+
+Seller listing creation still requires a language from that game’s list. A CSV row with a language keeps that language, and a row without one stays unknown. English and Japanese offers do not share a marketplace group. Offer pagination, price history, catalogue URLs, and the sitemap rules are covered by the existing checks, which passed again. Catalogue card pages keep their URLs. TCGdex pictures are not shown: `TCGDEX_ARTWORK_DISPLAY_PERMITTED` is false, and `displayableImage` returns null for `assets.tcgdex.net`. Seller photographs on other addresses still show. The card page says the picture is hidden because the MIT licence does not cover Pokémon artwork and a hotlink is not permission to display it.
+
+The MIT licence covers the TCGdex database text, Copyright (c) 2021 TCGdex. It does not grant commercial rights to Pokémon artwork. TCGdex attributes that artwork to The Pokémon Company. Storing an image address is a reference. Displaying the picture needs a separate permission, which is not confirmed. Seller-uploaded photographs are the seller’s own files and are unchanged.
+
+### Homepage and Search Console
+
+`role="table"` was removed from the homepage market list and the inventory list. Their children are articles, so the table role was invalid. The production build no longer contains that role. The live homepage still has the old markup until this local work is deployed, so the live accessibility score of 95 is unchanged.
+
+A signed-in Google account can open Search Console and still has no property. The URL-prefix form was opened for `https://grandmastertcg.co.uk`. The domain tab, which requires DNS, was not submitted. One attempt sent an empty address and Google rejected it as an invalid site URL. No property was created. The verification step was not reached, so no HTML tag was added to the site and DNS was not changed. Completing verification still needs a later approval to place Google’s HTML check on the site, or another method that does not use DNS.
+
+### Checks
+
+Passed locally on 8 December 2026: `scripts/audit-stage-check.ts`, `scripts/catalogue-more-languages-db-test.ts`, `scripts/catalogue-sets-language-db-test.ts`, `scripts/catalogue-language-db-test.ts`, `scripts/security-phase-check.ts`, `scripts/stripe-events-check.ts`, `scripts/permission-audit.ts`, `scripts/security-grants-db-test.ts`, `scripts/market-query-check.ts`, and `scripts/seo-check.ts`. `tsc --noEmit` passed. `next build` passed on Next.js 15.5.29. Homepage first-load JavaScript remains 184 kB.
+
+### Files
+
+Changed: `app/account/page.tsx`, `app/admin/catalogue/page.tsx`, `app/api/admin/catalogue/route.ts`, `app/api/catalogue/import/route.ts`, `app/api/catalogue/route.ts`, `app/card/[slug]/card-screen.tsx`, `app/home-market.tsx`, `app/terms/page.tsx`, `components/inventory-list.tsx`, `lib/catalog.ts`, `lib/catalogue-providers/tcgdex.ts`, `lib/catalogue-providers/types.ts`, `lib/catalogue-save.ts`, `lib/language-normalise.ts`, `lib/tcgdex-import.ts`, `lib/tcgdex.ts`, `licenses/TCGdex-MIT.txt`, `scripts/audit-stage-check.ts`.
+
+Added: `lib/catalogue-capacity.ts`, `lib/catalogue-sync.ts`, `lib/tcgdex-languages.ts`, `scripts/catalogue-more-languages-db-test.ts`, `scripts/catalogue-pilot.ts`, `scripts/catalogue-review-suggestions.ts`, `scripts/catalogue-review-suggestions.json`, `scripts/catalogue-sets-language-db-test.ts`, `scripts/catalogue-storage.sql`, `scripts/catalogue-storage.ts`, `supabase/catalogue-more-languages.sql`, `supabase/catalogue-sets-language.sql`, `supabase/catalogue-sets-language-rollback.sql`.
+
+### Deployment order, after approval
+
+1. Deploy the application first. The new importer looks for the language columns. Until the migration exists it stops with an error and does not retire cards. The scheduled import finds nothing selected, so it does not download the catalogue.
+2. Run `supabase/catalogue-sets-language.sql` once. Do not re-run `tcgdex.sql`, `catalogue-language.sql`, or `market-search.sql`.
+3. Run `supabase/catalogue-more-languages.sql` once, before any Indonesian or Thai card is written.
+4. Leave every language paused. Do not import the full catalogue as part of deployment. An administrator selects languages and sets afterwards, and the 355,350 printing ceiling remains in force.
+5. Do not approve the 44 suggestions as part of deployment.
+
+Rollback, if the new import must be removed: deploy the previous application first and confirm it is no longer writing set rows. Then run `supabase/catalogue-sets-language-rollback.sql`. It refuses while any non-English set row exists, and it does not delete cards or listings. Restoring the previous `catalogue_language` and `market_language` functions is a `CREATE OR REPLACE` of the definitions that are already live. Do not re-run `catalogue-language.sql` or `market-search.sql` to do that. Do not drop listings, orders, or photos.
+
 ## Remaining priorities
 
 - Ask a data-protection adviser about the earlier public read of business seller details.
 - Add the legal name and address to the terms when those details are supplied.
-- Import another card language only after a separate decision.
+- Approve the Phase 5 deployment before applying `supabase/catalogue-sets-language.sql` and `supabase/catalogue-more-languages.sql`. Neither file is on the live database.
 - Keep running `supabase/permission-audit.sql` after each shop migration.
-- Add the Search Console URL-prefix property when the HTML verification method is approved. Do not change DNS for it.
+- Finish the Search Console URL-prefix property for `https://grandmastertcg.co.uk` when an HTML check can be placed on the site. Do not change DNS for it.

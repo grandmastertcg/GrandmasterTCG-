@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { PRODUCT_TYPES, fold } from "@/lib/catalogue";
 import { searchProviders } from "@/lib/catalogue-providers";
+import { sourceCardId } from "@/lib/tcgdex";
+import { tcgdexCode } from "@/lib/tcgdex-languages";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { marketplaceQuery } from "@/lib/search-text";
 import { supabaseAdmin } from "@/lib/supabase";
@@ -8,10 +10,7 @@ import { supabaseAdmin } from "@/lib/supabase";
 const columns = "id,game,name,set_name,set_code,card_number,rarity,finish,edition,product_type,image_url,slug,source,source_id,language";
 
 function cardKey(sourceId: string | null) {
-  if (!sourceId?.startsWith("tcgdex:en:")) return "";
-  const body = sourceId.slice("tcgdex:en:".length);
-  const split = body.lastIndexOf(":");
-  return split >= 0 ? body.slice(0, split) : body;
+  return sourceCardId(sourceId);
 }
 
 export async function GET(request: NextRequest) {
@@ -55,8 +54,9 @@ export async function GET(request: NextRequest) {
   const known = new Set(local.map((card) => cardKey("source_id" in card && typeof card.source_id === "string" ? card.source_id : null)));
   let remoteError = "";
   let remote: Awaited<ReturnType<typeof searchProviders>>["cards"] = [];
-  if ((!game || game === "Pokémon") && (!language || language === "English")) {
-    const provider = await searchProviders({ game: game || "Pokémon", name: name || query, setName, number });
+  const catalogueCode = tcgdexCode(language, true);
+  if ((!game || game === "Pokémon") && catalogueCode) {
+    const provider = await searchProviders({ game: game || "Pokémon", name: name || query, setName, number, language: catalogueCode === "en" && !language ? "English" : language });
     remote = provider.cards.filter((card) => !card.cardId || !known.has(card.cardId));
     remoteError = provider.error;
   }

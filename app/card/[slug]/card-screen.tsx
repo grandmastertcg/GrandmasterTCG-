@@ -5,7 +5,7 @@ import { gbp, saleCondition, type Product } from "@/lib/catalog";
 import { chartableBuckets, type CompletedSale } from "@/lib/price-history";
 import { bundleSize, parcelQuote } from "@/lib/shipping";
 import { PostageRates } from "@/components/postage-rates";
-import { tcgdexImage } from "@/lib/tcgdex";
+import { displayableImage, tcgdexImage } from "@/lib/tcgdex";
 
 type Offer = Product & { completed_parcels?: number };
 type Sale = CompletedSale;
@@ -139,13 +139,13 @@ export function CardScreen({ slug, initial = null }: { slug: string; initial?: {
         {card && (
           <>
             <section className="mk-hero mk-card-hero">
-              {card.image_url ? <img className="mk-face is-large" src={card.image_url.includes("assets.tcgdex.net") ? tcgdexImage(card.image_url, "high") ?? card.image_url : card.image_url} alt={`${card.name}${card.set_name ? `, ${card.set_name}` : ""}${card.card_number ? `, ${card.card_number}` : ""}`} fetchPriority="high" /> : <span className="mk-face is-large" aria-hidden>{card.game.slice(0, 2)}</span>}
+              {displayableImage(card.image_url) ? <img className="mk-face is-large" src={card.image_url?.includes("assets.tcgdex.net") ? tcgdexImage(card.image_url, "high") ?? card.image_url : card.image_url!} alt={`${card.name}${card.set_name ? `, ${card.set_name}` : ""}${card.card_number ? `, ${card.card_number}` : ""}`} fetchPriority="high" /> : <span className="mk-face is-large" aria-hidden>{card.game.slice(0, 2)}</span>}
               <div>
                 <p className="mk-kicker">{card.game} · {card.product_type}</p>
                 <h1>{card.name}</h1>
                 <p>{[card.set_name, card.set_code, card.card_number, card.rarity, card.language, card.finish, card.edition].filter(Boolean).join(" · ")}</p>
                 {card.release_date && <p>Released {card.release_date}</p>}
-                {card.image_url?.includes("assets.tcgdex.net") && <p className="mk-fine">Card data and this picture: <a href="https://tcgdex.dev">TCGdex</a>, MIT Licence. Copyright (c) 2021 TCGdex. Not affiliated with Nintendo or The Pokémon Company.</p>}
+                {card.image_url?.includes("assets.tcgdex.net") && <p className="mk-fine">Card text: <a href="https://tcgdex.dev">TCGdex</a>, MIT Licence. Copyright (c) 2021 TCGdex. The picture is not shown. The MIT licence does not cover Pokémon artwork, and a hotlink is not permission to display it. Not affiliated with Nintendo or The Pokémon Company.</p>}
                 <p>{low == null ? "No copies are for sale." : `From ${gbp(low)} · ${sellers} seller${sellers === 1 ? "" : "s"} · ${stock} in stock`}</p>
               </div>
             </section>

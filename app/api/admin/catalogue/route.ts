@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { catalogueSlug, explicitLanguage, fold, identityKey, PRODUCT_TYPES, type ProductType } from "@/lib/catalogue";
 import { SALE_GAMES } from "@/lib/catalog";
 import { matchCatalogue } from "@/lib/catalogue-match";
-import { importTcgdexBatch } from "@/lib/tcgdex-import";
+import { catalogueImportStatus, catalogueSets, importTcgdexBatch, pauseCatalogue, refreshCatalogueLanguages, resumeCatalogue, setCatalogueSelection } from "@/lib/tcgdex-import";
+import { TCGDEX_LANGUAGES, type TcgdexCode } from "@/lib/tcgdex-languages";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { marketplaceQuery } from "@/lib/search-text";
 import { userFromRequest } from "@/lib/require-user";
@@ -49,24 +50,38 @@ export async function GET(request: NextRequest) {
       : found;
     catalogueCards = fallback.data ?? [];
   }
-  const sync = await db.from("catalogue_sync").select("last_run,last_error").eq("id", 1).maybeSingle();
-  const sets = sync.error ? null : await db.from("catalogue_sets").select("id", { count: "exact", head: true }).eq("skipped", false);
-  const done = sync.error ? null : await db.from("catalogue_sets").select("id", { count: "exact", head: true }).eq("skipped", false).not("synced_at", "is", null);
-  const cards = sync.error ? null : await db.from("catalogue_cards").select("id", { count: "exact", head: true }).eq("source", "tcgdex").is("retired_at", null);
+  let tcgdex: Awaited<ReturnType<typeof catalogueImportStatus>> | { ready: false } = { ready: false };
+  try {
+    tcgdex = await catalogueImportStatus();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (!/catalogue_sets|catalogue_sync|catalogue_import_languages|relation|column/.test(message)) {
+      return NextResponse.json({ error: "The catalogue import status could not be loaded." }, { status: 500 });
+    }
+  }
+  const requestedSets = request.nextUrl.searchParams.get("sets") ?? "";
+  const setCode = TCGDEX_LANGUAGES.find((item) => item.code === requestedSets)?.code ?? null;
+  let sets: Awaited<ReturnType<typeof catalogueSets>> = [];
+  if (setCode && tcgdex.ready) {
+    try {
+      sets = await catalogueSets(setCode);
+    } catch {
+      sets = [];
+    }
+  }
   return NextResponse.json({
     ready: true,
     requests: requests.data ?? [],
     reviews: reviews.data ?? [],
     catalogueCards,
-    tcgdex: sync.error ? { ready: false } : {
-      ready: true,
-      lastRun: sync.data?.last_run ?? null,
-      lastError: sync.data?.last_error ?? null,
-      setsDone: done?.count ?? 0,
-      setsTotal: sets?.count ?? 0,
-      cards: cards?.count ?? 0
-    }
+    tcgdex,
+    sets
   });
+}
+
+function languageCode(value: unknown): TcgdexCode | null {
+  const code = String(value ?? "");
+  return TCGDEX_LANGUAGES.find((item) => item.code === code)?.code ?? null;
 }
 
 export async function POST(request: NextRequest) {
@@ -78,8 +93,33 @@ export async function POST(request: NextRequest) {
   const action = body && typeof body === "object" ? String(body.action ?? "") : "";
   const db = supabaseAdmin();
 
-  if (action === "tcgdex") {
+  if (action === "tcgdex" || action === "tcgdex-pause" || action === "tcgdex-resume" || action === "tcgdex-select" || action === "tcgdex-refresh") {
     try {
+      if (action === "tcgdex-pause") {
+        const code = body.code ? languageCode(body.code) : null;
+        if (body.code && !code) return NextResponse.json({ error: "That language is not in the catalogue." }, { status: 400 });
+        await pauseCatalogue(code ?? undefined);
+        return NextResponse.json({ ok: true });
+      }
+      if (action === "tcgdex-resume") {
+        const code = languageCode(body.code);
+        if (!code) return NextResponse.json({ error: "That language is not in the catalogue." }, { status: 400 });
+        await resumeCatalogue(code);
+        return NextResponse.json({ ok: true });
+      }
+      if (action === "tcgdex-refresh") {
+        const codes = (Array.isArray(body.languages) ? body.languages : []).map((value: unknown) => languageCode(value)).filter((code: TcgdexCode | null): code is TcgdexCode => code !== null);
+        if (!codes.length) return NextResponse.json({ error: "Choose a language to refresh." }, { status: 400 });
+        return NextResponse.json({ ok: true, languages: await refreshCatalogueLanguages(codes) });
+      }
+      if (action === "tcgdex-select") {
+        const languages = (Array.isArray(body.languages) ? body.languages : []).map((value: unknown) => languageCode(value)).filter((code: TcgdexCode | null): code is TcgdexCode => code !== null);
+        const setCode = body.sets ? languageCode(body.sets.code) : null;
+        if (body.sets && !setCode) return NextResponse.json({ error: "That language is not in the catalogue." }, { status: 400 });
+        const ids = Array.isArray(body.sets?.ids) ? body.sets.ids.map((id: unknown) => String(id)).filter((id: string) => id.length > 0 && id.length <= 40) : [];
+        await setCatalogueSelection({ languages, sets: setCode ? { code: setCode, ids } : null });
+        return NextResponse.json({ ok: true });
+      }
       return NextResponse.json(await importTcgdexBatch());
     } catch (error) {
       return NextResponse.json({ error: error instanceof Error ? error.message : "The Pokémon catalogue could not be imported." }, { status: 500 });

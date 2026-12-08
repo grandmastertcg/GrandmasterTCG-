@@ -5,7 +5,7 @@ https://github.com/tcgdex/cards-database
 
 The database is not produced, endorsed, supported or affiliated with Nintendo or The Pokémon Company. GrandmasterTCG is not affiliated with TCGdex, Nintendo, or The Pokémon Company.
 
-Card pictures are loaded from the image addresses TCGdex publishes at assets.tcgdex.net. Those files stay on TCGdex's host. GrandmasterTCG does not store Cardmarket or TCGPlayer prices from TCGdex. A buyer's price is the seller's price.
+Card pictures are loaded from the image addresses TCGdex publishes at assets.tcgdex.net. Those files stay on TCGdex's host. The MIT licence does not grant commercial rights to Pokémon artwork, which TCGdex attributes to The Pokémon Company. GrandmasterTCG does not copy those pictures into its own storage and does not store Cardmarket or TCGPlayer prices from TCGdex. A buyer's price is the seller's price.
 
 MIT License
 

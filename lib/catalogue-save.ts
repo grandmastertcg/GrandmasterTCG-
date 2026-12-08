@@ -1,6 +1,7 @@
 import { catalogueSlug, identityKey } from "@/lib/catalogue";
 import { supabaseAdmin } from "@/lib/supabase";
-import { cardPrintings, isPocketSet, tcgdexImage, tcgdexJson, type TcgdexCard } from "@/lib/tcgdex";
+import { tcgdexCode, type TcgdexCode } from "@/lib/tcgdex-languages";
+import { catalogueCardFields, isPocketSet, releaseDay, tcgdexJson, type TcgdexCard, type TcgdexSet } from "@/lib/tcgdex";
 
 type SavedCard = {
   id: string;
@@ -17,15 +18,9 @@ type SavedCard = {
   source_id: string | null;
 };
 
-type FullCard = TcgdexCard & { set?: { id?: string; name?: string } };
+type FullCard = TcgdexCard & { set?: { id?: string; name?: string; releaseDate?: string; serie?: { id?: string } } };
 
 const inflight = new Map<string, Promise<SavedCard[]>>();
-
-function cardIdOf(sourceId: string) {
-  const body = sourceId.slice("tcgdex:en:".length);
-  const split = body.lastIndexOf(":");
-  return split >= 0 ? body.slice(0, split) : body;
-}
 
 async function rowFor(sourceId: string) {
   const db = supabaseAdmin();
@@ -46,29 +41,41 @@ async function followMerge(row: NonNullable<Awaited<ReturnType<typeof rowFor>>>)
   return { ...target.data, edited_at: null, merged_into: null, retired_at: null };
 }
 
-export async function importTcgdexCard(cardId: string) {
+export async function importTcgdexCard(cardId: string, language?: string | null) {
   const key = cardId.trim();
-  if (!/^[A-Za-z0-9][A-Za-z0-9.-]{0,40}$/.test(key)) throw new Error("That card could not be imported.");
-  const running = inflight.get(key);
+  const code = tcgdexCode(language, true);
+  if (!code) throw new Error("That language is not in the catalogue.");
+  if (!/^[A-Za-z0-9][A-Za-z0-9.!-]{0,40}$/.test(key)) throw new Error("That card could not be imported.");
+  const flight = `${code}:${key}`;
+  const running = inflight.get(flight);
   if (running) return running;
-  const job = writeCard(key).finally(() => inflight.delete(key));
-  inflight.set(key, job);
+  const job = writeCard(key, code).finally(() => inflight.delete(flight));
+  inflight.set(flight, job);
   return job;
 }
 
-async function writeCard(cardId: string): Promise<SavedCard[]> {
+async function writeCard(cardId: string, code: TcgdexCode): Promise<SavedCard[]> {
   const languageColumn = await supabaseAdmin().from("catalogue_cards").select("language").limit(1);
   if (languageColumn.error && /language/.test(languageColumn.error.message)) {
     throw new Error("Apply the catalogue language migration before importing cards.");
   }
-  const card = await tcgdexJson<FullCard>(`/cards/${encodeURIComponent(cardId)}`);
+  const card = await tcgdexJson<FullCard>(`/cards/${encodeURIComponent(cardId)}`, code);
   if (card.id !== cardId) throw new Error("That card could not be imported.");
-  const setCode = card.set?.id || cardIdOf(`tcgdex:en:${card.id}:base`);
-  const setName = card.set?.name || setCode;
-  if (isPocketSet({ id: setCode })) throw new Error("Pokémon TCG Pocket cards are not part of this catalogue.");
+  const setCode = card.set?.id || "";
+  if (!setCode || isPocketSet({ id: setCode, serie: card.set?.serie })) throw new Error("Pokémon TCG Pocket cards are not part of this catalogue.");
+  let release = releaseDay(card.set?.releaseDate);
+  let setName = card.set?.name || setCode;
+  if (!release) {
+    const detail = await tcgdexJson<TcgdexSet>(`/sets/${encodeURIComponent(setCode)}`, code).catch(() => null);
+    if (detail) {
+      release = releaseDay(detail.releaseDate);
+      setName = detail.name || setName;
+      if (isPocketSet(detail)) throw new Error("Pokémon TCG Pocket cards are not part of this catalogue.");
+    }
+  }
   const saved: SavedCard[] = [];
-  for (const printing of cardPrintings(card)) {
-    const current = await rowFor(printing.sourceId);
+  for (const printing of catalogueCardFields(card, { id: setCode, name: setName, releaseDate: release }, code)) {
+    const current = await rowFor(printing.source_id);
     if (current) {
       const followed = await followMerge(current);
       if (!current.merged_into && !current.edited_at && current.retired_at) {
@@ -78,19 +85,20 @@ async function writeCard(cardId: string): Promise<SavedCard[]> {
       continue;
     }
     const fields = {
-      game: "Pokémon",
-      name: card.name.trim(),
-      set_name: setName,
-      set_code: setCode,
-      card_number: String(card.localId ?? "").trim(),
-      rarity: card.rarity?.trim() || null,
+      game: printing.game,
+      name: printing.name,
+      set_name: printing.set_name,
+      set_code: printing.set_code,
+      card_number: printing.card_number,
+      rarity: printing.rarity,
       finish: printing.finish,
       edition: printing.edition,
-      product_type: "single" as const,
-      language: "English",
-      image_url: tcgdexImage(card.image, "low"),
-      source: "tcgdex",
-      source_id: printing.sourceId,
+      product_type: printing.product_type,
+      language: printing.language,
+      image_url: printing.image_url,
+      release_date: printing.release_date,
+      source: printing.source,
+      source_id: printing.source_id,
       retired_at: null
     };
     if (!fields.name || !fields.card_number) continue;
@@ -106,7 +114,7 @@ async function writeCard(cardId: string): Promise<SavedCard[]> {
     const inserted = await supabaseAdmin().from("catalogue_cards").insert({ ...fields, slug, identity_key: identity }).select("id,game,name,set_name,set_code,card_number,rarity,finish,edition,language,image_url,source_id").single();
     if (inserted.error) {
       if (/source_id|identity_key|duplicate/.test(inserted.error.message)) {
-        const again = await rowFor(printing.sourceId);
+        const again = await rowFor(printing.source_id);
         if (again) {
           saved.push(await followMerge(again));
           continue;

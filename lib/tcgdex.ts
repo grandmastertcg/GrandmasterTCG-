@@ -1,9 +1,12 @@
 // Pokémon card text from TCGdex, MIT Licence, Copyright (c) 2021 TCGdex.
-// Commercial use is allowed when the MIT notice stays with the copy.
-// The notice is in licenses/TCGdex-MIT.txt. Pricing fields are never read.
+// The MIT grant covers the database text. It does not grant rights to Pokémon artwork.
+// Pictures stay at the addresses TCGdex publishes. Pricing fields are never read.
+// The notice is in licenses/TCGdex-MIT.txt.
 // TCGdex needs no API key. Future provider keys stay in server environment variables.
 
-const ENDPOINT = "https://api.tcgdex.net/v2/en";
+import { tcgdexLanguage, type TcgdexCode } from "./tcgdex-languages";
+
+const ENDPOINT = "https://api.tcgdex.net/v2";
 
 export type TcgdexSetBrief = {
   id: string;
@@ -55,11 +58,20 @@ export function tcgdexImage(base: string | null | undefined, quality: "low" | "h
   return `${root}/${quality}.webp`;
 }
 
+/** Artwork permission is not confirmed. A TCGdex image address is stored as a reference and is not shown. */
+export const TCGDEX_ARTWORK_DISPLAY_PERMITTED = false;
+
+export function displayableImage(url: string | null | undefined) {
+  if (!url) return null;
+  if (!TCGDEX_ARTWORK_DISPLAY_PERMITTED && url.includes("assets.tcgdex.net")) return null;
+  return url;
+}
+
 export function isPocketSet(set: { id: string; serie?: { id?: string } }) {
   return set.serie?.id === "tcgp" || set.id === "P-A" || /^[AB]\d/.test(set.id);
 }
 
-export function cardPrintings(card: TcgdexCard) {
+export function cardPrintings(card: TcgdexCard, code: TcgdexCode = "en") {
   const flags = card.variants ?? {};
   const present = PRINTINGS.filter((printing) => flags[printing.key] === true);
   const chosen = present.length ? present : [{ key: "base" as const, finish: "", edition: "" }];
@@ -67,11 +79,46 @@ export function cardPrintings(card: TcgdexCard) {
     variant: printing.key,
     finish: printing.finish,
     edition: printing.edition,
-    sourceId: `tcgdex:en:${card.id}:${printing.key}`
+    sourceId: `tcgdex:${code}:${card.id}:${printing.key}`
   }));
 }
 
-export async function tcgdexJson<T>(path: string): Promise<T> {
+export function sourceCardId(sourceId: string | null | undefined) {
+  if (!sourceId?.startsWith("tcgdex:")) return "";
+  const parts = sourceId.split(":");
+  if (parts.length < 4) return "";
+  return parts.slice(2, -1).join(":");
+}
+
+export function releaseDay(value: string | null | undefined) {
+  return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
+}
+
+/** Fields the catalogue is allowed to store. Price, marketplace ids, and attacks are left out. */
+export function catalogueCardFields(card: TcgdexCard, set: { id: string; name: string; releaseDate?: string | null }, code: TcgdexCode) {
+  const language = tcgdexLanguage(code);
+  const name = card.name?.trim() ?? "";
+  const cardNumber = String(card.localId ?? "").trim();
+  return cardPrintings(card, code).map((printing) => ({
+    game: "Pokémon" as const,
+    name,
+    set_name: set.name,
+    set_code: set.id,
+    card_number: cardNumber,
+    rarity: card.rarity?.trim() || null,
+    finish: printing.finish,
+    edition: printing.edition,
+    product_type: "single" as const,
+    language,
+    image_url: tcgdexImage(card.image, "low"),
+    release_date: releaseDay(set.releaseDate),
+    source: "tcgdex" as const,
+    source_id: printing.sourceId,
+    variant: printing.variant
+  })).filter((fields) => fields.name && fields.card_number && fields.language);
+}
+
+export async function tcgdexJson<T>(path: string, code: TcgdexCode = "en"): Promise<T> {
   const { providerFetch } = await import("@/lib/catalogue-providers/http");
-  return providerFetch<T>("tcgdex", `${ENDPOINT}${path}`);
+  return providerFetch<T>("tcgdex", `${ENDPOINT}/${code}${path}`);
 }

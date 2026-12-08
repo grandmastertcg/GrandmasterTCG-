@@ -310,7 +310,7 @@ export default function AccountPage() {
       : "That catalogue card has no language yet, so it was not attached. You can still list your copy.");
   }
 
-  async function chooseCatalogue(card: { id: string | null; provider?: string | null; cardId?: string | null; name: string; game: string; set_name: string; card_number: string; rarity: string | null }) {
+  async function chooseCatalogue(card: { id: string | null; provider?: string | null; cardId?: string | null; name: string; game: string; set_name: string; card_number: string; rarity: string | null; language?: string | null }) {
     if (card.id) {
       applyCatalogue({ ...card, id: card.id });
       return;
@@ -319,7 +319,7 @@ export default function AccountPage() {
     const response = await fetch("/api/catalogue/import", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ provider: card.provider, cardId: card.cardId })
+      body: JSON.stringify({ provider: card.provider, cardId: card.cardId, language: card.language || form.language })
     });
     const body = await response.json();
     if (!response.ok) {

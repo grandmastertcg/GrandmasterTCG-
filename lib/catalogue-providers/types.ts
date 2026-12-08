@@ -3,6 +3,7 @@ export type CatalogueQuery = {
   name: string;
   setName: string;
   number: string;
+  language?: string | null;
 };
 
 export type ProviderCard = {
