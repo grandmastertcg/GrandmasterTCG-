@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CONDITIONS, GAMES, POKEMON_NOTES, cardLanguage, gameHue, gameLabel, gbp, languagesFor, saleCondition, setMatchesLanguage, type Product } from "@/lib/catalog";
+import { CONDITIONS, GAMES, POKEMON_NOTES, SALE_CONDITIONS, cardLanguage, gameHue, gameLabel, gbp, languagesFor, saleCondition, setMatchesLanguage, type Product } from "@/lib/catalog";
 import { DELIVERY_PAYOUT_DAYS, commissionOnBasket, MAX_CARD_PENCE } from "@/lib/commission";
 import { PostageRates } from "@/components/postage-rates";
 import {
@@ -73,12 +73,19 @@ export default function HomeMarket({ initial = null }: { initial?: HomeInitial |
   const [basketOpen, setBasketOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [optimising, setOptimising] = useState(false);
   const [notice, setNotice] = useState("");
   const [checkoutError, setCheckoutError] = useState("");
+  const [optimiseError, setOptimiseError] = useState("");
+  const [plan, setPlan] = useState<BasketPlan | null>(null);
+  const [optimiseGoal, setOptimiseGoal] = useState<"cost" | "deliveries">("cost");
+  const [minimumCondition, setMinimumCondition] = useState("");
+  const [preferredSellers, setPreferredSellers] = useState<string[]>([]);
   const [accountLabel, setAccountLabel] = useState("Sign in");
   const [userId, setUserId] = useState<string | null>(null);
   const [urlReady, setUrlReady] = useState(false);
   const searchRequest = useRef(0);
+  const optimiseRequest = useRef(0);
   const historyMode = useRef<"replace" | "push">("replace");
   const facetGame = useRef("");
   const q = filters.q;
@@ -204,7 +211,10 @@ export default function HomeMarket({ initial = null }: { initial?: HomeInitial |
   }, [filters, urlReady]);
 
   useEffect(() => {
+    optimiseRequest.current += 1;
     setCheckoutError("");
+    setOptimiseError("");
+    setPlan(null);
   }, [cart]);
 
   useEffect(() => {
@@ -379,6 +389,10 @@ export default function HomeMarket({ initial = null }: { initial?: HomeInitial |
   }, new Map<string, number>()).values()].some((pence) => pence > MAX_CARD_PENCE);
   const fee = commissionOnBasket(basketItems.reduce((sum, product) => sum + product.price_pence * (cart[product.id] || 0), 0));
   const ownInBasket = basketItems.filter((product) => cart[product.id] && userId && product.seller_id === userId);
+  const basketSellers = [...basketItems.filter((product) => cart[product.id] && product.seller_id).reduce((sellers, product) => {
+    if (product.seller_id) sellers.set(product.seller_id, product.seller_name || "Seller");
+    return sellers;
+  }, new Map<string, string>())];
   const recent = rails.recent;
   const sealedListings = rails.sealed;
   const underFive = rails.underFive;
@@ -441,6 +455,90 @@ export default function HomeMarket({ initial = null }: { initial?: HomeInitial |
 
   const pageCount = Math.max(1, Math.ceil(totalGroups / filters.pageSize));
   const pageNumbers = [...new Set([1, pageCount, filters.page - 2, filters.page - 1, filters.page, filters.page + 1, filters.page + 2])].filter((number) => number >= 1 && number <= pageCount).sort((a, b) => a - b);
+
+  async function optimiseBasket() {
+    const requestId = optimiseRequest.current + 1;
+    optimiseRequest.current = requestId;
+    setOptimising(true);
+    setOptimiseError("");
+    setPlan(null);
+    try {
+      const session = (await supabase.auth.getSession()).data.session;
+      const items = Object.entries(cart)
+        .filter(([, quantity]) => quantity > 0)
+        .map(([product_id, quantity]) => ({ product_id, quantity }));
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (session?.access_token) headers.Authorization = `Bearer ${session.access_token}`;
+      const response = await fetch("/api/basket/optimise", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          items,
+          preferences: {
+            goal: optimiseGoal,
+            minimumCondition: minimumCondition || null,
+            preferredSellerIds: preferredSellers
+          }
+        })
+      });
+      const data = await response.json();
+      if (requestId !== optimiseRequest.current) return;
+      if (!response.ok) throw new Error(data.error || "The basket could not be optimised.");
+      setPlan(readBasketPlan(data, items));
+    } catch (error) {
+      if (requestId !== optimiseRequest.current) return;
+      setOptimiseError(error instanceof Error ? error.message : "The basket could not be optimised.");
+    } finally {
+      if (requestId === optimiseRequest.current) setOptimising(false);
+    }
+  }
+
+  async function useOptimisedBasket() {
+    if (!plan || plan.same) return;
+    setOptimising(true);
+    setOptimiseError("");
+    try {
+      const session = (await supabase.auth.getSession()).data.session;
+      const items = Object.entries(cart)
+        .filter(([, quantity]) => quantity > 0)
+        .map(([product_id, quantity]) => ({ product_id, quantity }));
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (session?.access_token) headers.Authorization = `Bearer ${session.access_token}`;
+      const response = await fetch("/api/basket/optimise", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          action: "accept",
+          basis: plan.basis,
+          items,
+          seen: plan.seen,
+          preferences: {
+            goal: optimiseGoal,
+            minimumCondition: minimumCondition || null,
+            preferredSellerIds: preferredSellers
+          }
+        })
+      });
+      const data = await response.json();
+      if (data.stale === "listings") {
+        setPlan(readBasketPlan(data, plan.basis));
+        setOptimiseError(data.error || "A listing changed. Review the revised basket.");
+        return;
+      }
+      if (!response.ok || data.accepted !== true) throw new Error(data.error || "The basket could not be updated.");
+      const next: Record<string, number> = {};
+      for (const item of plan.items) {
+        if (!item.productId || item.quantity < 1) continue;
+        next[item.productId] = (next[item.productId] ?? 0) + item.quantity;
+      }
+      setCart(next);
+      setNotice("Basket updated. Checkout still checks every listing before payment.");
+    } catch (error) {
+      setOptimiseError(error instanceof Error ? error.message : "The basket could not be updated.");
+    } finally {
+      setOptimising(false);
+    }
+  }
 
   async function checkout() {
     setBusy(true);
@@ -990,6 +1088,66 @@ export default function HomeMarket({ initial = null }: { initial?: HomeInitial |
                   <p className="mk-total" key={`${group.name}-${index}`}><span>Postage from {group.name} · {group.label}</span><strong>{gbp(group.pence)}</strong></p>
                 ))}
                 <p className="mk-total"><span>You pay</span><strong>{gbp(total + postage)}</strong></p>
+                <fieldset className="mk-optimise-choice">
+                  <legend>Optimise for</legend>
+                  <label><input type="radio" name="optimise-goal" checked={optimiseGoal === "cost"} onChange={() => { setOptimiseGoal("cost"); setPlan(null); }} /> Lowest total cost</label>
+                  <label><input type="radio" name="optimise-goal" checked={optimiseGoal === "deliveries"} onChange={() => { setOptimiseGoal("deliveries"); setPlan(null); }} /> Fewest sellers and deliveries</label>
+                  <label>
+                    Preferred minimum condition
+                    <select value={minimumCondition} onChange={(event) => { setMinimumCondition(event.target.value); setPlan(null); }}>
+                      <option value="">Keep the same condition</option>
+                      {SALE_CONDITIONS.map((name) => <option key={name} value={name}>{name} or better</option>)}
+                    </select>
+                  </label>
+                  {basketSellers.map(([sellerId, sellerName]) => (
+                    <label key={sellerId}>
+                      <input
+                        type="checkbox"
+                        checked={preferredSellers.includes(sellerId)}
+                        onChange={() => {
+                          setPreferredSellers((current) => current.includes(sellerId) ? current.filter((id) => id !== sellerId) : [...current, sellerId]);
+                          setPlan(null);
+                        }}
+                      />
+                      Prefer {sellerName}
+                    </label>
+                  ))}
+                </fieldset>
+                <button type="button" className="mk-optimise" disabled={optimising || count === 0} onClick={optimiseBasket}>
+                  {optimising ? "Checking sellers…" : "Optimise basket"}
+                </button>
+                {optimiseError && <p className="mk-checkout-error" role="alert">{optimiseError}</p>}
+                {plan && (
+                  <div className="mk-optimise-result">
+                    <p>{plan.reason}</p>
+                    <table className="mk-optimise-table">
+                      <thead>
+                        <tr><th></th><th>Original</th><th>Optimised</th></tr>
+                      </thead>
+                      <tbody>
+                        <tr><th>Cards</th><td>{gbp(plan.comparison.originalCardPence)}</td><td>{gbp(plan.comparison.optimisedCardPence)}</td></tr>
+                        <tr><th>Postage</th><td>{gbp(plan.comparison.originalPostagePence)}</td><td>{gbp(plan.comparison.optimisedPostagePence)}</td></tr>
+                        <tr><th>Sellers</th><td>{plan.comparison.originalSellers}</td><td>{plan.comparison.optimisedSellers}</td></tr>
+                        <tr><th>Total</th><td>{gbp(plan.comparison.originalTotalPence)}</td><td>{gbp(plan.comparison.optimisedTotalPence)}</td></tr>
+                      </tbody>
+                    </table>
+                    <p>{plan.comparison.savingPence > 0 ? `You save ${gbp(plan.comparison.savingPence)} (${plan.comparison.savingPercent}%).` : plan.comparison.optimisedTotalPence > plan.comparison.originalTotalPence ? `This costs ${gbp(plan.comparison.optimisedTotalPence - plan.comparison.originalTotalPence)} more than the current basket. Fewer deliveries can cost more once card prices and postage are both counted.` : "There is no cash saving on this result."}</p>
+                    {plan.changes.map((change, index) => (
+                      <article className="mk-optimise-change" key={`${change.productId}-${index}`}>
+                        {change.imageUrl ? <img src={change.imageUrl} alt={`${change.name} front`} /> : <span />}
+                        <div>
+                          <strong>{change.name}</strong>
+                          <p>{change.toSeller} · {gbp(change.toPricePence)} · {change.condition || "Condition not stated"} · {change.language || "Language not stated"}</p>
+                          <p>Replaces {change.fromSeller} at {gbp(change.fromPricePence)}.</p>
+                          {change.backImageUrl && <img src={change.backImageUrl} alt={`${change.name} back`} />}
+                        </div>
+                      </article>
+                    ))}
+                    {!plan.same && <button type="button" className="mk-optimise" onClick={useOptimisedBasket}>Use this basket</button>}
+                    {!plan.payable && <p role="alert">The current basket cannot be checked out. It stays unchanged unless you choose Use this basket.</p>}
+                    <p>Your basket stays as it is until you use the new one. Checkout checks the listings again before payment. Nothing is reserved or bought here.</p>
+                  </div>
+                )}
                 <PostageRates />
                 <p className="mk-fine">Each seller is one parcel, charged once. Up to 7 raw cards stay a Large Letter. An 8th raw card, a 3rd graded card, or a thicker mix moves the parcel to a Small Parcel. A seller’s cards over £75 are sent Special Delivery by 1pm instead, with cover up to £750. GrandmasterTCG keeps {gbp(fee)} from the cards. That is 3.5% of the basket, once, and never more than £150. The seller also pays the card processing fee. The seller must add tracking within 5 days. Sellers are paid an hour after you confirm the tracked parcel arrived, or {DELIVERY_PAYOUT_DAYS} days after the courier shows it delivered, unless you dispute or request a refund. A member can be bought only after Stripe has confirmed their identity and bank account. A seller’s cards over £500 in one parcel also need the shop to approve that payout, and approval still waits for the same timer. One seller’s cards cannot add up to more than £2,500, because that is the most the postage cover pays. A missing delivery scan does not pay the seller. You can undo that confirmation for an hour.</p>
                 {(checkoutError || ownInBasket.length > 0) && (
@@ -999,8 +1157,8 @@ export default function HomeMarket({ initial = null }: { initial?: HomeInitial |
                       : `You cannot buy these cards you listed: ${ownInBasket.map((product) => product.name).join("; ")}.`)}
                   </p>
                 )}
-                <button className="mk-checkout" disabled={busy || !sellersReady || overCover} onClick={checkout}>
-                  {busy ? "Starting checkout…" : overCover ? "Over the £2,500 cover" : sellersReady ? "Secure checkout" : "Loading seller details…"}
+                <button className="mk-checkout" disabled={busy || !sellersReady || overCover || ownInBasket.length > 0 || (plan !== null && !plan.payable)} onClick={checkout}>
+                  {busy ? "Starting checkout…" : overCover ? "Over the £2,500 cover" : ownInBasket.length > 0 ? "Remove your own listings" : plan !== null && !plan.payable ? "Current basket cannot be checked out" : sellersReady ? "Secure checkout" : "Loading seller details…"}
                 </button>
                 <p className="mk-fine">Sign in to check out. Stripe collects the UK shipping address. A business seller, including GrandmasterTCG, can be cancelled for 14 days after the parcel arrives. A private seller is not covered by that right. The card still has to match the listing. Paying the seller does not remove a legal right. Email orders@grandmastertcg.co.uk after a payout.</p>
               </>
@@ -1055,6 +1213,88 @@ function postageForSeller(products: Product[], cart: Record<string, number>, sel
   return {
     now: parcelQuote(cards),
     another: parcelQuote([...cards, { quantity: 1, unitPricePence: 100, graded: false, cardsInListing: 1 }])
+  };
+}
+
+type BasketPlan = {
+  same: boolean;
+  payable: boolean;
+  complete: boolean;
+  optimal: boolean;
+  goal: "cost" | "deliveries";
+  reason: string;
+  basis: { product_id: string; quantity: number }[];
+  comparison: {
+    originalCardPence: number;
+    optimisedCardPence: number;
+    originalPostagePence: number;
+    optimisedPostagePence: number;
+    originalSellers: number;
+    optimisedSellers: number;
+    originalTotalPence: number;
+    optimisedTotalPence: number;
+    savingPence: number;
+    savingPercent: number;
+  };
+  items: { productId: string; quantity: number }[];
+  changes: { name: string; fromSeller: string; toSeller: string; fromPricePence: number; toPricePence: number; condition: string; language: string; imageUrl: string | null; backImageUrl: string | null; productId: string; quantity: number }[];
+  seen: { productId: string; pricePence: number; stock: number; active: boolean; paused: boolean; away: boolean }[];
+};
+
+function readBasketPlan(data: {
+  same?: unknown;
+  payable?: unknown;
+  complete?: unknown;
+  optimal?: unknown;
+  goal?: unknown;
+  reason?: unknown;
+  comparison?: Partial<BasketPlan["comparison"]>;
+  items?: { productId?: unknown; quantity?: unknown }[];
+  changes?: Partial<BasketPlan["changes"][number]>[];
+  seen?: Partial<BasketPlan["seen"][number]>[];
+}, basis: { product_id: string; quantity: number }[]): BasketPlan {
+  const comparison = data.comparison ?? {};
+  return {
+    same: data.same === true,
+    payable: data.payable === true,
+    complete: data.complete === true,
+    optimal: data.optimal === true,
+    goal: data.goal === "deliveries" ? "deliveries" : "cost",
+    reason: typeof data.reason === "string" ? data.reason : "The comparison is ready.",
+    basis,
+    comparison: {
+      originalCardPence: Number(comparison.originalCardPence) || 0,
+      optimisedCardPence: Number(comparison.optimisedCardPence) || 0,
+      originalPostagePence: Number(comparison.originalPostagePence) || 0,
+      optimisedPostagePence: Number(comparison.optimisedPostagePence) || 0,
+      originalSellers: Number(comparison.originalSellers) || 0,
+      optimisedSellers: Number(comparison.optimisedSellers) || 0,
+      originalTotalPence: Number(comparison.originalTotalPence) || 0,
+      optimisedTotalPence: Number(comparison.optimisedTotalPence) || 0,
+      savingPence: Number(comparison.savingPence) || 0,
+      savingPercent: Number(comparison.savingPercent) || 0
+    },
+    items: Array.isArray(data.items) ? data.items.flatMap((item) => typeof item?.productId === "string" && Number.isInteger(item.quantity) ? [{ productId: item.productId, quantity: Number(item.quantity) }] : []) : [],
+    changes: Array.isArray(data.changes) ? data.changes.map((change) => ({
+      name: String(change?.name ?? ""),
+      fromSeller: String(change?.fromSeller ?? ""),
+      toSeller: String(change?.toSeller ?? ""),
+      fromPricePence: Number(change?.fromPricePence) || 0,
+      toPricePence: Number(change?.toPricePence) || 0,
+      condition: String(change?.condition ?? ""),
+      language: String(change?.language ?? ""),
+      imageUrl: typeof change?.imageUrl === "string" ? change.imageUrl : null,
+      backImageUrl: typeof change?.backImageUrl === "string" ? change.backImageUrl : null,
+      productId: String(change?.productId ?? ""),
+      quantity: Number(change?.quantity) || 0
+    })) : [],
+    seen: Array.isArray(data.seen) ? data.seen.flatMap((row) => {
+      const pricePence = Number(row?.pricePence);
+      const stock = Number(row?.stock);
+      if (typeof row?.productId !== "string" || !Number.isInteger(pricePence) || !Number.isInteger(stock)) return [];
+      if (typeof row.active !== "boolean" || typeof row.paused !== "boolean" || typeof row.away !== "boolean") return [];
+      return [{ productId: row.productId, pricePence, stock, active: row.active, paused: row.paused, away: row.away }];
+    }) : []
   };
 }
 

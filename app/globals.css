@@ -42,7 +42,7 @@ a { color: inherit; }
 .mk-search input:focus, .mk-filters input:focus, .mk-filters select:focus, .mk-toolbar select:focus { outline: 2px solid var(--mk-gold); border-color: transparent; }
 .mk-nav-actions { display: flex; align-items: center; gap: 16px; font-weight: 700; font-size: 14px; }
 .mk-nav-actions a { color: #d9d3c7; text-decoration: none; }
-.mk-basket-btn, .mk-checkout, .mk-add, .mk-text-btn, .mk-view button, .mk-games button, .mk-links button, .mk-all-menu button, .mk-filter-head button, .mk-empty button, .mk-close, .mk-qty button, .mk-copies button, .mk-rail button, .mk-cta {
+.mk-basket-btn, .mk-checkout, .mk-optimise, .mk-add, .mk-text-btn, .mk-view button, .mk-games button, .mk-links button, .mk-all-menu button, .mk-filter-head button, .mk-empty button, .mk-close, .mk-qty button, .mk-copies button, .mk-rail button, .mk-cta {
   border: 0;
   background: transparent;
   color: inherit;
@@ -118,6 +118,18 @@ a { color: inherit; }
 .mk-add, .mk-checkout, .mk-empty button { background: var(--mk-gold); color: #1b1406; border-radius: 10px; padding: 10px 12px; font-weight: 800; }
 .mk-add:hover, .mk-checkout:hover { background: #f0d48f; }
 .mk-checkout { width: 100%; padding: 14px; }
+.mk-optimise { width: 100%; margin-top: 10px; border: 1px solid var(--mk-line); border-radius: 10px; padding: 12px; font-weight: 800; color: var(--mk-text); background: transparent; }
+.mk-optimise:disabled { opacity: 0.6; }
+.mk-optimise-result { margin-top: 12px; display: grid; gap: 8px; }
+.mk-optimise-result p { margin: 0; }
+.mk-optimise-choice { margin: 12px 0 0; padding: 0; border: 0; display: grid; gap: 8px; }
+.mk-optimise-choice legend { font-weight: 800; }
+.mk-optimise-choice label { display: flex; gap: 8px; align-items: center; }
+.mk-optimise-choice select { margin-left: 8px; max-width: 100%; }
+.mk-optimise-table { width: 100%; border-collapse: collapse; }
+.mk-optimise-table th, .mk-optimise-table td { text-align: left; padding: 4px 0; }
+.mk-optimise-change { display: grid; grid-template-columns: 72px 1fr; gap: 8px; align-items: start; }
+.mk-optimise-change img { width: 72px; border-radius: 6px; }
 .mk-checkout-error { margin: 12px 0 0; color: #c62828; font-size: 15px; font-weight: 800; line-height: 1.4; }
 .mk-basket small.mk-yours { color: #c62828; font-weight: 800; }
 .mk-checkout:disabled { opacity: 0.6; cursor: wait; }
