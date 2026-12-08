@@ -1,6 +1,6 @@
 # GrandmasterTCG production audit
 
-Updated 8 December 2026. The security migration, catalogue language migration, Stripe webhook event tracking, request limits, marketplace search, the public game, set, and listing pages, and the multilingual catalogue structure are live. No catalogue cards have been imported. This does not claim that every legal or payment question is settled, and it does not claim that Google has indexed the site.
+Updated 8 December 2026. The security migration, catalogue language migration, Stripe webhook event tracking, request limits, marketplace search, the public game, set, and listing pages, the multilingual catalogue structure, and the provider columns for later catalogues are live. No catalogue cards have been imported. Magic downloads stay off because Scryfall’s current guidelines do not separately permit a commission marketplace. This does not claim that every legal or payment question is settled, and it does not claim that Google has indexed the site.
 
 ## Production security
 
@@ -365,10 +365,66 @@ Checked on https://grandmastertcg.co.uk after the migration:
 
 The catalogue cron remains the daily 08:00 route and was not called by hand. With every language paused and unselected, that route’s importer finishes before it downloads a card.
 
+## Additional catalogues, live
+
+Phase 6 infrastructure is live. The application commit is `50ae71a`, “Prepare catalogue provider columns and keep Magic downloads off until Scryfall permission is confirmed.” Vercel reported that production deployment Ready in 46 seconds. The previous production deployment, `4a15a1c`, remained Ready until this one replaced it.
+
+Scryfall’s API page was read on 8 December 2026 at https://scryfall.com/docs/api. The “Use of Scryfall Data and Images” section offers the data as part of the Wizards of the Coast Fan Content Policy. That page does not give a separate permission for a marketplace that takes a commission. The Fan Content Policy was not treated as that permission. Magic searches, one-card imports, language selection, refresh, resume, and bulk import stay switched off in the application. The administrator can still see the paused Magic rows. Artwork stays hidden, and no Scryfall price is stored. MTGJSON was not connected: its MIT notice covers MTGJSON’s own files, and its data is gathered from Gatherer, Scryfall, and TCGplayer, so that notice is not a licence for the underlying cards or for prices.
+
+API TCG was not connected. Its free plan is 1,000 requests a month, its responses include market prices, and it does not publish a licence from the games it aggregates. Paid plans were not purchased. YGOPRODeck, lorcana-api.com, the OPTCG API, digimoncard.io, fabdb, and the Star Wars Unlimited card endpoints were read. None of them grants the publisher’s copyright for storing that game’s catalogue. Those games stay on manual listings. No competing marketplace was scraped.
+
+| Game | Provider | Commercial permission | Artwork | Coverage | Cost | Status | Restriction |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Pokémon | TCGdex | MIT for the database text. Copyright (c) 2021 TCGdex. Not a Nintendo or Pokémon artwork licence. | Hidden | 12 paper languages. Pocket sets skipped. | Free, no key. 30 requests a minute, shared by every worker. | Live and paused | No prices. No pictures. |
+| Magic: The Gathering | Scryfall | Unresolved. The API page relies on the Wizards Fan Content Policy and does not confirm a commission marketplace. | Hidden. Wizards owns the pictures. | Ten language rows exist and stay unused. | Free, no key. The application does not call Scryfall. | Live structure. Downloads, search, and import are off. | No prices. No pictures. No bulk download. |
+| Magic: The Gathering | MTGJSON | MIT covers MTGJSON’s files, not Wizards’ text or TCGplayer prices. | Not used | Full printings file, including prices. | Free download | Not connected | Do not import it. |
+| Yu-Gi-Oh! and Yu-Gi-Oh! Rush Duel | YGOPRODeck, evaluated | Free to call. No Konami licence to copy the catalogue. | Rehosting is requested and is not permission. | Not used | Free. 20 requests a second. | Manual | Do not rehost pictures. |
+| One Piece | OPTCG API, evaluated | A personal server asks callers not to overload it. No publisher licence. | Not established | Not used | Free, unofficial | Manual | |
+| One Piece Carddass | None with a licence | Not established | Not established | Not used | | Manual | |
+| Lorcana | lorcana-api.com, evaluated | MIT covers the API software. Disney and Ravensburger own the cards. Community copies say access to that content must stay free. | Not established for this shop | Not used | Free | Manual | |
+| Digimon | digimoncard.io, evaluated | No Bandai licence found. | Not established | Not used | | Manual | |
+| Dragon Ball Super | None with a licence | Masters and Fusion World are not separate shop games. | Not established | Not used | | Manual | |
+| Flesh and Blood | fabdb, evaluated | Client libraries are openly licensed. That does not grant the card text. | Not established | Not used | | Manual | |
+| Star Wars Unlimited | SWU API and SWU-DB, evaluated | Public card endpoints. No Lucasfilm licence found. | Not established | Not used | | Manual | |
+| Weiss Schwarz, Union Arena, Riftbound, Gundam, Gundam Arsenal Base, Final Fantasy, Cardfight!! Vanguard, and the other named shop games | None with a licence | Not established | Not established | Not used | | Manual | |
+| Sports cards | None purchased | Paid price services are non-commercial on their free tiers. | Not established | Not used | No subscription bought | Manual | |
+| Several games | API TCG, tcgapi.dev, JustTCG | No publisher licence. Free tiers are quotas or non-commercial. Responses include prices. | Not used | Not used | Paid plans were not bought | Not connected | |
+
+The live set primary key is `PRIMARY KEY (provider, game, language, id)`. Import rows use `(provider, game, code)`. Pokémon source ids stay `tcgdex:{language}:{card}:{printing}`. A Magic source id would look like `scryfall:en:{uuid}:foil` if that provider is switched on later. The printing ceiling stays one shared allowance of 355,350 printings, from the same 500 MB planning budget and 256 MB reserve. The administrator catalogue screen reported that ceiling and a database size of 12,703,411 bytes. The row count used for the ceiling is every catalogue card, not one allowance per game. Provider requests still share one database allowance of 30 a minute. Magic code does not call Scryfall while permission is unresolved, so the daily catalogue cron finishes the Pokémon check and does not request Magic cards.
+
+A local PGlite pilot, run before the Magic switch was turned off, mapped Limited Edition Alpha Lightning Bolt, Delver of Secrets, a Japanese Lightning Bolt, and a promotional Sol Ring. Those rows were not written to the live database. None of the mapped fields contained a price or a Scryfall picture address. `scripts/catalogue-providers-db-test.ts` confirmed that an existing Pokémon set cursor survives the migration, that a Magic set with the same set code can sit beside it, and that rollback refuses while a Scryfall card exists.
+
+Before the push, the automated checks, both earlier catalogue migration tests, the provider migration test, the TypeScript check, and the Next.js 15.5.29 production build passed.
+
+Changed files in `50ae71a`: `lib/catalogue-lock.ts`, `lib/scryfall.ts`, `lib/scryfall-import.ts`, `lib/catalogue-providers/scryfall.ts`, `lib/catalogue-providers/http.ts`, `lib/catalogue-providers/index.ts`, `lib/tcgdex-import.ts`, `lib/tcgdex.ts`, `lib/language-normalise.ts`, `lib/catalog.ts`, `app/api/catalogue/route.ts`, `app/api/catalogue/import/route.ts`, `app/api/admin/catalogue/route.ts`, `app/api/cron/catalogue/route.ts`, `app/admin/catalogue/page.tsx`, `app/account/page.tsx`, `scripts/audit-stage-check.ts`, `scripts/catalogue-providers-db-test.ts`, `scripts/catalogue-providers-pilot.ts`, `supabase/catalogue-providers.sql`, and `supabase/catalogue-providers-rollback.sql`.
+
+Fresh backup, taken before the push and restored into the separate local database `gmphase6verify`:
+
+`C:\Users\james\AppData\Local\gm-postgres\backups\grandmastertcg-20261208-103054.dump`
+
+The file is 486,342 bytes. The live shop and the restore matched: 44 listings, 44 pending catalogue reviews, 0 orders, 0 catalogue cards, 0 Stripe event rows, and 6 request-limit rows. The price, stock, photograph, and catalogue-link fingerprints were still `78b04be1084eea40d3c9db9d6953cb95`, `6865fb8b7d2b651e9417c6142a8d8016`, `07e8aa2fec60f999577c7a0b34ada600`, and `12122e813d0e0aca9899de3a54d26c33`. The set-progress and card-source fingerprints were the empty digest, so there was no Pokémon set cursor and no catalogue card to move.
+
+After Vercel reported `50ae71a` Ready, `supabase/catalogue-providers.sql` ran once, as one transaction. `supabase/permission-audit.sql` passed. The same four fingerprints, the empty set-progress fingerprint, and the counts stayed the same. All 12 Pokémon languages remained paused and unselected. All 10 Magic languages were inserted paused and unselected. No language was selected. Catalogue cards stayed at 0.
+
+Checked on https://grandmastertcg.co.uk after the migration:
+
+- The homepage returns 200. It has no `role="table"` and no `role="row"`. At a 390-pixel width the page scroll width is 390. The visible page does not mention Scryfall. Page 1 shows 24 listings and page 2 shows 20, which is the existing 44. An English filter shows 24 on the first page. A Japanese filter shows 0. An unspecified Chinese filter shows 0.
+- The public product API returns 200 and does not include business legal name, address, or contact fields.
+- A catalogue search for Pikachu in Pokémon English returns 12 cards. The same search for Magic and for every other supported game returns the manual-listing response and 0 cards.
+- The signed-in seller form lists all 75 supported games. A create request for each game, sent without photographs and without a catalogue id, was refused with the photo message before a row could be saved. An unknown game was refused as unsupported. The seller’s listing count stayed 44.
+- The signed-in catalogue screen shows 12 paused Pokémon languages, 10 paused and unselected Magic languages, the shared ceiling, and 44 rows under “Needs a look”. Magic downloads are shown as switched off. Import, refresh, resume, preview, link, approve, and dismiss were not clicked.
+
+Commission, postage, payouts, Stripe, and the security headers were left as they were. No paid catalogue plan was bought. No complete catalogue was imported.
+
+Rollback: deploy the previous application first. Then, only if no Magic set has been recorded, no Magic language has been selected or refreshed, and no Scryfall card exists, run `supabase/catalogue-providers-rollback.sql` once. It does not delete listings or Pokémon cards. Do not re-run `supabase/catalogue-sets-language.sql`.
+
 ## Remaining priorities
 
 - Ask a data-protection adviser about the earlier public read of business seller details.
 - Add the legal name and address to the terms when those details are supplied.
+- Leave Magic downloads off until Scryfall, or Wizards, confirms that a commission marketplace may store the card facts. The Fan Content Policy on its own is not that confirmation.
+- Leave every other non-Pokémon provider disconnected until that game’s publisher permission is confirmed. The table above is the current list.
 - Keep every catalogue language paused until an administrator deliberately selects it. Do not import the full catalogue without a separate decision.
 - Keep running `supabase/permission-audit.sql` after each shop migration.
 - Finish the Search Console URL-prefix property for `https://grandmastertcg.co.uk` when an HTML check can be placed on the site. Do not change DNS for it.
+- Phase 7 has not started.
