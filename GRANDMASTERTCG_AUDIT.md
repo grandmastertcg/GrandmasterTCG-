@@ -1,6 +1,6 @@
 # GrandmasterTCG production audit
 
-Updated 8 December 2026. The security migration, catalogue language migration, Stripe webhook event tracking, request limits, marketplace search, and the public game, set, and listing pages are live. The multilingual catalogue work below is local only and has not been deployed. This does not claim that every legal or payment question is settled, and it does not claim that Google has indexed the site.
+Updated 8 December 2026. The security migration, catalogue language migration, Stripe webhook event tracking, request limits, marketplace search, the public game, set, and listing pages, and the multilingual catalogue structure are live. No catalogue cards have been imported. This does not claim that every legal or payment question is settled, and it does not claim that Google has indexed the site.
 
 ## Production security
 
@@ -269,7 +269,7 @@ Live mobile Lighthouse, using the production shop, measured the homepage at perf
 
 ## Multilingual catalogue, local
 
-Phase 5 is prepared on this machine and is not on the live shop. No production SQL was applied, no catalogue card was imported into the live database, and none of the 44 pending reviews was approved, dismissed, or linked. Listings, prices, stock, photographs, commission, postage, and payouts were not changed. Stripe was not changed. DNS was not changed.
+The design below is what was deployed. No catalogue card was imported into the live database, and none of the 44 pending reviews was approved, dismissed, or linked. Listings, prices, stock, photographs, commission, postage, and payouts were not changed. Stripe was not changed. DNS was not changed. The production result is recorded in the following section.
 
 The twelve catalogue languages are English `en`, Japanese `ja`, Traditional Chinese `zh-tw`, Simplified Chinese `zh-cn`, Korean `ko`, French `fr`, German `de`, Spanish `es`, Italian `it`, Portuguese `pt` (the Brazilian paper catalogue), Indonesian `id`, and Thai `th`. A blank search still uses the English endpoint. `Chinese`, `zh`, `pt-br`, and any other unknown value do not become English. Pokémon TCG Pocket, `pt-pt`, Dutch, Polish, and Russian are not connected. Prices and marketplace ids are not stored.
 
@@ -341,10 +341,34 @@ Added: `lib/catalogue-capacity.ts`, `lib/catalogue-sync.ts`, `lib/tcgdex-languag
 
 Rollback, if the new import must be removed: deploy the previous application first and confirm it is no longer writing set rows. Then run `supabase/catalogue-sets-language-rollback.sql`. It refuses while any non-English set row exists, and it does not delete cards or listings. Restoring the previous `catalogue_language` and `market_language` functions is a `CREATE OR REPLACE` of the definitions that are already live. Do not re-run `catalogue-language.sql` or `market-search.sql` to do that. Do not drop listings, orders, or photos.
 
+## Multilingual catalogue, live
+
+Phase 5 is live. The application commit is `0963ede`, “Separate each Pokemon language in the catalogue and keep imports paused until a language is chosen.” Vercel reported that production deployment Ready. The previous production deployment, `0006853`, remained Ready until this one replaced it.
+
+Fresh backup, taken before the migration and restored into the separate local database `gmphase5verify`:
+
+`C:\Users\james\AppData\Local\gm-postgres\backups\grandmastertcg-20261208-002654.dump`
+
+The file is 482,804 bytes. The live shop and the restore matched: 44 listings, 44 catalogue reviews, 0 orders, 0 catalogue cards, 0 Stripe event rows, and 5 request-limit rows. The price, stock, photograph, and catalogue-link fingerprints were `78b04be1084eea40d3c9db9d6953cb95`, `6865fb8b7d2b651e9417c6142a8d8016`, `07e8aa2fec60f999577c7a0b34ada600`, and `12122e813d0e0aca9899de3a54d26c33`.
+
+Before the push, the lock, storage, and provider checks passed. An expired import can renew its lock only while its token is still the current token. After another worker replaces that token, the expired worker’s update changes no row and writes no card. The storage check refuses a batch when either the estimated catalogue rows or the measured database size would leave less than 256 MB inside the 500 MB planning budget. Provider requests share one database allowance of 30 a minute, so two import workers do not each get 30. Catalogue artwork stays hidden, and TCGdex prices are not stored. The automated checks, migration tests, TypeScript check, and Next.js 15.5.29 production build passed before the push.
+
+After Vercel reported `0963ede` Ready, `supabase/catalogue-sets-language.sql` ran once, as one transaction. `supabase/permission-audit.sql` passed. `supabase/catalogue-more-languages.sql` then ran once, as one transaction, and the permission audit passed again. The catalogue set primary key is `(language, id)`. All 12 import languages are paused and unselected. The shop was unchanged: 44 listings, 44 pending reviews, 0 orders, 0 catalogue cards, and the same four fingerprints. No bulk import was started.
+
+Checked on https://grandmastertcg.co.uk after the migration:
+
+- The homepage returns 200. Its scripts do not contain `role="table"`. At a 390-pixel width the page scroll width is 390.
+- The public market returns 44 English listings. A Japanese filter returns 0. An unspecified Chinese filter returns 0 and does not return the English listings.
+- A catalogue search for Pikachu in English returns 12 English cards. A search for ピカチュウ in Japanese returns 12 Japanese cards. A search for Pikachu marked only Chinese returns 0. None of those responses contains a third-party price.
+- The signed-in seller page lists the 12 Pokémon languages, including Indonesian and Thai, and still shows 44 listings at £0.99.
+- The signed-in catalogue screen lists all 12 languages as paused, with 0 imported cards, and still has 44 rows under “Needs a look”. No language was selected. Import, pause, preview, link, approve, and dismiss were not clicked.
+
+The catalogue cron remains the daily 08:00 route and was not called by hand. With every language paused and unselected, that route’s importer finishes before it downloads a card.
+
 ## Remaining priorities
 
 - Ask a data-protection adviser about the earlier public read of business seller details.
 - Add the legal name and address to the terms when those details are supplied.
-- Approve the Phase 5 deployment before applying `supabase/catalogue-sets-language.sql` and `supabase/catalogue-more-languages.sql`. Neither file is on the live database.
+- Keep every catalogue language paused until an administrator deliberately selects it. Do not import the full catalogue without a separate decision.
 - Keep running `supabase/permission-audit.sql` after each shop migration.
 - Finish the Search Console URL-prefix property for `https://grandmastertcg.co.uk` when an HTML check can be placed on the site. Do not change DNS for it.
