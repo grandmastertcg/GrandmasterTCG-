@@ -1,6 +1,6 @@
 # GrandmasterTCG production audit
 
-Updated 8 December 2026. The security migration, catalogue language migration, Stripe webhook event tracking, request limits, marketplace search, the public game, set, and listing pages, the multilingual catalogue structure, and the provider columns for later catalogues are live. No catalogue cards have been imported. Magic downloads stay off because Scryfall’s current guidelines do not separately permit a commission marketplace. Phase 7 seller tools are live. The pause column and shop profiles exist. No existing listing was paused and no shop profile was created by the migration. This does not claim that every legal or payment question is settled, and it does not claim that Google has indexed the site.
+Updated 8 December 2026. The security migration, catalogue language migration, Stripe webhook event tracking, request limits, marketplace search, the public game, set, and listing pages, the multilingual catalogue structure, and the provider columns for later catalogues are live. No catalogue cards have been imported. Magic downloads stay off because Scryfall’s current guidelines do not separately permit a commission marketplace. Phase 7 seller tools are live. The pause column and shop profiles exist. No existing listing was paused and no shop profile was created by the migration. Phase 8 basket optimisation is live on commit `4d1f88e`. This does not claim that every legal or payment question is settled, and it does not claim that Google has indexed the site.
 
 ## Production security
 
@@ -506,4 +506,53 @@ Rollback, if these tools must be removed: deploy the previous application first.
 - Keep every catalogue language paused until an administrator deliberately selects it. Do not import the full catalogue without a separate decision.
 - Keep running `supabase/permission-audit.sql` after each shop migration.
 - Finish the Search Console URL-prefix property for `https://grandmastertcg.co.uk` when an HTML check can be placed on the site. Do not change DNS for it.
-- Phase 7 seller tools are live. Do not run `supabase/seller-tools.sql` or `supabase/seller-tools-search.sql` again. Phase 8 has not started.
+- Phase 7 seller tools are live. Do not run `supabase/seller-tools.sql` or `supabase/seller-tools-search.sql` again.
+- Phase 8 basket optimisation is live. No SQL was required. Do not begin Phase 9 from this record.
+
+## Smart basket
+
+Phase 8 is live. Commit `4d1f88e` (`Add basket optimisation that leaves the saved basket unchanged until the buyer accepts it.`) was pushed to `main`. Vercel reported that production deployment Ready in 44 seconds, and the blue Production assignment moved from `3b95d88` to `4d1f88e` on https://grandmastertcg.co.uk. No listing, order, or payment was created. Commission, postage prices, Stripe settings, seller payouts, and the catalogue were left as they are. No database migration was added, and no production SQL was run.
+
+The basket drawer can optimise the current basket. The buyer can ask for the lowest total, or for the fewest sellers and deliveries, and can set a preferred minimum condition and preferred sellers. Language, edition, and printing stay as they are. A replacement is never a worse condition than the card already in the basket. The comparison shows the original and optimised card cost, postage, seller count, and total, plus the saving in pounds and as a percentage. Each proposed replacement shows its seller, price, condition, language, and photographs. The saved basket stays until the buyer chooses Use this basket. If nothing is cheaper, or if a delivery preference finds no smaller set of sellers, the basket stays and the screen says why.
+
+Use this basket asks the server to read the proposed listings again. It checks price, stock, postage inputs, whether the listing is active, whether it is paused, and whether the seller is on vacation. It also checks that the saved basket is still the basket that was optimised. A changed basket asks the buyer to optimise again. A changed listing is priced again and shown for review. The server does not reserve stock and does not call Stripe. Checkout still runs its own validation before payment.
+
+A replacement must match the game, set, collector number, language, edition, finish, printing, condition, product type, and bundle size and quantity. A verified catalogue identity is used when the catalogue language matches the listing. A normal card is not swapped for a reverse holographic, holographic, promotional, or first-edition card. A blank finish, edition, or collector number is not treated as a match. A graded card, including a condition outside the raw sale grades, stays on the chosen listing. An unverified catalogue link stays on the chosen listing. Several sellers can supply one quantity. The same unit of stock is not used twice, and a listing is not asked for more cards than it has.
+
+Postage is `parcelQuote` in `lib/shipping.ts`, once per seller. That is the function checkout uses. The buyer total is the card prices plus that postage. Commission stays 3.5% of the card prices, capped at £150, and is not added on top of the buyer total. A seller whose cards would pass £2,500 is excluded. That ceiling is `MAX_CARD_PENCE` (250000), the same limit checkout uses. An equal total keeps the current listings. A result is described as the lowest total only when every compared combination was priced. Larger baskets say the result is not guaranteed to be the cheapest.
+
+The search reads at most 80 listings for a card and compares at most 12 offers, always keeping the current listing and sellers already in the basket. Exact pricing is used when there are at most 12 lines and at most 20,000 supply plans. Larger baskets use a bounded search: current listings, one pass per seller up to 40 sellers, then three local passes. The route accepts at most 50 lines, the same cap as checkout. The request limit is the existing `basket-optimise` rule, 30 looks per 5 minutes for a signed-in buyer, and the same limit by address otherwise. The Stripe webhook and the cron routes are not covered by that rule.
+
+Measured on this computer, in process, with synthetic offers rather than a live database. The five-card result matched an independent exhaustive total.
+
+| Cards | Search | Time | Response | Optimised total |
+| --- | --- | --- | --- | --- |
+| 5 | Exact | under 1 ms | 1,539 bytes | 1140 pence |
+| 20 | Bounded | 1 ms | 5,423 bytes | 3775 pence |
+| 50 | Bounded | 2 ms | 13,177 bytes | 9635 pence |
+| 100 | Bounded | 5 ms | 26,229 bytes | 18135 pence |
+
+The 100-card measurement calls the optimiser directly. The basket route still stops at 50 lines. These times do not include a database round trip. A lookup that hits the 80-listing or 12-offer cap is marked incomplete, so it is not called the cheapest.
+
+`scripts/basket-optimise-check.ts` passed before the push. It covers exact printing and finish, graded cards, condition upgrades without downgrades, postage consolidation, Special Delivery, quantity splits, overlapping stock, preferred sellers, fewer deliveries, a five-card exhaustive comparison, the four basket sizes, stale prices, an unchanged basket, the £2,500 cover, the commission cap, the incomplete-search wording, and the higher-cost warning. `npx tsc --noEmit --pretty false --incremental false` passed. The existing check scripts passed: seller tools, audit stage, security phase, SEO, market query, and Stripe events. The local database tests passed: seller tools, security grants, catalogue language, catalogue providers, catalogue set language, more catalogue languages, and `scripts/permission-audit.ts`. `npx next build` passed on Next.js 15.5.29 and includes `/api/basket/optimise`.
+
+Live checks on 8 December 2026, after `4d1f88e` was the current production deployment:
+
+- The homepage returned HTTP 200 and showed 44 cards and 44 listings.
+- A search for Yanma returned 1 card and 1 listing.
+- The existing basket was still there after a reload: one Near Mint card at £0.99, Large Letter postage £2.90, and a total of £3.89.
+- The basket showed Lowest total cost, Fewest sellers and deliveries, the minimum-condition choice, and a preferred-seller choice.
+- Signed in as the listing's own seller, Optimise basket returned the existing own-listing message and left the quantity at 1. Checkout stayed disabled with “Remove your own listings”.
+- A signed-out optimisation of the public Yanma listing kept that listing. Cards were 99 pence, postage was one Large Letter at 290 pence, the seller count stayed 1, and the saving was 0. The reason was that no other listing matches the game, set, collector number, language, edition, finish, condition, and bundle. The listing was active, not paused, and the seller was not away. Its catalogue link is empty.
+- An invalid listing id and an empty basket each returned HTTP 400, “Your basket is empty or invalid.”
+- Accepting a result after the basket quantity had changed returned HTTP 409 and asked for the basket to be optimised again. It did not report the result as accepted.
+- Accepting a result with a stale price returned the current 99 pence price and asked for the revised basket to be reviewed. It did not report the result as accepted.
+- At a 390px width the basket drawer filled the screen and still showed the optimise controls. The page itself did not scroll sideways.
+
+No second seller offers the same printing, and no live listing is linked to the catalogue. Live seller replacements, paused listings, and vacation shops were therefore not observed on the shop. Those cases were covered by the synthetic tests. The live Yanma response did include pause and vacation fields, both false. No payment, refund, or seller transfer was created.
+
+Database requirement: none. Phase 8 adds no table, column, function, or grant.
+
+Files: `lib/basket-optimise.ts`, `app/api/basket/optimise/route.ts`, `app/home-market.tsx`, `app/globals.css`, `lib/rate-limit.ts`, `scripts/basket-optimise-check.ts`, and this audit.
+
+Rollback: deploy `3b95d88`. Baskets already saved in a browser stay as they are. There is no database change to undo. Do not run SQL as part of the rollback.
