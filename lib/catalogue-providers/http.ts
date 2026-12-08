@@ -8,12 +8,23 @@ function delay(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+const gaps: Record<string, number> = { scryfall: 120 };
+
 async function takeSlot(provider: string) {
   const windowMs = 60_000;
   const limit = 30;
   const stamps = buckets.get(provider) ?? [];
   const now = Date.now();
   const recent = stamps.filter((stamp) => now - stamp < windowMs);
+  const gap = gaps[provider] ?? 0;
+  if (gap && recent.length) {
+    const wait = recent[recent.length - 1] + gap - now;
+    if (wait > 0) {
+      if (wait > 8000) throw new Error("The card provider is busy. Try again in a moment.");
+      await delay(wait);
+      return takeSlot(provider);
+    }
+  }
   if (recent.length >= limit) {
     const wait = recent[0] + windowMs - now;
     if (wait > 8000) throw new Error("The card provider is busy. Try again in a moment.");
@@ -55,13 +66,13 @@ export function pace(provider: string) {
   return run;
 }
 
-export async function providerFetch<T>(provider: string, url: string): Promise<T> {
+export async function providerFetch<T>(provider: string, url: string, headers?: Record<string, string>): Promise<T> {
   let last = "The card provider could not be reached.";
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
       await pace(provider);
       await sharedProviderSlot(provider);
-      const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+      const response = await fetch(url, { cache: "no-store", headers, signal: AbortSignal.timeout(8000) });
       if (response.status === 404) throw new Error("That card was not found.");
       if (response.status === 429 || response.status >= 500) {
         last = `The card provider returned ${response.status}.`;

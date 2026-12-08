@@ -1,7 +1,9 @@
+import { SCRYFALL_CATALOGUE_USE_PERMITTED } from "@/lib/scryfall";
+import { scryfallProvider } from "./scryfall";
 import { tcgdexProvider } from "./tcgdex";
 import type { CatalogueProvider, CatalogueQuery } from "./types";
 
-const providers: CatalogueProvider[] = [tcgdexProvider];
+const providers: CatalogueProvider[] = SCRYFALL_CATALOGUE_USE_PERMITTED ? [tcgdexProvider, scryfallProvider] : [tcgdexProvider];
 
 export function providersFor(game: string) {
   if (!game) return providers;

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { PRODUCT_TYPES, fold } from "@/lib/catalogue";
-import { searchProviders } from "@/lib/catalogue-providers";
+import { providersFor, searchProviders } from "@/lib/catalogue-providers";
 import { sourceCardId } from "@/lib/tcgdex";
 import { tcgdexCode } from "@/lib/tcgdex-languages";
 import { enforceRateLimit } from "@/lib/rate-limit";
@@ -51,13 +51,18 @@ export async function GET(request: NextRequest) {
   const local = (loaded.data ?? [])
     .filter((card) => PRODUCT_TYPES.includes(card.product_type))
     .filter((card) => !game || card.game === game);
-  const known = new Set(local.map((card) => cardKey("source_id" in card && typeof card.source_id === "string" ? card.source_id : null)));
+  const known = new Set(local.flatMap((card) => {
+    const sourceId = "source_id" in card && typeof card.source_id === "string" ? card.source_id : "";
+    return [cardKey(sourceId), sourceId].filter(Boolean);
+  }));
   let remoteError = "";
   let remote: Awaited<ReturnType<typeof searchProviders>>["cards"] = [];
+  const remoteGame = game || "Pokémon";
   const catalogueCode = tcgdexCode(language, true);
-  if ((!game || game === "Pokémon") && catalogueCode) {
-    const provider = await searchProviders({ game: game || "Pokémon", name: name || query, setName, number, language: catalogueCode === "en" && !language ? "English" : language });
-    remote = provider.cards.filter((card) => !card.cardId || !known.has(card.cardId));
+  const manual = Boolean(game) && providersFor(game).length === 0;
+  if (providersFor(remoteGame).length && (remoteGame !== "Pokémon" || catalogueCode)) {
+    const provider = await searchProviders({ game: remoteGame, name: name || query, setName, number, language: remoteGame === "Pokémon" && catalogueCode === "en" && !language ? "English" : language });
+    remote = provider.cards.filter((card) => (!card.cardId || !known.has(card.cardId)) && (!card.sourceId || !known.has(card.sourceId)));
     remoteError = provider.error;
   }
 
@@ -69,5 +74,5 @@ export async function GET(request: NextRequest) {
       return aName - bName || a.name.localeCompare(b.name, "en");
     })
     .slice(0, 12);
-  return NextResponse.json({ cards, providerError: remoteError });
+  return NextResponse.json({ cards, providerError: remoteError, manual });
 }

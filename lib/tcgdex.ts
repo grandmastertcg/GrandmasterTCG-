@@ -64,6 +64,7 @@ export const TCGDEX_ARTWORK_DISPLAY_PERMITTED = false;
 export function displayableImage(url: string | null | undefined) {
   if (!url) return null;
   if (!TCGDEX_ARTWORK_DISPLAY_PERMITTED && url.includes("assets.tcgdex.net")) return null;
+  if (/scryfall\.(com|io)/i.test(url)) return null;
   return url;
 }
 

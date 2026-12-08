@@ -289,7 +289,7 @@ export default function AccountPage() {
     }
     const cards = Array.isArray(body.cards) ? body.cards : [];
     setCatalogueHits(cards);
-    setCatalogueNote(cards.length ? (body.providerError ? "Cached cards are shown. The card provider could not be reached." : "") : body.ready === false ? "The catalogue is not switched on yet. You can still list the card." : "No card matches. You can request it, or list this copy anyway.");
+    setCatalogueNote(cards.length ? (body.providerError ? "Cached cards are shown. The card provider could not be reached." : "") : body.manual ? "This game has no catalogue provider yet. Enter the name, set and number yourself." : body.ready === false ? "The catalogue is not switched on yet. You can still list the card." : "No card matches. You can request it, or list this copy anyway.");
   }
 
   function applyCatalogue(card: { id: string; name: string; game: string; set_name: string; card_number: string; rarity: string | null; language?: string | null }) {

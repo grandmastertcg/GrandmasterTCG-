@@ -71,9 +71,29 @@ export function languageLabel(value: string | null | undefined) {
   return normaliseLanguage(value) ?? ((value ?? "").trim() || null);
 }
 
-/** A TCGdex id such as tcgdex:en:card:printing names the language. tcgdex:zh: is ambiguous and stays unknown. */
+const SCRYFALL_CODES: Record<string, string> = {
+  en: "English",
+  ja: "Japanese",
+  ko: "Korean",
+  fr: "French",
+  de: "German",
+  es: "Spanish",
+  it: "Italian",
+  pt: "Portuguese",
+  zhs: "Simplified Chinese",
+  zht: "Traditional Chinese"
+};
+
+/** A provider id names the language. tcgdex:zh:, scryfall:ph:, and an unknown code stay unknown. */
 export function providerLanguage(source: string | null | undefined, sourceId: string | null | undefined) {
-  if (source !== "tcgdex" || !sourceId?.startsWith("tcgdex:")) return null;
-  const code = sourceId.slice("tcgdex:".length).split(":")[0] ?? "";
-  return PROVIDER_CODES[code] ?? null;
+  if (!sourceId) return null;
+  if (source === "tcgdex" && sourceId.startsWith("tcgdex:")) {
+    const code = sourceId.slice("tcgdex:".length).split(":")[0] ?? "";
+    return PROVIDER_CODES[code] ?? null;
+  }
+  if (source === "scryfall" && sourceId.startsWith("scryfall:")) {
+    const code = sourceId.slice("scryfall:".length).split(":")[0] ?? "";
+    return SCRYFALL_CODES[code] ?? null;
+  }
+  return null;
 }

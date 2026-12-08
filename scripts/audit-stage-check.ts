@@ -3,6 +3,9 @@ import { catalogueSlug, explicitLanguage, identityKey, identityParts, providerLa
 import { CATALOGUE_DATABASE_BUDGET_BYTES, catalogueHasRoom, cataloguePrintingCeiling } from "../lib/catalogue-capacity";
 import { canRetireMissingCards, importStillHoldsLock } from "../lib/catalogue-sync";
 import { catalogueCardFields, cardPrintings, displayableImage, TCGDEX_ARTWORK_DISPLAY_PERMITTED } from "../lib/tcgdex";
+import { SALE_GAMES } from "../lib/catalog";
+import { providersFor } from "../lib/catalogue-providers";
+import { SCRYFALL_ARTWORK_DISPLAY_PERMITTED, SCRYFALL_CATALOGUE_USE_PERMITTED, scryfallCode, scryfallFields, scryfallPageIsComplete } from "../lib/scryfall";
 import { tcgdexCode } from "../lib/tcgdex-languages";
 import { languageReviewReason, listingBelongsOnCard, planCatalogueLanguageMigration } from "../lib/catalogue-language";
 import { chartableBuckets, groupSales, saleFacts } from "../lib/price-history";
@@ -112,5 +115,41 @@ assert(importStillHoldsLock("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "aaaaaaaa-aa
 assert(TCGDEX_ARTWORK_DISPLAY_PERMITTED === false, "Artwork stays hidden until permission is confirmed.");
 assert(displayableImage("https://assets.tcgdex.net/en/base/base1/4/low.webp") === null, "A TCGdex picture address is not shown.");
 assert(displayableImage("https://example.com/seller.jpg") === "https://example.com/seller.jpg", "A seller photograph still shows.");
+assert(SCRYFALL_ARTWORK_DISPLAY_PERMITTED === false, "Scryfall artwork stays hidden.");
+assert(SCRYFALL_CATALOGUE_USE_PERMITTED === false, "Scryfall search and imports stay off until a commission shop is allowed to store the card facts.");
+assert(providersFor("Magic: The Gathering").length === 0, "Magic search does not call Scryfall while permission is uncertain.");
+for (const game of SALE_GAMES) {
+  if (game === "Pokémon") {
+    assert(providersFor(game).some((provider) => provider.id === "tcgdex"), "Pokémon still uses TCGdex.");
+    continue;
+  }
+  assert(providersFor(game).length === 0, `${game} stays on manual listings.`);
+}
+assert(displayableImage("https://cards.scryfall.io/normal/front/a/b/card.jpg") === null, "A Scryfall picture address is not shown.");
+assert(scryfallCode("Chinese") === null && scryfallCode("zh") === null, "Unspecified Chinese is not a Magic language.");
+assert(scryfallCode("", true) === "en" && scryfallCode("Japanese") === "ja", "A blank Magic search stays English and Japanese stays Japanese.");
+assert(providerLanguage("scryfall", "scryfall:zhs:card:nonfoil") === "Simplified Chinese", "Scryfall simplified Chinese stays on its own code.");
+assert(providerLanguage("scryfall", "scryfall:ph:card:nonfoil") === null, "Phyrexian is not treated as English.");
+const magic = scryfallFields({
+  id: "11111111-1111-4111-8111-111111111111",
+  name: "Delver of Secrets // Insectile Aberration",
+  lang: "en",
+  set: "isd",
+  set_name: "Innistrad",
+  collector_number: "51",
+  finishes: ["nonfoil", "foil"],
+  promo: false,
+  games: ["paper"],
+  released_at: "2011-09-30"
+});
+assert(magic.length === 2 && magic[0].source_id.endsWith(":nonfoil") && magic[1].source_id.endsWith(":foil"), "Foil and non-foil Magic printings stay separate.");
+assert(magic[0].name.includes("//") && magic[0].image_url === null && magic[0].game === "Magic: The Gathering", "A double-faced card keeps both names and no picture.");
+const hidden = scryfallFields({ id: "11111111-1111-4111-8111-111111111111", name: "Secret", lang: "en", set: "isd", set_name: "Innistrad", collector_number: "1", games: ["paper"], finishes: ["nonfoil"], prices: { usd: "12.34" }, image_uris: { normal: "https://cards.scryfall.io/secret.jpg" } });
+assert(!JSON.stringify(hidden).includes("12.34") && !JSON.stringify(hidden).includes("scryfall.io"), "Magic prices and picture addresses are not stored.");
+assert(scryfallFields({ id: "11111111-1111-4111-8111-111111111111", name: "Arena", lang: "en", set: "ymid", set_name: "Alchemy", collector_number: "1", games: ["arena"], finishes: ["nonfoil"] }).length === 0, "An Arena-only card is not a paper catalogue card.");
+assert(scryfallPageIsComplete(2, 1, false) === false, "A short Magic page must not be treated as complete.");
+assert(scryfallPageIsComplete(2, 2, true) === false, "A failed Magic read must not be treated as complete.");
+assert(scryfallPageIsComplete(2, 2, false) === true, "A complete Magic page can be marked finished.");
+assert(catalogueHasRoom(cataloguePrintingCeiling() - 1, 2, 1024 * 1024) === false, "Two games share one printing ceiling.");
 
 console.log("audit stage checks passed");

@@ -1,7 +1,7 @@
-import { randomUUID } from "crypto";
 import { catalogueSlug, identityKey } from "@/lib/catalogue";
 import { catalogueBytesForPrintings, catalogueHasRoom, cataloguePrintingCeiling } from "@/lib/catalogue-capacity";
-import { canRetireMissingCards, importLockIsStale, importStillHoldsLock } from "@/lib/catalogue-sync";
+import { acquireCatalogueLock, catalogueDatabaseBytes, holdCatalogueLock, releaseCatalogueLock } from "@/lib/catalogue-lock";
+import { canRetireMissingCards, importLockIsStale } from "@/lib/catalogue-sync";
 import { supabaseAdmin } from "@/lib/supabase";
 import { catalogueCardFields, isPocketSet, releaseDay, sourceCardId, tcgdexJson, type TcgdexCard, type TcgdexSet, type TcgdexSetBrief } from "@/lib/tcgdex";
 import { TCGDEX_LANGUAGES, tcgdexLanguage, type TcgdexCode } from "@/lib/tcgdex-languages";
@@ -46,79 +46,43 @@ function isCode(value: string): value is TcgdexCode {
   return TCGDEX_LANGUAGES.some((item) => item.code === value);
 }
 
+const TCGDEX_PROVIDER = "tcgdex";
+const TCGDEX_GAME = "Pokémon";
+
 async function remember(code: string | null, error: string | null) {
   const db = supabaseAdmin();
   await db.from("catalogue_sync").upsert({ id: 1, last_run: new Date().toISOString(), last_error: error });
   if (!code) return;
   const patch: { last_error: string | null; last_success?: string } = { last_error: error };
   if (!error) patch.last_success = new Date().toISOString();
-  await db.from("catalogue_import_languages").update(patch).eq("code", code);
+  await db.from("catalogue_import_languages").update(patch).eq("provider", TCGDEX_PROVIDER).eq("game", TCGDEX_GAME).eq("code", code);
 }
 
-async function acquireLock() {
-  const db = supabaseAdmin();
-  const token = randomUUID();
-  const current = await db.from("catalogue_sync").select("lock_token,locked_at,paused").eq("id", 1).maybeSingle();
-  if (current.error) throw new Error(current.error.message);
-  if (!current.data) {
-    const created = await db.from("catalogue_sync").insert({ id: 1 });
-    if (created.error && !/duplicate/.test(created.error.message)) throw new Error(created.error.message);
-  }
-  if (current.data?.paused) return { token: "", paused: true, busy: false };
-  const held = Boolean(current.data?.lock_token) && !importLockIsStale(current.data?.locked_at);
-  if (held) return { token: "", paused: false, busy: true };
-  let claim = db.from("catalogue_sync").update({ lock_token: token, locked_at: new Date().toISOString() }).eq("id", 1);
-  claim = current.data?.lock_token
-    ? claim.eq("lock_token", current.data.lock_token)
-    : claim.is("lock_token", null);
-  const saved = await claim.select("lock_token").maybeSingle();
-  if (saved.error) throw new Error(saved.error.message);
-  if (saved.data?.lock_token !== token) return { token: "", paused: false, busy: true };
-  return { token, paused: false, busy: false };
-}
-
-async function releaseLock(token: string) {
-  if (!token) return;
-  await supabaseAdmin().from("catalogue_sync").update({ lock_token: null, locked_at: null }).eq("id", 1).eq("lock_token", token);
-}
-
-/** Renews the lock only when this worker still owns it. A stolen token writes nothing. */
-async function holdLock(token: string) {
-  const saved = await supabaseAdmin().from("catalogue_sync").update({ locked_at: new Date().toISOString() }).eq("id", 1).eq("lock_token", token).select("lock_token").maybeSingle();
-  if (saved.error) throw new Error(saved.error.message);
-  if (!importStillHoldsLock(saved.data?.lock_token, token)) {
-    throw new Error("This import lost the lock, so it stopped without changing cards.");
-  }
-}
-
-async function databaseBytes() {
-  const read = await supabaseAdmin().rpc("catalogue_database_bytes");
-  if (read.error) throw new Error("Catalogue import stopped because the database size could not be read.");
-  const bytes = Number(read.data);
-  if (!Number.isFinite(bytes) || bytes < 0) throw new Error("Catalogue import stopped because the database size could not be read.");
-  return bytes;
-}
+const acquireLock = acquireCatalogueLock;
+const releaseLock = releaseCatalogueLock;
+const holdLock = holdCatalogueLock;
+const databaseBytes = catalogueDatabaseBytes;
 
 async function refreshLanguage(code: TcgdexCode) {
   const listed = await tcgdexJson<TcgdexSetBrief[]>("/sets", code);
   const db = supabaseAdmin();
-  const known = await db.from("catalogue_sets").select("id,language,name,card_count,next_index,skipped,selected,synced_at").eq("language", code);
+  const known = await db.from("catalogue_sets").select("id,language,name,card_count,next_index,skipped,selected,synced_at").eq("provider", TCGDEX_PROVIDER).eq("game", TCGDEX_GAME).eq("language", code);
   if (known.error) throw new Error(known.error.message);
   const rows = new Map((known.data as SetRow[] | null ?? []).map((row) => [row.id, row]));
-  const fresh: { id: string; language: string; name: string; card_count: number; selected: boolean }[] = [];
+    const fresh: { provider: string; game: string; id: string; language: string; name: string; card_count: number; selected: boolean }[] = [];
   let availableCards = 0;
   for (const set of listed) {
     const count = set.cardCount?.total ?? set.cardCount?.official ?? 0;
     availableCards += count;
     const row = rows.get(set.id);
     if (!row) {
-      fresh.push({ id: set.id, language: code, name: set.name, card_count: count, selected: false });
+      fresh.push({ provider: TCGDEX_PROVIDER, game: TCGDEX_GAME, id: set.id, language: code, name: set.name, card_count: count, selected: false });
       continue;
     }
     if (!row.skipped && row.synced_at && count !== row.card_count) {
-      await db.from("catalogue_sets").update({ synced_at: null, next_index: 0, card_count: count, name: set.name }).eq("language", code).eq("id", set.id);
+      await db.from("catalogue_sets").update({ synced_at: null, next_index: 0, card_count: count, name: set.name }).eq("provider", TCGDEX_PROVIDER).eq("game", TCGDEX_GAME).eq("language", code).eq("id", set.id);
     } else if (count !== row.card_count || row.name !== set.name) {
-      await db.from("catalogue_sets").update({ card_count: count, name: set.name }).eq("language", code).eq("id", set.id);
+      await db.from("catalogue_sets").update({ card_count: count, name: set.name }).eq("provider", TCGDEX_PROVIDER).eq("game", TCGDEX_GAME).eq("language", code).eq("id", set.id);
     }
   }
   for (let index = 0; index < fresh.length; index += 100) {
@@ -128,7 +92,7 @@ async function refreshLanguage(code: TcgdexCode) {
   const saved = await db.from("catalogue_import_languages").update({
     available_sets: listed.length,
     available_cards: availableCards
-  }).eq("code", code);
+  }).eq("provider", TCGDEX_PROVIDER).eq("game", TCGDEX_GAME).eq("code", code);
   if (saved.error) throw new Error(saved.error.message);
   return { sets: listed.length, cards: availableCards };
 }
@@ -137,7 +101,7 @@ async function saveCards(set: TcgdexSet, cards: TcgdexCard[], release: string | 
   const db = supabaseAdmin();
   const fields = cards.flatMap((card) => catalogueCardFields(card, { id: set.id, name: set.name, releaseDate: release }, code));
   await holdLock(token);
-  const used = await db.from("catalogue_cards").select("id", { count: "exact", head: true }).eq("source", "tcgdex").is("retired_at", null);
+  const used = await db.from("catalogue_cards").select("id", { count: "exact", head: true }).is("retired_at", null);
   if (used.error) throw new Error(used.error.message);
   const size = await databaseBytes();
   if (!catalogueHasRoom(used.count ?? 0, fields.length, size)) {
@@ -175,7 +139,7 @@ async function saveCards(set: TcgdexSet, cards: TcgdexCard[], release: string | 
     if (clash.error) throw new Error(clash.error.message);
     if (clash.data) continue;
     await holdLock(token);
-    const room = await db.from("catalogue_cards").select("id", { count: "exact", head: true }).eq("source", "tcgdex").is("retired_at", null);
+    const room = await db.from("catalogue_cards").select("id", { count: "exact", head: true }).is("retired_at", null);
     if (room.error) throw new Error(room.error.message);
     if (!catalogueHasRoom(room.count ?? 0, 1, await databaseBytes())) {
       throw new Error(`Catalogue import stopped. ${cataloguePrintingCeiling().toLocaleString("en-GB")} printings is the ceiling that leaves room for listings, orders and security records.`);
@@ -213,8 +177,8 @@ async function retireMissing(set: TcgdexSet, code: TcgdexCode, fetchesFailed: bo
 
 async function counts(code?: string) {
   const db = supabaseAdmin();
-  let total = db.from("catalogue_sets").select("id", { count: "exact", head: true }).eq("skipped", false).eq("selected", true);
-  let done = db.from("catalogue_sets").select("id", { count: "exact", head: true }).eq("skipped", false).eq("selected", true).not("synced_at", "is", null);
+  let total = db.from("catalogue_sets").select("id", { count: "exact", head: true }).eq("provider", TCGDEX_PROVIDER).eq("game", TCGDEX_GAME).eq("skipped", false).eq("selected", true);
+  let done = db.from("catalogue_sets").select("id", { count: "exact", head: true }).eq("provider", TCGDEX_PROVIDER).eq("game", TCGDEX_GAME).eq("skipped", false).eq("selected", true).not("synced_at", "is", null);
   if (code) {
     total = total.eq("language", code);
     done = done.eq("language", code);
@@ -237,15 +201,15 @@ export async function setCatalogueSelection(input: { languages: TcgdexCode[]; se
     const saved = await db.from("catalogue_import_languages").update({
       selected,
       paused: input.paused === true ? true : selected ? false : true
-    }).eq("code", item.code);
+    }).eq("provider", TCGDEX_PROVIDER).eq("game", TCGDEX_GAME).eq("code", item.code);
     if (saved.error) throw new Error(saved.error.message);
   }
   if (input.sets) {
     const ids = new Set(input.sets.ids);
-    const rows = await db.from("catalogue_sets").select("id").eq("language", input.sets.code);
+    const rows = await db.from("catalogue_sets").select("id").eq("provider", TCGDEX_PROVIDER).eq("game", TCGDEX_GAME).eq("language", input.sets.code);
     if (rows.error) throw new Error(rows.error.message);
     for (const row of rows.data ?? []) {
-      const saved = await db.from("catalogue_sets").update({ selected: ids.has(row.id) }).eq("language", input.sets.code).eq("id", row.id);
+      const saved = await db.from("catalogue_sets").update({ selected: ids.has(row.id) }).eq("provider", TCGDEX_PROVIDER).eq("game", TCGDEX_GAME).eq("language", input.sets.code).eq("id", row.id);
       if (saved.error) throw new Error(saved.error.message);
     }
   }
@@ -258,14 +222,14 @@ export async function pauseCatalogue(code?: TcgdexCode) {
     if (saved.error) throw new Error(saved.error.message);
     return;
   }
-  const saved = await db.from("catalogue_import_languages").update({ paused: true }).eq("code", code);
+  const saved = await db.from("catalogue_import_languages").update({ paused: true }).eq("provider", TCGDEX_PROVIDER).eq("game", TCGDEX_GAME).eq("code", code);
   if (saved.error) throw new Error(saved.error.message);
 }
 
 export async function resumeCatalogue(code: TcgdexCode) {
   const db = supabaseAdmin();
   await db.from("catalogue_sync").update({ paused: false }).eq("id", 1);
-  const saved = await db.from("catalogue_import_languages").update({ paused: false, selected: true }).eq("code", code);
+  const saved = await db.from("catalogue_import_languages").update({ paused: false, selected: true }).eq("provider", TCGDEX_PROVIDER).eq("game", TCGDEX_GAME).eq("code", code);
   if (saved.error) throw new Error(saved.error.message);
 }
 
@@ -276,7 +240,7 @@ export async function catalogueImportStatus() {
     if (missingTable(sync.error.message)) return { ready: false as const };
     throw new Error(sync.error.message);
   }
-  const languages = await db.from("catalogue_import_languages").select("code,paused,selected,available_sets,available_cards,last_success,last_error").order("code");
+  const languages = await db.from("catalogue_import_languages").select("code,paused,selected,available_sets,available_cards,last_success,last_error").eq("provider", TCGDEX_PROVIDER).eq("game", TCGDEX_GAME).order("code");
   if (languages.error) {
     if (missingTable(languages.error.message)) return { ready: false as const };
     throw new Error(languages.error.message);
@@ -286,7 +250,7 @@ export async function catalogueImportStatus() {
     const cards = await db.from("catalogue_cards").select("id", { count: "exact", head: true }).eq("source", "tcgdex").eq("language", item.language).is("retired_at", null);
     imported.set(item.language, cards.count ?? 0);
   }
-  const sets = await db.from("catalogue_sets").select("language,selected,skipped,synced_at");
+  const sets = await db.from("catalogue_sets").select("language,selected,skipped,synced_at").eq("provider", TCGDEX_PROVIDER).eq("game", TCGDEX_GAME);
   const progress = new Map<string, { total: number; done: number }>();
   for (const row of sets.data ?? []) {
     if (row.skipped || !row.selected) continue;
@@ -302,6 +266,7 @@ export async function catalogueImportStatus() {
     paused: Boolean(sync.data?.paused),
     busy: Boolean(sync.data?.lock_token) && !importLockIsStale(sync.data?.locked_at),
     ceiling: cataloguePrintingCeiling(),
+    databaseBytes: await catalogueDatabaseBytes().catch(() => null),
     languages: ((languages.data ?? []) as LanguageRow[]).map((row) => ({
       code: row.code,
       language: tcgdexLanguage(row.code) ?? row.code,
@@ -319,7 +284,7 @@ export async function catalogueImportStatus() {
 }
 
 export async function catalogueSets(code: TcgdexCode) {
-  const rows = await supabaseAdmin().from("catalogue_sets").select("id,name,card_count,next_index,selected,skipped,synced_at").eq("language", code).order("name");
+  const rows = await supabaseAdmin().from("catalogue_sets").select("id,name,card_count,next_index,selected,skipped,synced_at").eq("provider", TCGDEX_PROVIDER).eq("game", TCGDEX_GAME).eq("language", code).order("name");
   if (rows.error) throw new Error(rows.error.message);
   return rows.data ?? [];
 }
@@ -346,7 +311,7 @@ export async function importTcgdexBatch(budgetMs = 25000): Promise<TcgdexBatch> 
   let saved = 0;
   let active = "";
   try {
-    const languages = await db.from("catalogue_import_languages").select("code,paused,selected").eq("selected", true).eq("paused", false).order("code");
+    const languages = await db.from("catalogue_import_languages").select("code,paused,selected").eq("provider", TCGDEX_PROVIDER).eq("game", TCGDEX_GAME).eq("selected", true).eq("paused", false).order("code");
     if (languages.error) throw new Error(languages.error.message);
     const queue = ((languages.data ?? []) as { code: string }[]).map((row) => row.code).filter(isCode);
     if (!queue.length) {
@@ -357,7 +322,7 @@ export async function importTcgdexBatch(budgetMs = 25000): Promise<TcgdexBatch> 
     while (Date.now() - started < budgetMs) {
       let next: SetRow | null = null;
       for (const code of queue) {
-        const row = await db.from("catalogue_sets").select("id,language,name,card_count,next_index,skipped,selected,synced_at").eq("language", code).eq("selected", true).eq("skipped", false).is("synced_at", null).order("id").limit(1).maybeSingle();
+        const row = await db.from("catalogue_sets").select("id,language,name,card_count,next_index,skipped,selected,synced_at").eq("provider", TCGDEX_PROVIDER).eq("game", TCGDEX_GAME).eq("language", code).eq("selected", true).eq("skipped", false).is("synced_at", null).order("id").limit(1).maybeSingle();
         if (row.error) throw new Error(row.error.message);
         if (row.data) {
           next = row.data as SetRow;
@@ -371,7 +336,7 @@ export async function importTcgdexBatch(budgetMs = 25000): Promise<TcgdexBatch> 
       if (!Array.isArray(detail.cards)) throw new Error(`${next.language} ${next.id} did not return its card list, so no cards were retired.`);
       if (isPocketSet(detail)) {
         await holdLock(lock.token);
-        await db.from("catalogue_sets").update({ skipped: true, serie: detail.serie?.id ?? "", name: detail.name, synced_at: new Date().toISOString() }).eq("language", next.language).eq("id", detail.id);
+        await db.from("catalogue_sets").update({ skipped: true, serie: detail.serie?.id ?? "", name: detail.name, synced_at: new Date().toISOString() }).eq("provider", TCGDEX_PROVIDER).eq("game", TCGDEX_GAME).eq("language", next.language).eq("id", detail.id);
         continue;
       }
       const cards = detail.cards;
@@ -392,7 +357,7 @@ export async function importTcgdexBatch(budgetMs = 25000): Promise<TcgdexBatch> 
           name: detail.name,
           serie: detail.serie?.id ?? "",
           release_date: released
-        }).eq("language", next.language).eq("id", detail.id);
+        }).eq("provider", TCGDEX_PROVIDER).eq("game", TCGDEX_GAME).eq("language", next.language).eq("id", detail.id);
         if (progress.error) throw new Error(progress.error.message);
         if (failed !== -1) {
           fetchesFailed = true;
@@ -421,7 +386,7 @@ export async function importTcgdexBatch(budgetMs = 25000): Promise<TcgdexBatch> 
           serie: detail.serie?.id ?? "",
           release_date: released,
           synced_at: new Date().toISOString()
-        }).eq("language", next.language).eq("id", detail.id);
+        }).eq("provider", TCGDEX_PROVIDER).eq("game", TCGDEX_GAME).eq("language", next.language).eq("id", detail.id);
         if (finished.error) throw new Error(finished.error.message);
         await remember(next.language, null);
       }
@@ -429,7 +394,7 @@ export async function importTcgdexBatch(budgetMs = 25000): Promise<TcgdexBatch> 
 
     await remember(active || null, null);
     const tally = await counts();
-    const remaining = await db.from("catalogue_sets").select("id", { count: "exact", head: true }).in("language", queue).eq("selected", true).eq("skipped", false).is("synced_at", null);
+    const remaining = await db.from("catalogue_sets").select("id", { count: "exact", head: true }).eq("provider", TCGDEX_PROVIDER).eq("game", TCGDEX_GAME).in("language", queue).eq("selected", true).eq("skipped", false).is("synced_at", null);
     await releaseLock(lock.token);
     return { ready: true, done: (remaining.count ?? 0) === 0, imported, saved, ...tally, language: active || undefined };
   } catch (error) {

@@ -19,7 +19,7 @@ type LanguageStatus = {
   lastSuccess: string | null;
   lastError: string | null;
 };
-type TcgdexStatus = { ready: boolean; lastRun?: string | null; lastError?: string | null; paused?: boolean; busy?: boolean; ceiling?: number; languages?: LanguageStatus[] };
+type TcgdexStatus = { ready: boolean; lastRun?: string | null; lastError?: string | null; paused?: boolean; busy?: boolean; ceiling?: number; databaseBytes?: number | null; languages?: LanguageStatus[] };
 type SetChoice = { id: string; name: string; card_count: number; next_index: number; selected: boolean; skipped: boolean; synced_at: string | null };
 type CatalogueCard = { id: string; game: string; name: string; set_name: string; card_number: string; rarity: string | null; finish: string; edition: string; language?: string | null; source_id: string | null };
 
@@ -32,6 +32,8 @@ export default function CatalogueAdminPage() {
   const [report, setReport] = useState("");
   const [error, setError] = useState("");
   const [tcgdex, setTcgdex] = useState<TcgdexStatus>({ ready: true });
+  const [scryfall, setScryfall] = useState<TcgdexStatus>({ ready: false });
+  const [magicChosen, setMagicChosen] = useState<string[]>([]);
   const [importing, setImporting] = useState(false);
   const [cardQuery, setCardQuery] = useState("");
   const [catalogueCards, setCatalogueCards] = useState<CatalogueCard[]>([]);
@@ -39,6 +41,7 @@ export default function CatalogueAdminPage() {
   const [mergeTarget, setMergeTarget] = useState("");
   const [chosen, setChosen] = useState<string[]>([]);
   const [setCode, setSetCode] = useState("");
+  const [setProvider, setSetProvider] = useState("tcgdex");
   const [sets, setSets] = useState<SetChoice[]>([]);
   const [pickedSets, setPickedSets] = useState<string[]>([]);
 
@@ -54,8 +57,11 @@ export default function CatalogueAdminPage() {
     setRequests(Array.isArray(body.requests) ? body.requests : []);
     setReviews(Array.isArray(body.reviews) ? body.reviews : []);
     const status = body.tcgdex ?? { ready: false };
+    const magic = body.scryfall ?? { ready: false };
     setTcgdex(status);
+    setScryfall(magic);
     if (Array.isArray(status.languages)) setChosen(status.languages.filter((item: LanguageStatus) => item.selected).map((item: LanguageStatus) => item.code));
+    if (Array.isArray(magic.languages)) setMagicChosen(magic.languages.filter((item: LanguageStatus) => item.selected).map((item: LanguageStatus) => item.code));
   }
 
   useEffect(() => {
@@ -180,15 +186,16 @@ export default function CatalogueAdminPage() {
     await load(token);
   }
 
-  async function showSets(code: string) {
+  async function showSets(provider: string, code: string) {
     setError("");
-    const response = await fetch(`/api/admin/catalogue?sets=${encodeURIComponent(code)}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+    const response = await fetch(`/api/admin/catalogue?sets=${encodeURIComponent(`${provider}:${code}`)}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
     const body = await response.json();
     if (!response.ok) {
       setError(body.error || "Those sets could not be loaded.");
       return;
     }
     const rows = Array.isArray(body.sets) ? body.sets as SetChoice[] : [];
+    setSetProvider(provider);
     setSetCode(code);
     setSets(rows);
     setPickedSets(rows.filter((row) => row.selected).map((row) => row.id));
@@ -207,6 +214,7 @@ export default function CatalogueAdminPage() {
           <h1>Catalogue</h1>
           <p>Approve a missing card, link an exact set and collector number, or import selected Pokémon languages and sets from TCGdex.</p>
           <p>Pokémon card text is from <a href="https://tcgdex.dev">TCGdex</a> under the MIT Licence. Copyright (c) 2021 TCGdex. That licence does not cover card artwork, and a hotlink is not permission to display it. Pictures stay hidden until artwork permission is confirmed. GrandmasterTCG is not produced, endorsed, or affiliated with Nintendo, The Pokémon Company, or TCGdex.</p>
+          <p>Magic catalogue downloads are switched off. Scryfall’s API guidelines rely on the Wizards Fan Content Policy and do not confirm that a commission marketplace may store the card facts.</p>
         </div>
         <div className="desk-actions">
           <a href="/admin">Transactions</a>
@@ -220,7 +228,7 @@ export default function CatalogueAdminPage() {
       {tcgdex.ready && (
         <section className="desk-table">
           <h2>Pokémon languages</h2>
-          <p className="desk-empty">{tcgdex.paused ? "All imports are paused. " : ""}{tcgdex.busy ? "An import is running. " : ""}{tcgdex.lastError ? `Last problem: ${tcgdex.lastError}` : "No import error."}</p>
+          <p className="desk-empty">{tcgdex.paused ? "All imports are paused. " : ""}{tcgdex.busy ? "An import is running. " : ""}{tcgdex.lastError ? `Last problem: ${tcgdex.lastError}` : "No import error."}{typeof tcgdex.databaseBytes === "number" ? ` Database ${Math.round(tcgdex.databaseBytes / (1024 * 1024))} MB.` : ""}{tcgdex.ceiling ? ` Shared ceiling ${tcgdex.ceiling.toLocaleString("en-GB")} printings for every game.` : ""}</p>
           {(tcgdex.languages ?? []).map((item) => (
             <article key={item.code}>
               <div>
@@ -238,7 +246,7 @@ export default function CatalogueAdminPage() {
               </div>
               <div>
                 <button type="button" onClick={() => catalogueAction("tcgdex-refresh", { languages: [item.code] })}>Refresh counts</button>
-                <button type="button" onClick={() => showSets(item.code)}>Choose sets</button>
+                <button type="button" onClick={() => showSets("tcgdex", item.code)}>Choose sets</button>
                 {item.paused ? <button type="button" onClick={() => catalogueAction("tcgdex-resume", { code: item.code })}>Resume</button> : <button type="button" onClick={() => catalogueAction("tcgdex-pause", { code: item.code })}>Pause</button>}
               </div>
             </article>
@@ -257,9 +265,24 @@ export default function CatalogueAdminPage() {
                   {set.name} · {set.card_count} cards{set.synced_at ? " · cached" : set.next_index ? ` · paused at card ${set.next_index}` : ""}
                 </label>
               ))}
-              <button type="button" onClick={() => catalogueAction("tcgdex-select", { languages: chosen.includes(setCode) ? chosen : [...chosen, setCode], sets: { code: setCode, ids: pickedSets } })}>Save set selection</button>
+              <button type="button" onClick={() => catalogueAction(setProvider === "scryfall" ? "scryfall-select" : "tcgdex-select", { languages: (setProvider === "scryfall" ? magicChosen : chosen).includes(setCode) ? (setProvider === "scryfall" ? magicChosen : chosen) : [...(setProvider === "scryfall" ? magicChosen : chosen), setCode], sets: { code: setCode, ids: pickedSets } })}>Save set selection</button>
             </div>
           )}
+        </section>
+      )}
+      {scryfall.ready && (
+        <section className="desk-table">
+          <h2>Magic: The Gathering</h2>
+          <p className="desk-empty">Downloads are switched off. {(scryfall.languages ?? []).every((item) => item.paused && !item.selected) ? "Every language is paused and unselected. " : ""}{scryfall.lastError ? `Last problem: ${scryfall.lastError}` : "No import error."}</p>
+          {(scryfall.languages ?? []).map((item) => (
+            <article key={`scryfall-${item.code}`}>
+              <div>
+                <span>{item.language}</span>
+                <span>{item.availableCards.toLocaleString("en-GB")} available · {item.importedCards.toLocaleString("en-GB")} imported · {item.availableSets.toLocaleString("en-GB")} sets</span>
+                <span>{item.setsDone} of {item.setsTotal} selected sets finished{item.paused ? " · paused" : ""}{item.selected ? "" : " · not selected"}</span>
+              </div>
+            </article>
+          ))}
         </section>
       )}
       {report && <p className="desk-empty" role="status">{report}</p>}

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { catalogueSlug, explicitLanguage, fold, identityKey, PRODUCT_TYPES, type ProductType } from "@/lib/catalogue";
 import { SALE_GAMES } from "@/lib/catalog";
 import { matchCatalogue } from "@/lib/catalogue-match";
+import { SCRYFALL_CATALOGUE_USE_PERMITTED, SCRYFALL_USE_REFUSED } from "@/lib/scryfall";
+import { importScryfallBatch, pauseScryfall, refreshScryfallLanguages, resumeScryfall, SCRYFALL_LANGUAGES, scryfallImportStatus, scryfallSets, setScryfallSelection, type ScryfallCode } from "@/lib/scryfall-import";
 import { catalogueImportStatus, catalogueSets, importTcgdexBatch, pauseCatalogue, refreshCatalogueLanguages, resumeCatalogue, setCatalogueSelection } from "@/lib/tcgdex-import";
 import { TCGDEX_LANGUAGES, type TcgdexCode } from "@/lib/tcgdex-languages";
 import { enforceRateLimit } from "@/lib/rate-limit";
@@ -51,6 +53,7 @@ export async function GET(request: NextRequest) {
     catalogueCards = fallback.data ?? [];
   }
   let tcgdex: Awaited<ReturnType<typeof catalogueImportStatus>> | { ready: false } = { ready: false };
+  let scryfall: Awaited<ReturnType<typeof scryfallImportStatus>> | { ready: false } = { ready: false };
   try {
     tcgdex = await catalogueImportStatus();
   } catch (error) {
@@ -59,12 +62,32 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "The catalogue import status could not be loaded." }, { status: 500 });
     }
   }
+  try {
+    scryfall = await scryfallImportStatus();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (!/catalogue_sets|catalogue_sync|catalogue_import_languages|relation|column|provider/.test(message)) {
+      return NextResponse.json({ error: "The catalogue import status could not be loaded." }, { status: 500 });
+    }
+  }
   const requestedSets = request.nextUrl.searchParams.get("sets") ?? "";
-  const setCode = TCGDEX_LANGUAGES.find((item) => item.code === requestedSets)?.code ?? null;
+  const [requestedProvider, requestedCode] = requestedSets.includes(":") ? requestedSets.split(":") : ["tcgdex", requestedSets];
+  const setCode = requestedProvider === "scryfall"
+    ? SCRYFALL_LANGUAGES.find((item) => item.code === requestedCode)?.code ?? null
+    : TCGDEX_LANGUAGES.find((item) => item.code === requestedCode)?.code ?? null;
   let sets: Awaited<ReturnType<typeof catalogueSets>> = [];
-  if (setCode && tcgdex.ready) {
+  const pokemonCode = requestedProvider === "tcgdex" ? languageCode(setCode) : null;
+  const magicSetCode = requestedProvider === "scryfall" ? magicCode(setCode) : null;
+  if (pokemonCode && tcgdex.ready) {
     try {
-      sets = await catalogueSets(setCode);
+      sets = await catalogueSets(pokemonCode);
+    } catch {
+      sets = [];
+    }
+  }
+  if (magicSetCode && scryfall.ready) {
+    try {
+      sets = await scryfallSets(magicSetCode);
     } catch {
       sets = [];
     }
@@ -75,6 +98,7 @@ export async function GET(request: NextRequest) {
     reviews: reviews.data ?? [],
     catalogueCards,
     tcgdex,
+    scryfall,
     sets
   });
 }
@@ -82,6 +106,11 @@ export async function GET(request: NextRequest) {
 function languageCode(value: unknown): TcgdexCode | null {
   const code = String(value ?? "");
   return TCGDEX_LANGUAGES.find((item) => item.code === code)?.code ?? null;
+}
+
+function magicCode(value: unknown): ScryfallCode | null {
+  const code = String(value ?? "");
+  return SCRYFALL_LANGUAGES.find((item) => item.code === code)?.code ?? null;
 }
 
 export async function POST(request: NextRequest) {
@@ -123,6 +152,42 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(await importTcgdexBatch());
     } catch (error) {
       return NextResponse.json({ error: error instanceof Error ? error.message : "The Pokémon catalogue could not be imported." }, { status: 500 });
+    }
+  }
+
+  if (action === "scryfall" || action === "scryfall-pause" || action === "scryfall-resume" || action === "scryfall-select" || action === "scryfall-refresh") {
+    if (!SCRYFALL_CATALOGUE_USE_PERMITTED && action !== "scryfall-pause") {
+      return NextResponse.json({ error: SCRYFALL_USE_REFUSED }, { status: 400 });
+    }
+    try {
+      if (action === "scryfall-pause") {
+        const code = body.code ? magicCode(body.code) : null;
+        if (body.code && !code) return NextResponse.json({ error: "That language is not in the catalogue." }, { status: 400 });
+        await pauseScryfall(code ?? undefined);
+        return NextResponse.json({ ok: true });
+      }
+      if (action === "scryfall-resume") {
+        const code = magicCode(body.code);
+        if (!code) return NextResponse.json({ error: "That language is not in the catalogue." }, { status: 400 });
+        await resumeScryfall(code);
+        return NextResponse.json({ ok: true });
+      }
+      if (action === "scryfall-refresh") {
+        const codes = (Array.isArray(body.languages) ? body.languages : []).map((value: unknown) => magicCode(value)).filter((code: ScryfallCode | null): code is ScryfallCode => code !== null);
+        if (!codes.length) return NextResponse.json({ error: "Choose a language to refresh." }, { status: 400 });
+        return NextResponse.json({ ok: true, languages: await refreshScryfallLanguages(codes) });
+      }
+      if (action === "scryfall-select") {
+        const languages = (Array.isArray(body.languages) ? body.languages : []).map((value: unknown) => magicCode(value)).filter((code: ScryfallCode | null): code is ScryfallCode => code !== null);
+        const setCode = body.sets ? magicCode(body.sets.code) : null;
+        if (body.sets && !setCode) return NextResponse.json({ error: "That language is not in the catalogue." }, { status: 400 });
+        const ids = Array.isArray(body.sets?.ids) ? body.sets.ids.map((id: unknown) => String(id)).filter((id: string) => id.length > 0 && id.length <= 40) : [];
+        await setScryfallSelection({ languages, sets: setCode ? { code: setCode, ids } : null });
+        return NextResponse.json({ ok: true });
+      }
+      return NextResponse.json(await importScryfallBatch());
+    } catch (error) {
+      return NextResponse.json({ error: error instanceof Error ? error.message : "The Magic catalogue could not be imported." }, { status: 500 });
     }
   }
 
