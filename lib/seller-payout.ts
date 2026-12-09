@@ -1,4 +1,4 @@
-import { stripeClient } from "@/lib/stripe";
+import { stripeAuthHeaders, stripeClient } from "@/lib/stripe";
 import { supabaseAdmin } from "@/lib/supabase";
 
 export const SELLER_READY_MESSAGE = "Set up Stripe payouts before a buyer can pay. Stripe has to confirm your identity and bank account first.";
@@ -14,12 +14,32 @@ export async function sellerPayoutsReady(userId: string) {
   }
 }
 
-/** Stripe debits the seller's bank when a reversal leaves their payout balance negative. */
-export async function ensureSellerBankDebit(accountId: string) {
-  const account = await stripeClient().accounts.update(accountId, {
-    settings: { payouts: { debit_negative_balances: true } }
+async function debitThroughBalanceSettings(accountId: string) {
+  if (!process.env.STRIPE_SECRET_KEY) return false;
+  const response = await fetch("https://api.stripe.com/v1/balance_settings", {
+    method: "POST",
+    headers: stripeAuthHeaders({
+      "Content-Type": "application/x-www-form-urlencoded",
+      "Stripe-Account": accountId
+    }),
+    body: "payments[debit_negative_balances]=true",
+    signal: AbortSignal.timeout(20000)
   });
-  return account.settings?.payouts?.debit_negative_balances === true;
+  const payload = await response.json().catch(() => null) as { payments?: { debit_negative_balances?: boolean } } | null;
+  return response.ok && payload?.payments?.debit_negative_balances === true;
+}
+
+/** Stripe debits the seller's bank when a reversal leaves their payout balance negative. The payout schedule is left as Stripe set it. */
+export async function ensureSellerBankDebit(accountId: string) {
+  try {
+    const account = await stripeClient().accounts.update(accountId, {
+      settings: { payouts: { debit_negative_balances: true } }
+    });
+    if (account.settings?.payouts?.debit_negative_balances === true) return true;
+  } catch {
+    // An Accounts v2 recipient may reject this v1 settings write.
+  }
+  return debitThroughBalanceSettings(accountId);
 }
 
 export async function sellerOwedPence(accountId: string) {

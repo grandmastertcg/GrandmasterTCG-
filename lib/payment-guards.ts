@@ -19,6 +19,32 @@ export function payoutAlreadyRecorded(shipment: { transfer_id?: string | null; r
   return Boolean(shipment.refunded_at || shipment.transfer_id || shipment.released_at);
 }
 
+/** The same reading of a Stripe reversal error the refund and dispute paths already use. */
+export function reversalResult(errorMessage: string) {
+  if (/already (been )?fully reversed|already been reversed/i.test(errorMessage)) return "reversed" as const;
+  if (/insufficient|balance_insufficient/i.test(errorMessage)) return "short" as const;
+  return "error" as const;
+}
+
+/** How much of a later payout repays a shortfall Stripe could not reverse. */
+export function debtDeduction(proceedsPence: number, owedPence: number) {
+  const taken = Math.min(owedPence, proceedsPence);
+  return { taken, payout: proceedsPence - taken, remaining: owedPence - taken };
+}
+
+export function sellerDebtMarker(shipmentId: string, amount: number) {
+  return `owed:${shipmentId}:${amount}`;
+}
+
+/** Stripe's payout status is not written onto a parcel. A failed bank payout stays on Stripe's record. */
+export function simulatedPayoutOutcome(status: "pending" | "in_transit" | "paid" | "failed" | "canceled") {
+  return {
+    recordedOnParcel: false,
+    bankPaid: status === "paid",
+    failed: status === "failed" || status === "canceled"
+  };
+}
+
 /** One parcel refund. Postage included in the proceeds stays in that parcel. A second seller is a separate refund. */
 export function parcelRefundPence(shipment: { proceeds_pence: number; commission_pence: number; stripe_fee_pence?: number | null }) {
   return shipment.proceeds_pence + shipment.commission_pence + (shipment.stripe_fee_pence ?? 0);

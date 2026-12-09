@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase-browser";
 import { gbp } from "@/lib/catalog";
 import { DELIVERY_PAYOUT_DAYS } from "@/lib/commission";
+import { PLANNING_RESERVE_PENCE } from "@/lib/finance-report";
 
 type RefundRequest = {
   id: string;
@@ -62,6 +63,8 @@ export default function AdminPage() {
   const [webhookTracking, setWebhookTracking] = useState(true);
   const [emailDeliveries, setEmailDeliveries] = useState<{ id: string; kind: string; refId: string; status: string; httpStatus: number | null; retryable: boolean }[]>([]);
   const [emailTracking, setEmailTracking] = useState(true);
+  const [finance, setFinance] = useState<{ refundedParcels: number; unrecoveredFeePence: number; openDisputes: number; outstandingDebtPence: number } | null>(null);
+  const [stripeBalance, setStripeBalance] = useState<{ livemode: boolean; availablePence: number | null; pendingPence: number | null } | null>(null);
   const [token, setToken] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -147,6 +150,15 @@ export default function AdminPage() {
         setEmailTracking(emailBody.tracking !== false);
         setEmailDeliveries(Array.isArray(emailBody.deliveries) ? emailBody.deliveries : []);
       }
+      const financeResponse = await fetch("/api/admin/finance", {
+        headers: { Authorization: `Bearer ${sessionToken}` },
+        cache: "no-store"
+      });
+      const financeBody = await financeResponse.json();
+      if (financeResponse.ok) {
+        setFinance(financeBody.shop ?? null);
+        setStripeBalance(financeBody.stripe ?? null);
+      }
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Transactions could not be loaded.");
     } finally {
@@ -169,6 +181,8 @@ export default function AdminPage() {
       webhookTracking={webhookTracking}
       emailDeliveries={emailDeliveries}
       emailTracking={emailTracking}
+      finance={finance}
+      stripeBalance={stripeBalance}
       notice={notice}
       error={error}
       refreshing={refreshing}
@@ -217,6 +231,8 @@ function TransactionsScreen({
   webhookTracking,
   emailDeliveries,
   emailTracking,
+  finance,
+  stripeBalance,
   notice,
   error,
   refreshing,
@@ -231,6 +247,8 @@ function TransactionsScreen({
   webhookTracking: boolean;
   emailDeliveries: { id: string; kind: string; refId: string; status: string; httpStatus: number | null; retryable: boolean }[];
   emailTracking: boolean;
+  finance: { refundedParcels: number; unrecoveredFeePence: number; openDisputes: number; outstandingDebtPence: number } | null;
+  stripeBalance: { livemode: boolean; availablePence: number | null; pendingPence: number | null } | null;
   notice: string;
   error: string;
   refreshing: boolean;
@@ -263,6 +281,23 @@ function TransactionsScreen({
         <div><span>Payments</span><strong>{transactions.length}</strong></div>
         <div><span>Paid</span><strong>{gbp(total)}</strong></div>
         <div><span>Your 3.5% fee</span><strong>{gbp(commission)}</strong></div>
+      </section>
+
+      <section className="desk-table">
+        <h2>Platform exposure</h2>
+        <p>These figures come from the shop’s parcel records. They do not collect a debt, refund a buyer, or change who pays a fee. The £200 line is a planning estimate, not money set aside. A Stripe balance below is separate, and a test-mode balance is not live pricing.</p>
+        {!finance ? <p className="desk-empty">The financial report could not be loaded.</p> : (
+          <article>
+            <div>
+              <strong>{finance.refundedParcels} refunded parcel{finance.refundedParcels === 1 ? "" : "s"}</strong>
+              <span>Unrecovered card fees recorded on those parcels: {gbp(finance.unrecoveredFeePence)}</span>
+              <span>Open chargebacks: {finance.openDisputes}</span>
+              <span>Seller debt recorded for a later payout: {gbp(finance.outstandingDebtPence)}</span>
+              <span>Planning reserve: {gbp(PLANNING_RESERVE_PENCE)}</span>
+              {stripeBalance ? <span>Stripe {stripeBalance.livemode ? "live" : "test"} balance: {stripeBalance.availablePence == null ? "unavailable" : gbp(stripeBalance.availablePence)} available, {stripeBalance.pendingPence == null ? "unavailable" : gbp(stripeBalance.pendingPence)} pending</span> : <span>Stripe balance was not read.</span>}
+            </div>
+          </article>
+        )}
       </section>
 
       <section className="desk-table">

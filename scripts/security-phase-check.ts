@@ -101,7 +101,8 @@ async function main() {
   }
   assert(readFileSync(`${root}/app/api/account/listings/[id]/route.ts`, "utf8").includes('.eq("seller_id", user.id)'), "A seller update stays on that seller's listing.");
   assert(readFileSync(`${root}/app/api/checkout/confirm/route.ts`, "utf8").includes("order.buyer_id !== user.id"), "A buyer cannot confirm someone else's checkout.");
-  assert(readFileSync(`${root}/app/api/account/connect/route.ts`, "utf8").includes("return NextResponse.json({ url: link.url })"), "Stripe onboarding returns the link, not the account id.");
+  const connect = readFileSync(`${root}/app/api/account/connect/route.ts`, "utf8");
+  assert(connect.includes("return NextResponse.json({ url })") && !/NextResponse\.json\(\{[^}]*account/.test(connect), "Stripe onboarding returns the link, not the account id.");
 
   const db = new PGlite();
   await db.exec(`

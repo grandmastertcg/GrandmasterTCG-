@@ -6,7 +6,7 @@ import { gbp, saleCondition } from "@/lib/catalog";
 import { saleFacts } from "@/lib/price-history";
 import { bundleSize, deliveryMoment, lookupTracking, parcelQuote } from "@/lib/shipping";
 import { supabaseAdmin } from "@/lib/supabase";
-import { parcelRefundPence, payoutAlreadyRecorded, refundIdempotencyKey, reinstateIdempotencyKey, reversalIdempotencyKey, transferIdempotencyKey } from "@/lib/payment-guards";
+import { debtDeduction, parcelRefundPence, payoutAlreadyRecorded, refundIdempotencyKey, reinstateIdempotencyKey, reversalIdempotencyKey, reversalResult, sellerDebtMarker, transferIdempotencyKey } from "@/lib/payment-guards";
 import { stripeClient } from "@/lib/stripe";
 import { offerStorageMissing } from "@/lib/offers";
 
@@ -298,8 +298,7 @@ export async function paySeller(shipmentId: string) {
   if (!order?.charge_id) throw new Error("The card payment is not ready to transfer yet.");
 
   const owed = await sellerOwedPence(account.stripe_account_id);
-  const taken = Math.min(owed, current.proceeds_pence);
-  const payout = current.proceeds_pence - taken;
+  const { taken, payout } = debtDeduction(current.proceeds_pence, owed);
   if (payout <= 0) {
     const { data: covered } = await db.from("shipments").update({
       transfer_id: `debt_${current.id}`,
@@ -331,24 +330,14 @@ export async function paySeller(shipmentId: string) {
   await sendPaidEmail(current.id, payout);
 }
 
-function reversalAlreadyDone(error: unknown) {
-  const message = error instanceof Error ? error.message : "";
-  return /already (been )?fully reversed|already been reversed/i.test(message);
-}
-
-function reversalBalanceShort(error: unknown) {
-  const message = error instanceof Error ? error.message : "";
-  return /insufficient|balance_insufficient/i.test(message);
-}
-
 async function reverseSellerTransfer(transferId: string, shipmentId: string, amount: number) {
   if (!transferId.startsWith("tr_") || amount <= 0) return "skipped" as const;
   try {
     await stripeClient().transfers.createReversal(transferId, { amount }, { idempotencyKey: reversalIdempotencyKey(shipmentId, amount) });
     return "reversed" as const;
   } catch (error) {
-    if (reversalAlreadyDone(error)) return "reversed" as const;
-    if (reversalBalanceShort(error)) return "short" as const;
+    const result = reversalResult(error instanceof Error ? error.message : "");
+    if (result === "reversed" || result === "short") return result;
     throw error;
   }
 }
@@ -375,7 +364,7 @@ function replaceFeeNote(payoutError: string | null | undefined, shipmentId: stri
 async function rememberUncollected(transferId: string, shipmentId: string, amount: number) {
   const db = supabaseAdmin();
   const { data: shipment } = await db.from("shipments").select("payout_error").eq("id", shipmentId).maybeSingle();
-  const marker = `owed:${shipmentId}:${amount}`;
+  const marker = sellerDebtMarker(shipmentId, amount);
   if (shipment?.payout_error?.includes(marker)) return;
   const transfer = await stripeClient().transfers.retrieve(transferId);
   const accountId = typeof transfer.destination === "string" ? transfer.destination : transfer.destination?.id;

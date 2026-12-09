@@ -103,7 +103,7 @@ async function parcelContext(shipmentId: string) {
   const db = supabaseAdmin();
   const { data: shipment } = await db.from("shipments").select("id,seller_id,seller_key,seller_name,carrier,tracking_number,proceeds_pence,commission_pence,stripe_fee_pence,hold_kind,hold_reason,delivered_at,order_id").eq("id", shipmentId).maybeSingle();
   if (!shipment) return null;
-  const { data: order } = await db.from("orders").select("customer_email,shipping_name,shipping_address,paid_at,created_at").eq("id", shipment.order_id).maybeSingle();
+  const { data: order } = await db.from("orders").select("customer_email,shipping_name,shipping_address,created_at").eq("id", shipment.order_id).maybeSingle();
   const { data: items } = await db.from("order_items").select("product_name,quantity,seller_id").eq("order_id", shipment.order_id);
   const related = (items ?? []).filter((item) => (item.seller_id ?? "shop") === (shipment.seller_id ?? "shop"));
   const cards = related.map((item) => `${item.quantity} × ${item.product_name}`).join("\n");

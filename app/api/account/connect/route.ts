@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase";
 import { stripeClient } from "@/lib/stripe";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { userFromRequest } from "@/lib/require-user";
+import { hostedStripeUrl, sellerAccountBody, sellerOnboardingBody, stripeV2 } from "@/lib/connect-account";
 import { releaseSellerPayouts } from "@/lib/fulfillment";
 import { ensureSellerBankDebit } from "@/lib/seller-payout";
 
@@ -22,15 +23,8 @@ export async function POST(request: NextRequest) {
 
   try {
     if (!accountId) {
-      const account = await stripe.accounts.create({
-        type: "express",
-        country: "GB",
-        email: user.email,
-        capabilities: { transfers: { requested: true } },
-        business_type: "individual",
-        settings: { payouts: { debit_negative_balances: true } },
-        metadata: { user_id: user.id }
-      });
+      const account = await stripeV2<{ id?: string }>("/v2/core/accounts", sellerAccountBody(user.email, user.id));
+      if (!account.id?.startsWith("acct_")) throw new Error("Stripe did not return a seller account.");
       accountId = account.id;
       const { error } = await db.from("seller_payout_accounts").insert({ user_id: user.id, stripe_account_id: accountId });
       if (error) throw new Error(error.message);
@@ -38,22 +32,21 @@ export async function POST(request: NextRequest) {
 
     await ensureSellerBankDebit(accountId);
 
-    const onboarding = {
-      account: accountId,
-      refresh_url: `${base}/account?stripe=refresh`,
-      return_url: `${base}/account?stripe=return`,
-      type: "account_onboarding" as const
-    };
-    let link;
+    const returnUrl = `${base}/account?stripe=return`;
+    const refreshUrl = `${base}/account?stripe=refresh`;
+    let url: string | null = null;
     if (existing) {
       try {
-        link = await stripe.accounts.createLoginLink(accountId);
+        url = hostedStripeUrl((await stripe.accounts.createLoginLink(accountId)).url);
       } catch {
-        link = await stripe.accountLinks.create(onboarding);
+        url = null;
       }
-    } else {
-      link = await stripe.accountLinks.create(onboarding);
     }
+    if (!url) {
+      const link = await stripeV2<{ url?: string }>("/v2/core/account_links", sellerOnboardingBody(accountId, returnUrl, refreshUrl));
+      url = hostedStripeUrl(link.url);
+    }
+    if (!url) throw new Error("Stripe did not return an onboarding link.");
 
     try {
       await releaseSellerPayouts(user.id);
@@ -61,7 +54,7 @@ export async function POST(request: NextRequest) {
       // Stripe can still be finishing the seller account. The next visit retries the payout.
     }
 
-    return NextResponse.json({ url: link.url });
+    return NextResponse.json({ url });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Stripe payouts could not be started.";
     return NextResponse.json({ error: message }, { status: 400 });
