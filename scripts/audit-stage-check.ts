@@ -1,8 +1,8 @@
 import { parseBatchCsv } from "../lib/batch-csv";
 import { catalogueSlug, explicitLanguage, identityKey, identityParts, providerLanguage } from "../lib/catalogue";
 import { CATALOGUE_DATABASE_BUDGET_BYTES, catalogueHasRoom, cataloguePrintingCeiling } from "../lib/catalogue-capacity";
-import { canRetireMissingCards, importStillHoldsLock } from "../lib/catalogue-sync";
-import { catalogueCardFields, cardPrintings, displayableImage, TCGDEX_ARTWORK_DISPLAY_PERMITTED } from "../lib/tcgdex";
+import { canMarkSetSynced, canRetireMissingCards, importStillHoldsLock } from "../lib/catalogue-sync";
+import { catalogueCardFields, catalogueInsertFields, cardPrintings, displayableImage, presentCatalogueCard, TCGDEX_ARTWORK_DISPLAY_PERMITTED } from "../lib/tcgdex";
 import { SALE_GAMES } from "../lib/catalog";
 import { providersFor } from "../lib/catalogue-providers";
 import { SCRYFALL_ARTWORK_DISPLAY_PERMITTED, SCRYFALL_CATALOGUE_USE_PERMITTED, scryfallCode, scryfallFields, scryfallPageIsComplete } from "../lib/scryfall";
@@ -77,6 +77,15 @@ const priced = catalogueCardFields({
   pricing: { cardmarket: { avg: 100 } }
 } as never, { id: "base1", name: "Base Set", releaseDate: "1999-01-09" }, "en");
 assert(priced.length === 2 && priced.every((row) => !("pricing" in row) && !("price" in row)), "Catalogue rows do not store TCGdex prices.");
+assert(priced.every((row) => !("variant" in catalogueInsertFields(row)) && catalogueInsertFields(row).source_id === row.source_id), "The printing key is not written as a catalogue column.");
+const shown = presentCatalogueCard({ image_url: "https://assets.tcgdex.net/en/sv/sv10/200/low.webp", name: "Murkrow" });
+assert(shown.image_url === null && shown.pictureWithheld === true && !JSON.stringify(shown).includes("assets.tcgdex.net"), "A public catalogue card does not carry the TCGdex picture address.");
+assert(presentCatalogueCard({ image_url: "https://example.com/seller.jpg", name: "Photo" }).image_url === "https://example.com/seller.jpg", "A seller photograph is still returned.");
+const complete = { cards: [{ id: "a" }, { id: "b" }], cardCount: { total: 2 } };
+assert(canMarkSetSynced(complete, 2, false) === true, "A finished complete list can be marked synced.");
+assert(canMarkSetSynced(complete, 1, false) === false, "A partial import is not marked synced.");
+assert(canMarkSetSynced({ cards: [{ id: "a" }], cardCount: { total: 2 } }, 1, false) === false, "A short provider list is not marked synced.");
+assert(canMarkSetSynced(complete, 2, true) === false, "A failed card read is not marked synced.");
 assert(priced.map((row) => row.finish).sort().join("|") === "|Holofoil" && priced.some((row) => row.edition === "1st Edition"), "Finish and edition stay on separate printings.");
 assert(new Set(priced.map((row) => row.source_id)).size === 2 && priced.every((row) => row.source_id.startsWith("tcgdex:en:base1-4:")), "Each printing keeps its own English id.");
 assert(cardPrintings({ id: "sv1-1", name: "Rowlet" }, "ja")[0].sourceId === "tcgdex:ja:sv1-1:base", "A Japanese card is not stored under the English id.");

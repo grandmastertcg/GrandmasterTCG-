@@ -3,6 +3,7 @@ import { isSealedListing, marketPayload, sameCatalogueLanguage, type MarketFilte
 import { pageAdvanced, SUPABASE_MAX_ROWS } from "@/lib/sitemap-plan";
 import { gameFromSlug, gamePath, isSportsGame, setPath, slugify } from "@/lib/seo";
 import { holdCount } from "@/lib/offer-store";
+import { presentCatalogueCard } from "@/lib/tcgdex";
 import { supabaseAdmin } from "@/lib/supabase";
 
 const LISTING_COLUMNS = "id,name,game,set_name,card_number,rarity,condition,price_pence,image_url,back_image_url,stock,description,language,seller_name,seller_business,grader,grade,cert_number,postage_size,bundle_size,catalogue_id,active,created_at";
@@ -205,7 +206,7 @@ export const loadCatalogueCard = cache(async function loadCatalogueCard(slug: st
     const body = searched.error ? null : searched.data as { offers?: PublicListing[]; totalOffers?: number; low?: number; stock?: number; sellers?: number } | null;
     const offers = Array.isArray(body?.offers) ? body.offers : [];
     return {
-      card: card.data,
+      card: presentCatalogueCard(card.data),
       offers,
       sales: [] as { pricePence: number; quantity: number; paidAt: string }[],
       low: body?.totalOffers ? body.low ?? null : null,

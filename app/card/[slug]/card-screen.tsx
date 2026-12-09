@@ -37,7 +37,7 @@ function readBasket() {
   }
 }
 
-export function CardScreen({ slug, initial = null }: { slug: string; initial?: { card: { name: string; game: string; set_name: string; set_code: string; card_number: string; rarity: string | null; finish: string; edition: string; language?: string | null; product_type: string; image_url: string | null; release_date: string | null }; offers: Offer[]; sales: Sale[]; low: number | null; stock: number; sellers: number; totalOffers: number } | null }) {
+export function CardScreen({ slug, initial = null }: { slug: string; initial?: { card: { name: string; game: string; set_name: string; set_code: string; card_number: string; rarity: string | null; finish: string; edition: string; language?: string | null; product_type: string; image_url: string | null; pictureWithheld?: boolean; release_date: string | null }; offers: Offer[]; sales: Sale[]; low: number | null; stock: number; sellers: number; totalOffers: number } | null }) {
   const [card, setCard] = useState(initial?.card ?? null);
   const [offers, setOffers] = useState<Offer[]>(initial?.offers ?? []);
   const [sales, setSales] = useState<Sale[]>(initial?.sales ?? []);
@@ -145,7 +145,7 @@ export function CardScreen({ slug, initial = null }: { slug: string; initial?: {
                 <h1>{card.name}</h1>
                 <p>{[card.set_name, card.set_code, card.card_number, card.rarity, card.language, card.finish, card.edition].filter(Boolean).join(" · ")}</p>
                 {card.release_date && <p>Released {card.release_date}</p>}
-                {card.image_url?.includes("assets.tcgdex.net") && <p className="mk-fine">Card text: <a href="https://tcgdex.dev">TCGdex</a>, MIT Licence. Copyright (c) 2021 TCGdex. The picture is not shown. The MIT licence does not cover Pokémon artwork, and a hotlink is not permission to display it. Not affiliated with Nintendo or The Pokémon Company.</p>}
+                {(card.pictureWithheld || card.image_url?.includes("assets.tcgdex.net")) && <p className="mk-fine">Card text: <a href="https://tcgdex.dev">TCGdex</a>, MIT Licence. Copyright (c) 2021 TCGdex. The picture is not shown. The MIT licence does not cover Pokémon artwork, and a hotlink is not permission to display it. Not affiliated with Nintendo or The Pokémon Company.</p>}
                 <p>{low == null ? "No copies are for sale." : `From ${gbp(low)} · ${sellers} seller${sellers === 1 ? "" : "s"} · ${stock} in stock`}</p>
               </div>
             </section>

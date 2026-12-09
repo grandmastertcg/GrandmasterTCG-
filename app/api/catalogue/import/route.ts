@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { importTcgdexCard } from "@/lib/catalogue-save";
+import { presentCatalogueCard } from "@/lib/tcgdex";
 import { importScryfallCard } from "@/lib/scryfall-import";
 import { SCRYFALL_CATALOGUE_USE_PERMITTED, SCRYFALL_USE_REFUSED, scryfallCode } from "@/lib/scryfall";
 import { tcgdexCode } from "@/lib/tcgdex-languages";
@@ -23,7 +24,7 @@ export async function POST(request: NextRequest) {
   if (provider === "scryfall" && language.trim() && !scryfallCode(language)) return NextResponse.json({ error: "That language is not in the catalogue." }, { status: 400 });
   try {
     const cards = provider === "scryfall" ? await importScryfallCard(cardId, language) : await importTcgdexCard(cardId, language);
-    return NextResponse.json({ cards });
+    return NextResponse.json({ cards: cards.map((card) => presentCatalogueCard(card)) });
   } catch (error) {
     const message = error instanceof Error ? error.message : "That card could not be imported.";
     const status = /not found|could not be imported|Pocket/.test(message) ? 400 : 503;

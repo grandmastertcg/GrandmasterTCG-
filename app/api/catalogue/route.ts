@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { PRODUCT_TYPES, fold } from "@/lib/catalogue";
 import { providersFor, searchProviders } from "@/lib/catalogue-providers";
-import { sourceCardId } from "@/lib/tcgdex";
+import { presentCatalogueCard, sourceCardId } from "@/lib/tcgdex";
 import { tcgdexCode } from "@/lib/tcgdex-languages";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { marketplaceQuery } from "@/lib/search-text";
@@ -73,6 +73,7 @@ export async function GET(request: NextRequest) {
       const bName = fold(b.name) === needle ? 0 : 1;
       return aName - bName || a.name.localeCompare(b.name, "en");
     })
-    .slice(0, 12);
+    .slice(0, 12)
+    .map((card) => presentCatalogueCard(card));
   return NextResponse.json({ cards, providerError: remoteError, manual });
 }

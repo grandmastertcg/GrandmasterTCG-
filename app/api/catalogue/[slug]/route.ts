@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { listingBelongsOnCard } from "@/lib/catalogue-language";
+import { presentCatalogueCard } from "@/lib/tcgdex";
 import { conditionLabel } from "@/lib/catalog";
 import { saleFacts, type CompletedSale } from "@/lib/price-history";
 import { enforceRateLimit } from "@/lib/rate-limit";
@@ -103,7 +104,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ slu
     }));
     const sales = await completedSales(card.data.id);
     return NextResponse.json({
-      card: card.data,
+      card: presentCatalogueCard(card.data),
       listings,
       lowPence: searched.data.totalOffers ? searched.data.low : null,
       stock: searched.data.stock ?? 0,
@@ -146,7 +147,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ slu
   const sales = await completedSales(card.data.id);
   const prices = listings.map((product) => product.price_pence);
   return NextResponse.json({
-    card: card.data,
+    card: presentCatalogueCard(card.data),
     listings,
     totalOffers: listings.length,
     page: 1,

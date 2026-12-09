@@ -8,6 +8,12 @@ export function canRetireMissingCards(set: { cards?: { id: string }[] | null; ca
   return true;
 }
 
+/** A set is fully synced only after every listed card was read and the provider list itself was complete. */
+export function canMarkSetSynced(set: { cards?: { id: string }[] | null; cardCount?: { total?: number } | null }, index: number, fetchesFailed: boolean) {
+  if (!Array.isArray(set.cards) || index !== set.cards.length) return false;
+  return canRetireMissingCards(set, fetchesFailed);
+}
+
 export const IMPORT_LOCK_MS = 3 * 60 * 1000;
 
 export function importLockIsStale(lockedAt: string | null | undefined, now = Date.now()) {

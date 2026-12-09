@@ -1,9 +1,9 @@
 import { catalogueSlug, identityKey } from "@/lib/catalogue";
 import { catalogueBytesForPrintings, catalogueHasRoom, cataloguePrintingCeiling } from "@/lib/catalogue-capacity";
 import { acquireCatalogueLock, catalogueDatabaseBytes, holdCatalogueLock, releaseCatalogueLock } from "@/lib/catalogue-lock";
-import { canRetireMissingCards, importLockIsStale } from "@/lib/catalogue-sync";
+import { canMarkSetSynced, canRetireMissingCards, importLockIsStale } from "@/lib/catalogue-sync";
 import { supabaseAdmin } from "@/lib/supabase";
-import { catalogueCardFields, isPocketSet, releaseDay, sourceCardId, tcgdexJson, type TcgdexCard, type TcgdexSet, type TcgdexSetBrief } from "@/lib/tcgdex";
+import { catalogueCardFields, catalogueInsertFields, isPocketSet, releaseDay, sourceCardId, tcgdexJson, type TcgdexCard, type TcgdexSet, type TcgdexSetBrief } from "@/lib/tcgdex";
 import { TCGDEX_LANGUAGES, tcgdexLanguage, type TcgdexCode } from "@/lib/tcgdex-languages";
 
 type SetRow = {
@@ -147,7 +147,7 @@ async function saveCards(set: TcgdexSet, cards: TcgdexCard[], release: string | 
     let slug = catalogueSlug(printing);
     const taken = await db.from("catalogue_cards").select("id").eq("slug", slug).maybeSingle();
     if (taken.data) slug = `${slug}-${printing.variant}`.slice(0, 160);
-    const inserted = await db.from("catalogue_cards").insert({ ...printing, slug, identity_key: key, retired_at: null });
+    const inserted = await db.from("catalogue_cards").insert({ ...catalogueInsertFields(printing), slug, identity_key: key, retired_at: null });
     if (inserted.error) {
       if (/source_id|identity_key|duplicate/.test(inserted.error.message)) continue;
       throw new Error(inserted.error.message);
@@ -370,8 +370,8 @@ export async function importTcgdexBatch(budgetMs = 25000): Promise<TcgdexBatch> 
         }
       }
       if (index >= cards.length) {
-        if (!canRetireMissingCards(detail, fetchesFailed)) {
-          const message = `${next.language} ${next.id} returned an incomplete card list, so existing cards were left in place.`;
+        if (!canMarkSetSynced(detail, index, fetchesFailed)) {
+          const message = `${next.language} ${next.id} returned an incomplete card list, so existing cards were left in place and the set was not marked complete.`;
           await remember(next.language, message);
           const tally = await counts(next.language);
           await releaseLock(lock.token);

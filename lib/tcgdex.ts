@@ -130,6 +130,19 @@ export function catalogueCardFields(card: TcgdexCard, set: { id: string; name: s
   })).filter((fields) => fields.name && fields.card_number && fields.language);
 }
 
+/** Columns that exist on catalogue_cards. The printing key stays in the source id and is not a table column. */
+export function catalogueInsertFields<T extends { variant?: string }>(printing: T) {
+  const { variant: _variant, ...stored } = printing;
+  if ("price" in stored || "pricing" in stored) throw new Error("A catalogue row must not store a price.");
+  return stored;
+}
+
+/** A public response may show a seller photograph. A provider picture address stays in the database and is not sent. */
+export function presentCatalogueCard<T extends { image_url?: string | null }>(card: T) {
+  const image = displayableImage(card.image_url);
+  return { ...card, image_url: image, pictureWithheld: Boolean(card.image_url) && image == null };
+}
+
 export async function tcgdexJson<T>(path: string, code: TcgdexCode = "en"): Promise<T> {
   const { providerFetch } = await import("@/lib/catalogue-providers/http");
   return providerFetch<T>("tcgdex", `${ENDPOINT}/${code}${path}`);
