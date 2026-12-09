@@ -79,7 +79,7 @@ a { color: inherit; }
 .mk-rail button { display: grid; gap: 6px; justify-items: start; text-align: left; background: var(--mk-panel); border: 1px solid var(--mk-line); border-radius: 16px; padding: 12px; }
 .mk-rail strong, .mk-identity strong, .mk-card h3 { display: block; }
 .mk-rail span, .mk-identity small, .mk-identity em, .mk-set small, .mk-card p, .mk-fine, .mk-basket small { color: var(--mk-muted); font-style: normal; }
-.mk-rail b { color: var(--mk-gold); }
+.mk-rail b { color: var(--mk-gold); white-space: nowrap; }
 
 .mk-layout { display: grid; grid-template-columns: 240px 1fr; gap: 18px; align-items: start; }
 .mk-filters { background: var(--mk-panel); border: 1px solid var(--mk-line); border-radius: 16px; padding: 16px; display: grid; gap: 12px; position: sticky; top: 138px; }
@@ -274,18 +274,30 @@ img.mk-face { background: #edf1f5; }
 .account-top div:last-child { display: flex; gap: 16px; align-items: center; }
 .account h1 { margin: 0; font: 700 36px/1 "Space Grotesk", sans-serif; }
 .account-grid { display: grid; grid-template-columns: 1fr; gap: 16px; margin-top: 18px; }
-.account-panel { background: white; border: 1px solid var(--line); border-radius: 16px; padding: 18px; }
+.account-panel { background: white; border: 1px solid var(--line); border-radius: 16px; padding: 18px; min-width: 0; max-width: 100%; }
 .collection-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
 .collection-tabs button[aria-selected="true"] { background: var(--navy); color: white; }
 .collection-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 0 0 16px; }
 .collection-stats div { border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
 .collection-stats strong { display: block; font-size: 1.2rem; }
-.collection-scroll { overflow-x: auto; max-width: 100%; }
+.collection-scroll { display: block; width: 100%; max-width: 100%; overflow-x: auto; }
 .collection-scroll table { width: max-content; min-width: 100%; border-collapse: collapse; }
 .collection-scroll th, .collection-scroll td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .collection-scroll td:last-child { min-width: 12rem; }
 .collection-scroll form { display: grid; gap: 8px; min-width: 16rem; }
+@media (max-width: 700px) {
+  .collection-scroll { overflow-x: visible; }
+  .collection-scroll table, .collection-scroll tbody, .collection-scroll tr, .collection-scroll th, .collection-scroll td { display: block; width: 100%; min-width: 0; }
+  .collection-scroll thead { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); border: 0; }
+  .collection-scroll tr { margin: 0 0 12px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; }
+  .collection-scroll td { border-bottom: 0; }
+  .collection-scroll td:last-child, .collection-scroll form { min-width: 0; width: 100%; }
+}
 .collection-scroll form input, .collection-scroll form select { width: 100%; max-width: 100%; }
+.collection-label { display: none; }
+@media (max-width: 700px) {
+  .collection-label { display: block; font-size: 12px; font-weight: 800; color: var(--muted); }
+}
 .collection-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-top: 12px; }
 .collection-form label, .collection-line { display: grid; gap: 4px; font-size: 0.92rem; }
 .account-panel h2 { margin: 0 0 12px; font: 700 20px "Space Grotesk", sans-serif; }

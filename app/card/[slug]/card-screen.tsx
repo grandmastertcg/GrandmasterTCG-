@@ -215,7 +215,7 @@ export function CardScreen({ slug, initial = null }: { slug: string; initial?: {
                       </div>
                     </div>
                     <div className="mk-price">{gbp(offer.price_pence)}<small>{gbp(quote.pence)} with postage</small></div>
-                    <button className="mk-add" type="button" onClick={() => add(offer)}>Add to basket</button>
+                    <button className="mk-add" type="button" aria-label={`Add ${card.name} from ${offer.seller_name || "GrandmasterTCG"} to the basket`} onClick={() => add(offer)}>Add to basket</button>
                   </article>
                 );
               })}

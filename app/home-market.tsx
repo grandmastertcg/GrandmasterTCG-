@@ -715,7 +715,7 @@ export default function HomeMarket({ initial = null }: { initial?: HomeInitial |
                 <button key={`${item.game}-${item.name}`} type="button" onClick={() => patchFilters({ game: item.game, setName: item.name, lane: "all" })}>
                   <strong>{item.name}</strong>
                   <span>{gameLabel(item.game)}</span>
-                  <b>{item.count} listing{item.count === 1 ? "" : "s"}</b>
+                  <b>{item.count === 1 ? "1 listing" : `${item.count} listings`}</b>
                 </button>
               ))}
             </div>
@@ -916,6 +916,7 @@ export default function HomeMarket({ initial = null }: { initial?: HomeInitial |
                     <div className="mk-price">{gbp(group.low)}</div>
                     <button
                       className="mk-add"
+                      aria-label={group.sellers === 1 && !group.slug ? `Add ${group.product.name} to the basket` : `View ${group.product.name}`}
                       onClick={(event) => {
                         event.stopPropagation();
                         if (group.sellers === 1 && !group.slug) add(group.product);
@@ -937,7 +938,7 @@ export default function HomeMarket({ initial = null }: { initial?: HomeInitial |
                     <p>{group.product.set_name || "Set not listed"}{group.product.card_number ? ` · ${group.product.card_number}` : ""} · {group.sellers} seller{group.sellers === 1 ? "" : "s"}</p>
                     <div>
                       <strong>{gbp(group.low)}</strong>
-                      <button className="mk-add" onClick={(event) => { event.stopPropagation(); if (group.sellers === 1 && !group.slug) add(group.product); else openGroup(group); }}>{group.sellers === 1 && !group.slug ? "Add" : "View"}</button>
+                      <button className="mk-add" aria-label={group.sellers === 1 && !group.slug ? `Add ${group.product.name} to the basket` : `View ${group.product.name}`} onClick={(event) => { event.stopPropagation(); if (group.sellers === 1 && !group.slug) add(group.product); else openGroup(group); }}>{group.sellers === 1 && !group.slug ? "Add" : "View"}</button>
                     </div>
                   </article>
                 ))}
@@ -1021,7 +1022,7 @@ export default function HomeMarket({ initial = null }: { initial?: HomeInitial |
                 <strong>{gbp(selected.price_pence)}</strong>
                 <small>{selected.stock === 1 ? "Only 1 in stock" : `${selected.stock} available`}</small>
               </div>
-              <button className="mk-add" onClick={() => add(selected)}>Add to basket</button>
+              <button className="mk-add" aria-label={`Add ${selected.name} to the basket`} onClick={() => add(selected)}>Add to basket</button>
             </div>
             {copies.length > 0 && (
               <div className="mk-copies">

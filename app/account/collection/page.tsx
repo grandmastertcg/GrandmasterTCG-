@@ -311,14 +311,14 @@ export default function CollectionPage() {
             <thead><tr><th>Card</th><th>Printing</th><th>Owned</th><th>Value</th><th></th></tr></thead>
             <tbody>
               {cards.map((card) => <tr key={card.id}>
-                <td>{card.name}<br />{card.game}</td>
-                <td>{card.setName} {card.cardNumber}<br />{card.language} {card.edition} {card.finish}<br />{card.condition}</td>
-                <td>
+                <td><span className="collection-label">Card</span>{card.name}<br />{card.game}</td>
+                <td><span className="collection-label">Printing</span>{card.setName} {card.cardNumber}<br />{card.language} {card.edition} {card.finish}<br />{card.condition}</td>
+                <td><span className="collection-label">Owned</span>
                   <input aria-label={`Quantity for ${card.name}`} type="number" min={1} max={9999} defaultValue={card.quantity} onBlur={(event) => changeQuantity(card, Number(event.target.value))} />
                   {card.linkedQuantity > 0 && <span> {card.linkedQuantity} linked to a listing</span>}
                 </td>
-                <td>{values[card.id] ?? <button type="button" onClick={() => showValue(card.id)}>Show valuation</button>}</td>
-                <td>
+                <td><span className="collection-label">Value</span>{values[card.id] ?? <button type="button" onClick={() => showValue(card.id)}>Show valuation</button>}</td>
+                <td><span className="collection-label">Actions</span>
                   <button type="button" onClick={() => call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "intent", id: card.id, intent: card.intent === "sell" ? "keep" : "sell" }) }).then(() => loadCards())}>{card.intent === "sell" ? "Marked to sell" : "Keep"}</button>
                   <button type="button" onClick={() => setSellId(sellId === card.id ? "" : card.id)}>Sell</button>
                   <button type="button" onClick={() => call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "delete", id: card.id }) }).then(() => loadCards())}>Remove</button>
@@ -513,7 +513,7 @@ export default function CollectionPage() {
         {importIssues.map((issue) => <p key={`${issue.line}-${issue.message}`}>Line {issue.line}: {issue.message}</p>)}
         {importRows.length > 0 && <div className="collection-scroll"><table>
           <thead><tr><th>Line</th><th>Card</th><th>Result</th><th>Merge</th></tr></thead>
-          <tbody>{importRows.map((row) => <tr key={row.line}><td>{row.line}</td><td>{row.name}</td><td>{row.reason}</td><td>{row.action === "review" && <input type="checkbox" aria-label={`Merge line ${row.line}`} onChange={(event) => setMergeLines(event.target.checked ? [...mergeLines, row.line] : mergeLines.filter((line) => line !== row.line))} />}</td></tr>)}</tbody>
+          <tbody>{importRows.map((row) => <tr key={row.line}><td><span className="collection-label">Line</span>{row.line}</td><td><span className="collection-label">Card</span>{row.name}</td><td><span className="collection-label">Result</span>{row.reason}</td><td><span className="collection-label">Merge</span>{row.action === "review" && <input type="checkbox" aria-label={`Merge line ${row.line}`} onChange={(event) => setMergeLines(event.target.checked ? [...mergeLines, row.line] : mergeLines.filter((line) => line !== row.line))} />}</td></tr>)}</tbody>
         </table></div>}
         {importRows.length > 0 && <button type="button" onClick={async () => {
           const body = await call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "import-commit", csv: importText, mergeLines }) });
