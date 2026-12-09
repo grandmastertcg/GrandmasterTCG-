@@ -8,8 +8,11 @@ import { bundleSize, parcelQuote, postageSize, type ParcelCard } from "@/lib/shi
 import { saleCondition } from "@/lib/catalog";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { sellerPayoutsReady } from "@/lib/seller-payout";
+import { holdCount } from "@/lib/offer-store";
+import { acceptedCheckout, offerPaymentError, offerStorageMissing } from "@/lib/offers";
 
 export async function POST(req: NextRequest) {
+  let releaseOffer: string | null = null;
   try {
     const body = await req.json();
     if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 50) {
@@ -68,6 +71,43 @@ export async function POST(req: NextRequest) {
       postage_size: "postage_size" in product && typeof product.postage_size === "string" ? product.postage_size : null,
       bundle_size: "bundle_size" in product && typeof product.bundle_size === "number" ? bundleSize(product.bundle_size) : 1
     }));
+    let offerId = "";
+    const requestedOffer = typeof body.offerId === "string" ? body.offerId.trim() : "";
+    if (requestedOffer) {
+      if (!/^[0-9a-f-]{36}$/i.test(requestedOffer)) {
+        return NextResponse.json({ error: "That offer could not be found." }, { status: 400 });
+      }
+      if (lines.length !== 1) {
+        return NextResponse.json({ error: "An accepted offer pays for one copy." }, { status: 400 });
+      }
+      const loadedOffer = await db.from("offers").select("id,listing_id,buyer_id,status,amount_pence,expires_at").eq("id", requestedOffer).maybeSingle();
+      if (loadedOffer.error) {
+        if (offerStorageMissing(loadedOffer.error.message)) {
+          return NextResponse.json({ error: "Offers are not ready on this shop yet." }, { status: 503 });
+        }
+        throw new Error(loadedOffer.error.message);
+      }
+      const offered = products.find((item) => item.id === lines[0].product_id);
+      const held = await holdCount(lines[0].product_id, requestedOffer);
+      const decision = acceptedCheckout({
+        offer: loadedOffer.data ? {
+          status: loadedOffer.data.status,
+          amountPence: loadedOffer.data.amount_pence,
+          buyerId: loadedOffer.data.buyer_id,
+          listingId: loadedOffer.data.listing_id,
+          expiresAt: loadedOffer.data.expires_at
+        } : null,
+        buyerId: buyer.id,
+        listingId: lines[0].product_id,
+        quantity: lines[0].quantity,
+        stock: offered?.stock ?? 0,
+        holds: held,
+        now: new Date()
+      });
+      if ("error" in decision) return NextResponse.json({ error: decision.error }, { status: 400 });
+      if (offered) offered.price_pence = decision.pricePence;
+      offerId = requestedOffer;
+    }
     const ownListings = products.filter((product) => product.seller_id === buyer.id);
     if (ownListings.length === 1) {
       return NextResponse.json({ error: `You cannot buy a card you listed: ${ownListings[0].name}.` }, { status: 400 });
@@ -85,10 +125,16 @@ export async function POST(req: NextRequest) {
       const sellerName = products.find((product) => product.seller_id === sellerId)?.seller_name || "That seller";
       return NextResponse.json({ error: `${sellerName} has not finished the Stripe identity and bank check, so that card cannot be bought yet.` }, { status: 400 });
     }
+    const reserved = new Map<string, number>();
+    for (const line of lines) {
+      const except = offerId && line.product_id === lines[0].product_id ? offerId : null;
+      reserved.set(line.product_id, await holdCount(line.product_id, except));
+    }
     const cardItems = lines.map((item) => {
       const p = products.find(x => x.id === item.product_id);
       const qty = item.quantity;
-      if (!p || !p.active || p.paused || (p.seller_id && awayIds.has(p.seller_id)) || qty > p.stock) throw new Error("A card is no longer available in that quantity.");
+      const free = p ? p.stock - (reserved.get(p.id) ?? 0) : 0;
+      if (!p || !p.active || p.paused || (p.seller_id && awayIds.has(p.seller_id)) || qty > free) throw new Error("A card is no longer available in that quantity.");
       const title = p.bundle_size > 1 ? `${p.name} (${p.bundle_size} cards)` : p.name;
       return { price_data: { currency: "gbp", product_data: { name: `${title} (${p.condition})` }, unit_amount: p.price_pence }, quantity: qty, sellerKey: sellerKey(p.seller_id), sellerName: p.seller_name || "GrandmasterTCG", postageSize: postageSize(p.postage_size).id, graded: saleCondition(p.condition) == null, cardsInListing: p.bundle_size };
     });
@@ -122,22 +168,35 @@ export async function POST(req: NextRequest) {
     const stripe = stripeClient();
     const base = process.env.NEXT_PUBLIC_SITE_URL;
     if (!base) throw new Error("Site URL is not configured.");
+    if (offerId) {
+      const begun = await db.rpc("offer_begin_payment", { p_offer: offerId, p_buyer: buyer.id });
+      if (begun.error) {
+        if (offerStorageMissing(begun.error.message)) {
+          return NextResponse.json({ error: "Offers are not ready on this shop yet." }, { status: 503 });
+        }
+        throw new Error(begun.error.message);
+      }
+      if (begun.data !== "ready") return NextResponse.json({ error: offerPaymentError(String(begun.data ?? "")) }, { status: 400 });
+      releaseOffer = offerId;
+    }
     const session = await stripe.checkout.sessions.create({
       mode: "payment", line_items,
       customer_email: buyer.email,
       payment_intent_data: { receipt_email: buyer.email },
       success_url: `${base}/account?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${base}/?checkout=cancelled`,
+      ...(offerId ? { expires_at: Math.floor(Date.now() / 1000) + 31 * 60 } : {}),
       billing_address_collection: "required",
       shipping_address_collection: { allowed_countries: ["GB"] },
       metadata: {
         product_ids: ids.join(","),
         buyer_id: buyer.id,
         commission_pence: String(commissionPence),
-        seller_proceeds_pence: String(salePence - commissionPence + postagePence)
+        seller_proceeds_pence: String(salePence - commissionPence + postagePence),
+        ...(offerId ? { offer_id: offerId } : {})
       }
     });
-    await createPendingOrder({
+    const orderId = await createPendingOrder({
       sessionId: session.id,
       buyerId: buyer.id,
       email: buyer.email,
@@ -146,8 +205,15 @@ export async function POST(req: NextRequest) {
       commissionPence,
       totalPence: salePence + postagePence
     });
+    if (offerId) {
+      const bound = await db.rpc("offer_bind_payment", { p_offer: offerId, p_session: session.id, p_order: orderId });
+      if (bound.error) throw new Error(bound.error.message);
+      if (bound.data !== true) throw new Error("The offer checkout could not be saved.");
+      releaseOffer = null;
+    }
     return NextResponse.json({ url: session.url });
   } catch (e) {
+    if (releaseOffer) await supabaseAdmin().rpc("offer_release_payment", { p_offer: releaseOffer });
     const message = e instanceof Error ? e.message : "Unable to start checkout.";
     return NextResponse.json({ error: message }, { status: 400 });
   }

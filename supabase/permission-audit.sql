@@ -116,6 +116,32 @@ begin
     end if;
   end if;
 
+  declare
+    offer_fn text;
+  begin
+    foreach offer_fn in array array[
+      'public.offer_try_accept(uuid, integer)',
+      'public.take_listing_stock(uuid, integer, uuid)',
+      'public.offer_is_reserved(uuid)',
+      'public.offer_reserved_count(uuid, uuid)',
+      'public.offer_place(uuid, uuid, uuid, integer, integer, timestamptz, boolean)',
+      'public.offer_begin_payment(uuid, uuid)',
+      'public.offer_bind_payment(uuid, text, uuid)',
+      'public.offer_release_payment(uuid)',
+      'public.offer_release_session(text)'
+    ]
+    loop
+      if to_regprocedure(offer_fn) is null then continue; end if;
+      if has_function_privilege('anon', offer_fn, 'EXECUTE')
+         or has_function_privilege('authenticated', offer_fn, 'EXECUTE') then
+        raise exception 'Shop permission audit failed: a public role can execute %', offer_fn;
+      end if;
+      if not has_function_privilege('service_role', offer_fn, 'EXECUTE') then
+        raise exception 'Shop permission audit failed: service_role cannot execute %', offer_fn;
+      end if;
+    end loop;
+  end;
+
   if to_regprocedure('public.catalogue_identity_guard()') is not null then
     if has_function_privilege('anon', 'public.catalogue_identity_guard()', 'EXECUTE')
        or has_function_privilege('authenticated', 'public.catalogue_identity_guard()', 'EXECUTE') then

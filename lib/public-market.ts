@@ -2,6 +2,7 @@ import { cache } from "react";
 import { isSealedListing, marketPayload, sameCatalogueLanguage, type MarketFilters, type MarketGroup } from "@/lib/market-query";
 import { pageAdvanced, SUPABASE_MAX_ROWS } from "@/lib/sitemap-plan";
 import { gameFromSlug, gamePath, isSportsGame, setPath, slugify } from "@/lib/seo";
+import { holdCount } from "@/lib/offer-store";
 import { supabaseAdmin } from "@/lib/supabase";
 
 const LISTING_COLUMNS = "id,name,game,set_name,card_number,rarity,condition,price_pence,image_url,back_image_url,stock,description,language,seller_name,seller_business,grader,grade,cert_number,postage_size,bundle_size,catalogue_id,active,created_at";
@@ -157,10 +158,14 @@ export const loadListing = cache(async function loadListing(id: string): Promise
       ? await db.from("seller_profiles").select("vacation").eq("seller_id", sellerId).maybeSingle()
       : { data: null, error: null };
     const vacation = !away.error && away.data?.vacation === true;
-    const forSale = row.data.stock > 0 && !paused && !vacation;
+    const reserved = await holdCount(id, null);
+    const available = Math.max(0, row.data.stock - reserved);
+    const forSale = available > 0 && !paused && !vacation;
     const sales = await completedSales(db, id);
+    const reservedNote = available === 0 && reserved > 0 && !paused && !vacation;
     return {
       ...row.data,
+      stock: available,
       seller_id: undefined,
       paused: undefined,
       catalogue_cards: undefined,
@@ -169,7 +174,7 @@ export const loadListing = cache(async function loadListing(id: string): Promise
       catalogue_slug: card?.slug ?? null,
       catalogue_language: card?.language ?? null,
       forSale,
-      saleNote: forSale ? "" : paused ? "The seller has paused this listing." : vacation ? "This seller is not taking new orders." : "This listing is no longer in stock.",
+      saleNote: forSale ? "" : paused ? "The seller has paused this listing." : vacation ? "This seller is not taking new orders." : reservedNote ? "This copy is reserved." : "This listing is no longer in stock.",
       sales
     } as PublicListing;
   } catch {

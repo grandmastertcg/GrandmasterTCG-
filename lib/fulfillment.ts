@@ -8,6 +8,7 @@ import { bundleSize, deliveryMoment, lookupTracking, parcelQuote } from "@/lib/s
 import { supabaseAdmin } from "@/lib/supabase";
 import { parcelRefundPence, payoutAlreadyRecorded, refundIdempotencyKey, reinstateIdempotencyKey, reversalIdempotencyKey, transferIdempotencyKey } from "@/lib/payment-guards";
 import { stripeClient } from "@/lib/stripe";
+import { offerStorageMissing } from "@/lib/offers";
 
 export function sellerKey(sellerId: string | null | undefined) {
   return sellerId || "shop";
@@ -776,8 +777,71 @@ export async function releaseDuePayouts() {
   await payDueShipments(data);
 }
 
-async function takeStock(productId: string, quantity: number) {
+async function acceptedOfferForOrder(orderId: string) {
   const db = supabaseAdmin();
+  const link = await db.from("offer_checkouts").select("offer_id").eq("order_id", orderId).maybeSingle();
+  if (link.error) {
+    if (offerStorageMissing(link.error.message)) return null;
+    throw new Error(link.error.message);
+  }
+  if (!link.data?.offer_id) return null;
+  const offer = await db.from("offers").select("id,listing_id,status").eq("id", link.data.offer_id).eq("status", "accepted").maybeSingle();
+  if (offer.error) {
+    if (offerStorageMissing(offer.error.message)) return null;
+    throw new Error(offer.error.message);
+  }
+  if (!offer.data) return null;
+  return { offerId: offer.data.id as string, listingId: offer.data.listing_id as string };
+}
+
+async function markOfferPaid(offerId: string) {
+  const db = supabaseAdmin();
+  const offer = await db.from("offers").select("id,buyer_id,seller_id,amount_pence").eq("id", offerId).eq("status", "accepted").maybeSingle();
+  if (offer.error) {
+    if (offerStorageMissing(offer.error.message)) return true;
+    throw new Error(offer.error.message);
+  }
+  if (!offer.data) return false;
+  const saved = await db.from("offers").update({ status: "paid", turn: "none", updated_at: new Date().toISOString() }).eq("id", offerId).eq("status", "accepted").select("id").maybeSingle();
+  if (saved.error) throw new Error(saved.error.message);
+  if (!saved.data) return false;
+  const event = await db.from("offer_events").insert({ offer_id: offerId, actor_id: offer.data.buyer_id, action: "pay", amount_pence: offer.data.amount_pence, note: "" });
+  const note = await db.from("offer_notifications").insert({ owner_id: offer.data.seller_id, offer_id: offerId, title: "An offer was paid", body: "The buyer paid the accepted offer." });
+  if ((event.error && !offerStorageMissing(event.error.message)) || (note.error && !offerStorageMissing(note.error.message))) {
+    console.error("[offers] payment history could not be saved");
+  }
+  return true;
+}
+
+async function reopenPaidOffer(offerId: string) {
+  const db = supabaseAdmin();
+  await db.from("offers").update({ status: "accepted", turn: "none", updated_at: new Date().toISOString() }).eq("id", offerId).eq("status", "paid");
+}
+
+async function settleTakenStock(productId: string, quantity: number, exceptOfferId?: string) {
+  if (exceptOfferId) {
+    const marked = await markOfferPaid(exceptOfferId);
+    if (!marked) {
+      await restoreStockOnly(productId, quantity);
+      return false;
+    }
+  }
+  const linked = await moveLinkedCopies(productId, "sale", quantity);
+  if (linked === "kept") return true;
+  await restoreStockOnly(productId, quantity);
+  if (exceptOfferId) await reopenPaidOffer(exceptOfferId);
+  return false;
+}
+
+async function takeStock(productId: string, quantity: number, exceptOfferId?: string) {
+  const db = supabaseAdmin();
+  const locked = await db.rpc("take_listing_stock", {
+    p_listing: productId,
+    p_qty: quantity,
+    p_except_offer: exceptOfferId ?? null
+  });
+  if (!locked.error) return locked.data === true ? settleTakenStock(productId, quantity, exceptOfferId) : false;
+  if (!offerStorageMissing(locked.error.message)) throw new Error(locked.error.message);
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const { data: product, error } = await db.from("products").select("stock").eq("id", productId).maybeSingle();
     if (error) throw new Error(error.message);
@@ -785,10 +849,7 @@ async function takeStock(productId: string, quantity: number) {
     const { data: taken, error: updateError } = await db.from("products").update({ stock: product.stock - quantity }).eq("id", productId).eq("stock", product.stock).select("id").maybeSingle();
     if (updateError) throw new Error(updateError.message);
     if (!taken) continue;
-    const linked = await moveLinkedCopies(productId, "sale", quantity);
-    if (linked === "kept") return true;
-    await restoreStockOnly(productId, quantity);
-    return false;
+    return settleTakenStock(productId, quantity, exceptOfferId);
   }
   return false;
 }
@@ -868,9 +929,11 @@ async function takeOrderStock(orderId: string) {
     for (const line of lines) combined.set(line.productId, (combined.get(line.productId) ?? 0) + line.quantity);
     const taken: { productId: string; quantity: number }[] = [];
     let short = false;
+    const reservedOffer = await acceptedOfferForOrder(orderId);
     for (const [productId, quantity] of combined) {
       const line = { productId, quantity };
-      const ok = await takeStock(line.productId, line.quantity);
+      const exceptOfferId = reservedOffer && reservedOffer.listingId === line.productId ? reservedOffer.offerId : undefined;
+      const ok = await takeStock(line.productId, line.quantity, exceptOfferId);
       if (!ok) {
         short = true;
         break;
