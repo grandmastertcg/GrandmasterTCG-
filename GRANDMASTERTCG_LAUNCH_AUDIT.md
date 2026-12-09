@@ -25,7 +25,7 @@ Nothing in this report is a legal opinion, a tax opinion, or a claim that the sh
 
 ## High-priority improvements
 
-6. **NOT VERIFIED — Supabase plan and the free-plan pause.** https://supabase.com/pricing, read on 9 December 2026, says a Free project includes 500 MB database, 5 GB egress, 1 GB file storage, and 50,000 monthly active users, and pauses after one week of inactivity. Pro starts at $25 per month, includes 8 GB disk and 100,000 monthly active users, and does not pause for inactivity. The live database was 13,678,259 bytes after the messaging migration. That fits the free disk. The dashboard plan was not opened, so it is not known whether this project can pause. A shop that can go offline after a quiet week is not an operating marketplace. Confirm the plan. If it is Free, move to Pro before launch.
+6. **NEEDS IMPROVEMENT — the project is confirmed on the Free plan.** On 9 December 2026 the signed-in organization showed Free Plan, one project, Nano compute, and a healthy database in West EU (Ireland). The billing cycle is 18 November 2026 to 18 December 2026. Usage was under the included quota: database 27.82 MB of 0.5 GB, file storage 0 of 1 GB, egress 0.011 GB of 5 GB, and 2 of 50,000 monthly active users. The spend cap is on, so extra usage is not billed; if a quota is passed the project can become unresponsive or read-only. Scheduled backups are not included. The backups page says “Free Plan does not include project backups” and offers Pro for up to 7 days. The published Free plan still pauses a project after a week without activity. Nothing was purchased and the plan was not changed. A shop that can pause, or lose the ability to restore, is not ready to take orders until that is decided.
 
 7. **NEEDS IMPROVEMENT — the catalogue is empty and the 44 listings are unmatched.** Catalogue cards are 0. All 12 Pokémon import languages are paused and unselected. All 44 catalogue reviews remain pending. A local comparison on 8 December 2026 suggested each title matches one English TCGdex card by set and collector number. Those suggestions were not approved. Destined Rivals was mapped to `sv10` and Ascended Heroes to `me02.5`. Until an administrator approves them, search by catalogue identity, price history, and the card pages do not exist for the live stock.
 
@@ -267,7 +267,7 @@ Magic Madhouse, Chaos Cards, and similar UK sites are retailers with their own s
 - No populated catalogue and no licensed artwork.
 - No warehouse, no international delivery, and no auction. Auctions were excluded on purpose.
 - Seller tools that competitors advertise, such as TCGplayer Direct or CardTrader Zero, are absent.
-- Hosting is on Vercel Pro. Search Console is not verified. Supabase’s plan is still unconfirmed.
+- Hosting is on Vercel Pro. Search Console is not verified. Supabase is confirmed on the Free plan, with no scheduled backups.
 - The fixed card fee is large relative to a 99 pence card.
 
 ## Prioritised launch checklist
@@ -294,7 +294,7 @@ Do these in order. Each line is a decision for approval, not work already done.
 | L3 | No completed payment, in test or live | NOT VERIFIED |
 | L4 | Order email sender not confirmed | NEEDS IMPROVEMENT |
 | L5 | HMRC seller fields not collected | NEEDS IMPROVEMENT |
-| L6 | Supabase plan and pause not confirmed | NOT VERIFIED |
+| L6 | Supabase is Free, with no backups and a pause risk | NEEDS IMPROVEMENT |
 | L7 | Catalogue empty, 44 reviews pending | NEEDS IMPROVEMENT |
 | L8 | Artwork stays off | PASS |
 | L9 | Non-Pokémon catalogues have no publisher licence | NEEDS IMPROVEMENT |
@@ -405,7 +405,7 @@ Still for a data-protection adviser: the ICO fee, the lawful basis, retention ag
 - Supply the legal name, address, company number, and VAT position after a solicitor and an accountant have reviewed them.
 - Add the Resend records only after copying the exact values from the Resend domain page. Do not buy a plan and do not send a customer email.
 - Decide whether to lower the Vercel on-demand budget and turn pause on. The $200 budget was not changed.
-- Confirm the Supabase plan. That dashboard was not opened, and nothing was purchased.
+- Decide whether to move Supabase off the Free plan before launch. The plan is confirmed, nothing was purchased, and the project has no scheduled backups.
 
 ## Phase 14 stock and finish — live
 
@@ -447,7 +447,9 @@ Resend generates the exact values after the domain is added. Copy them. Do not i
 
 `lib/mail.ts` still returns without sending when the key is missing. The privacy notice already says Resend sends order emails. Whether the key is set in Vercel was not read.
 
-Stripe test-mode payments, Connect pricing, Search Console, the legal name and address, a solicitor and an accountant, Resend verification, and the Supabase plan remain outstanding.
+The front photograph of each of the 44 listings was reviewed on 9 December 2026. None is a holofoil picture. The reverse pattern is not clear enough in these photographs to choose Normal or Reverse Holo, so all 44 reviews stay Not selected. No finish was saved.
+
+Stripe test-mode payments, Connect pricing, Search Console, the legal name and address, a solicitor and an accountant, and Resend verification remain outstanding. The Supabase plan is now confirmed as Free.
 
 ### Reserved stock
 
@@ -461,7 +463,7 @@ A local database test passed for two reservations, a free copy, both reserved bu
 
 All 44 pending card ids were read from TCGdex English. Each has normal and reverse, and no other finish. Blank remains a valid `chosen_finish`, so an uncertain review can stay unselected. The buttons do not approve or import. None was clicked. `supabase/catalogue-finish-rollback.sql` refuses to drop the column once a finish has been saved.
 
-Destined Rivals `sv10` is 244 cards and Ascended Heroes `me02.5` is 295, which is the 539-card pilot. The set counts also include holofoil. `sv10-200`, Team Rocket’s Murkrow, is holofoil only. The existing importer stores that printing as Holofoil and does not store prices. Artwork display stays off. The other eleven languages stay paused and unselected. The seller’s catalogue buttons name Normal, Reverse Holo, or Holofoil only when that printing is known. A blank or unknown finish says Not selected. No card was imported.
+Destined Rivals `sv10` is 244 cards and Ascended Heroes `me02.5` is 295, which is the 539-card pilot. The set counts also include holofoil. `sv10-200`, Team Rocket’s Murkrow, is holofoil only. The existing importer stores that printing as Holofoil and does not store prices. Artwork display stays off. The other eleven languages stay paused and unselected. The seller’s catalogue buttons name Normal, Reverse Holo, or Holofoil only when that printing is known. A blank or unknown finish says Not selected. The 44 listing photographs were checked and none was clear enough to select. No card was imported.
 
 ### Postage
 
