@@ -5,6 +5,9 @@ import { JsonLd } from "@/components/json-ld";
 import { gbp } from "@/lib/catalog";
 import { loadSellerStore } from "@/lib/seller-store";
 import { absoluteUrl, sellerPath } from "@/lib/seo";
+import { ContactSeller } from "@/components/contact-seller";
+import { SellerReputation } from "@/components/seller-reputation";
+import { reputationSummary } from "@/lib/trust";
 
 export const dynamic = "force-dynamic";
 
@@ -34,13 +37,15 @@ export default async function SellerPage({ params, searchParams }: { params: Pro
   const shop = await loadSellerStore(slug, { q: one(query.q), game: one(query.game), page: Number.isInteger(page) ? page : 1 }).catch(() => null);
   if (!shop || shop.path !== sellerPath(slug)) notFound();
   const pages = Math.max(1, Math.ceil(shop.total / 24));
+  const summary = shop.reputation ? reputationSummary(shop.reputation) : null;
   const data = {
     "@context": "https://schema.org",
     "@type": "Store",
     name: shop.name,
     url: absoluteUrl(shop.path),
     description: shop.description || undefined,
-    image: shop.imageUrl || undefined
+    image: shop.imageUrl || undefined,
+    ...(summary && summary.reviewCount > 0 ? { aggregateRating: { "@type": "AggregateRating", ratingValue: summary.average, reviewCount: summary.reviewCount, bestRating: 5, worstRating: 1 } } : {})
   };
   return (
     <ShopFrame>
@@ -55,8 +60,10 @@ export default async function SellerPage({ params, searchParams }: { params: Pro
           <p>{shop.activeListings} listings can be bought when this shop is taking orders. {shop.completedSales} paid card sales are recorded and have not been refunded. GrandmasterTCG runs the marketplace and is not the seller.</p>
           {shop.vacation ? <p>This shop is not taking new orders. Listings that were already paused, removed or out of stock stay that way when the shop returns.</p> : null}
           {shop.business && shop.legalName ? <p>{shop.legalName}. {shop.address}. {shop.contact}</p> : null}
+          <ContactSeller slug={slug} available={Boolean(shop.reputation)} label="Message this seller" />
         </div>
       </article>
+      {shop.reputation ? <SellerReputation {...shop.reputation} /> : null}
       <form className="inventory-filters" action={shop.path}>
         <label>Search<input name="q" defaultValue={one(query.q)} /></label>
         <label>Game<input name="game" defaultValue={one(query.game)} /></label>

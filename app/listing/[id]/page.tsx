@@ -5,6 +5,7 @@ import { JsonLd } from "@/components/json-ld";
 import { conditionLabel, gbp } from "@/lib/catalog";
 import { loadListing } from "@/lib/public-market";
 import { MakeOffer } from "@/components/make-offer";
+import { ContactSeller } from "@/components/contact-seller";
 import { absoluteUrl, breadcrumbJsonLd, gamePath, listingCanonicalPath, listingDescription, listingPath, listingTitle, productJsonLd, setPath, socialMetadata } from "@/lib/seo";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -70,6 +71,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
           <p>{seller ? `Sold by ${seller}${listing.seller_business ? ", a business seller" : ", a private seller"}.` : "This listing does not name its seller."} GrandmasterTCG runs the marketplace{seller === "GrandmasterTCG" ? " and is the seller named here." : " and is not the seller of this card."}</p>
           <p>{forSale ? `${gbp(listing.price_pence)} · ${listing.stock} in stock` : listing.saleNote || "This listing is no longer in stock."}</p>
           {forSale ? <MakeOffer listingId={listing.id} askingLabel={gbp(listing.price_pence)} /> : null}
+          <ContactSeller listingId={listing.id} />
           <p><a href="/">Back to the market</a></p>
           {card ? <p>This listing is also grouped on its <a href={card}>catalogue card</a>.</p> : null}
           {listing.description ? <p>{listing.description}</p> : null}

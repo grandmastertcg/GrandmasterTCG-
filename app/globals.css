@@ -352,12 +352,13 @@ img.mk-face { background: #edf1f5; }
 .offer-grid { display: grid; gap: 16px; }
 .offer-box, .offer-card { display: grid; gap: 8px; margin-top: 12px; }
 .offer-box label, .offer-settings label { display: grid; gap: 4px; font-weight: 700; }
-.offer-box input, .offer-settings input, .offer-settings select, .offer-actions input { width: 100%; max-width: 280px; }
+.offer-box input, .offer-box textarea, .offer-settings input, .offer-settings textarea, .offer-settings select, .offer-actions input, .offer-actions select { width: 100%; max-width: 280px; }
 .offer-check { display: flex !important; align-items: center; gap: 8px; font-weight: 700; }
 .offer-check input { width: 20px; height: 20px; }
 .offer-history { margin: 0; padding-left: 18px; }
 .offer-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .offer-note { margin-top: 12px; }
 @media (max-width: 700px) {
-  .offer-box input, .offer-settings input, .offer-settings select, .offer-actions, .offer-actions button, .offer-actions input, .offer-box button, .offer-settings button { width: 100%; max-width: none; }
+  .offer-box input, .offer-box textarea, .offer-settings input, .offer-settings textarea, .offer-settings select, .offer-actions, .offer-actions button, .offer-actions input, .offer-actions select, .offer-box button, .offer-settings button { width: 100%; max-width: none; }
 }
+.offer-page textarea { width: 100%; max-width: none; box-sizing: border-box; }

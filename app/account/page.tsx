@@ -668,7 +668,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
           <a href="/">GrandmasterTCG</a>
           <h1>{label}</h1>
           <p>Buy from the market, and sell cards under this name. The shop keeps 3.5% of the cards in a basket, once, up to £150. Read the <a href="/terms">terms for sellers</a> before you list a card.</p>
-          <p><a href="/account/collection">My collection</a> · <a href="/account/scan" onClick={openScanner}>Scan a card</a> · <a href="/account/offers">Offers</a> · <a href="/account/inventory">Inventory</a> · <a href="/account/analytics">Sales</a></p>
+          <p><a href="/account/collection">My collection</a> · <a href="/account/scan" onClick={openScanner}>Scan a card</a> · <a href="/account/offers">Offers</a> · <a href="/account/messages">Messages</a> · <a href="/account/reviews">Reviews</a> · <a href="/account/inventory">Inventory</a> · <a href="/account/analytics">Sales</a></p>
         </div>
         <div>
           {admin && <a href="/admin">Shop admin</a>}

@@ -26,7 +26,13 @@ export const RATE_RULES = {
   "collection-import": { limit: 6, windowSeconds: 600, scope: "user" },
   "scan-search": { limit: 30, windowSeconds: 300, scope: "user" },
   "offer-read": { limit: 120, windowSeconds: 300, scope: "user" },
-  "offer-write": { limit: 30, windowSeconds: 300, scope: "user" }
+  "offer-write": { limit: 30, windowSeconds: 300, scope: "user" },
+  "message-read": { limit: 120, windowSeconds: 300, scope: "user" },
+  "message-write": { limit: 20, windowSeconds: 300, scope: "user" },
+  "review-write": { limit: 10, windowSeconds: 3600, scope: "user" },
+  "report-write": { limit: 10, windowSeconds: 3600, scope: "user" },
+  "moderation-read": { limit: 60, windowSeconds: 300, scope: "user" },
+  "moderation-write": { limit: 30, windowSeconds: 600, scope: "user" }
 } as const;
 
 export type RateAction = keyof typeof RATE_RULES;

@@ -1,5 +1,6 @@
 import { supabaseAdmin } from "@/lib/supabase";
 import { sellerPath } from "@/lib/seo";
+import { loadPublicReputation } from "@/lib/trust-store";
 
 const listingColumns = "id,name,game,set_name,card_number,language,condition,price_pence,stock,image_url,created_at";
 
@@ -35,6 +36,7 @@ export async function loadSellerStore(slug: string, query: { q?: string; game?: 
   const refunded = await db.from("shipments").select("order_id").eq("seller_id", sellerId).not("refunded_at", "is", null);
   const refundedOrders = new Set((refunded.data ?? []).map((row) => row.order_id));
   const completedSales = sales.error ? 0 : (sales.data ?? []).filter((row) => !refundedOrders.has(row.order_id)).length;
+  const reputation = await loadPublicReputation(sellerId).catch(() => null);
   return {
     name: profile.data.display_name,
     path: sellerPath(profile.data.slug),
@@ -48,6 +50,7 @@ export async function loadSellerStore(slug: string, query: { q?: string; game?: 
     updatedAt: profile.data.updated_at,
     activeListings: waiting.count ?? 0,
     completedSales,
+    reputation,
     listings: visible.error ? [] : (visible.data ?? []),
     total: profile.data.vacation ? 0 : (visible.count ?? 0),
     page

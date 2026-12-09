@@ -90,6 +90,7 @@ export default function ParcelTrackingPage() {
       <section className="account-panel parcel-panel">
         <h2>This parcel</h2>
         <p>{parcel.items.map((item) => `${item.quantity} × ${item.name}`).join(", ") || "Cards"}</p>
+        <p><a href={`/account/messages?shipment=${params.id}`}>Message about this order</a></p>
         {parcel.shippedAt && <p>Posted {new Date(parcel.shippedAt).toLocaleString("en-GB", { day: "numeric", month: "long", year: "numeric" })}.</p>}
         {parcel.shipTo && <p>Ship to {parcel.shipTo}</p>}
       </section>
