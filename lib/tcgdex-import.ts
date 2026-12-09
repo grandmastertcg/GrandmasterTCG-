@@ -1,7 +1,7 @@
 import { catalogueSlug, identityKey } from "@/lib/catalogue";
 import { catalogueBytesForPrintings, catalogueHasRoom, cataloguePrintingCeiling } from "@/lib/catalogue-capacity";
 import { acquireCatalogueLock, catalogueDatabaseBytes, holdCatalogueLock, releaseCatalogueLock } from "@/lib/catalogue-lock";
-import { canMarkSetSynced, canRetireMissingCards, importLockIsStale } from "@/lib/catalogue-sync";
+import { canMarkSetSynced, canRetireMissingCards, importLockIsStale, importPausesWhenComplete, summariseCatalogueImport, type CatalogueSetProgress } from "@/lib/catalogue-sync";
 import { supabaseAdmin } from "@/lib/supabase";
 import { catalogueCardFields, catalogueInsertFields, isPocketSet, releaseDay, sourceCardId, tcgdexJson, type TcgdexCard, type TcgdexSet, type TcgdexSetBrief } from "@/lib/tcgdex";
 import { TCGDEX_LANGUAGES, tcgdexLanguage, type TcgdexCode } from "@/lib/tcgdex-languages";
@@ -193,6 +193,31 @@ export async function refreshCatalogueLanguages(codes: TcgdexCode[]) {
   return results;
 }
 
+/** Selects every physical English set and skips Pokémon TCG Pocket. Existing synced rows keep their progress. */
+export async function selectEnglishPhysicalSets() {
+  await refreshLanguage("en");
+  const db = supabaseAdmin();
+  const rows = await db.from("catalogue_sets").select("id,selected,skipped,synced_at").eq("provider", TCGDEX_PROVIDER).eq("game", TCGDEX_GAME).eq("language", "en").limit(5000);
+  if (rows.error) throw new Error(rows.error.message);
+  let physical = 0;
+  let pocket = 0;
+  let synced = 0;
+  for (const row of rows.data ?? []) {
+    if (isPocketSet({ id: row.id })) {
+      pocket += 1;
+      const saved = await db.from("catalogue_sets").update({ selected: false, skipped: true }).eq("provider", TCGDEX_PROVIDER).eq("game", TCGDEX_GAME).eq("language", "en").eq("id", row.id);
+      if (saved.error) throw new Error(saved.error.message);
+      continue;
+    }
+    physical += 1;
+    if (row.synced_at) synced += 1;
+    if (row.selected && !row.skipped) continue;
+    const saved = await db.from("catalogue_sets").update({ selected: true, skipped: false }).eq("provider", TCGDEX_PROVIDER).eq("game", TCGDEX_GAME).eq("language", "en").eq("id", row.id);
+    if (saved.error) throw new Error(saved.error.message);
+  }
+  return { physical, pocket, synced };
+}
+
 export async function setCatalogueSelection(input: { languages: TcgdexCode[]; sets?: { code: TcgdexCode; ids: string[] } | null; paused?: boolean }) {
   const db = supabaseAdmin();
   const chosen = new Set(input.languages);
@@ -226,6 +251,12 @@ export async function pauseCatalogue(code?: TcgdexCode) {
   if (saved.error) throw new Error(saved.error.message);
 }
 
+/** Stops the schedule after the last selected set, and stops a run that has reached the storage ceiling. */
+async function pauseCompletedImport(queue: TcgdexCode[]) {
+  await pauseCatalogue();
+  for (const code of queue) await pauseCatalogue(code);
+}
+
 export async function resumeCatalogue(code: TcgdexCode) {
   const db = supabaseAdmin();
   await db.from("catalogue_sync").update({ paused: false }).eq("id", 1);
@@ -250,15 +281,28 @@ export async function catalogueImportStatus() {
     const cards = await db.from("catalogue_cards").select("id", { count: "exact", head: true }).eq("source", "tcgdex").eq("language", item.language).is("retired_at", null);
     imported.set(item.language, cards.count ?? 0);
   }
-  const sets = await db.from("catalogue_sets").select("language,selected,skipped,synced_at").eq("provider", TCGDEX_PROVIDER).eq("game", TCGDEX_GAME);
+  const sets = await db.from("catalogue_sets").select("language,selected,skipped,synced_at,card_count,next_index").eq("provider", TCGDEX_PROVIDER).eq("game", TCGDEX_GAME).limit(5000);
   const progress = new Map<string, { total: number; done: number }>();
+  const selectedCodes = new Set(((languages.data ?? []) as LanguageRow[]).filter((row) => row.selected).map((row) => row.code));
+  const summarySets: CatalogueSetProgress[] = [];
   for (const row of sets.data ?? []) {
+    if (selectedCodes.has(row.language)) {
+      summarySets.push({
+        selected: row.selected,
+        skipped: row.skipped,
+        synced: Boolean(row.synced_at),
+        cardCount: row.card_count ?? 0,
+        nextIndex: row.next_index ?? 0
+      });
+    }
     if (row.skipped || !row.selected) continue;
     const bucket = progress.get(row.language) ?? { total: 0, done: 0 };
     bucket.total += 1;
     if (row.synced_at) bucket.done += 1;
     progress.set(row.language, bucket);
   }
+  const printings = [...imported.values()].reduce((sum, count) => sum + count, 0);
+  const databaseBytes = await catalogueDatabaseBytes().catch(() => null);
   return {
     ready: true as const,
     lastRun: sync.data?.last_run ?? null,
@@ -266,7 +310,8 @@ export async function catalogueImportStatus() {
     paused: Boolean(sync.data?.paused),
     busy: Boolean(sync.data?.lock_token) && !importLockIsStale(sync.data?.locked_at),
     ceiling: cataloguePrintingCeiling(),
-    databaseBytes: await catalogueDatabaseBytes().catch(() => null),
+    databaseBytes,
+    summary: summariseCatalogueImport(summarySets, printings),
     languages: ((languages.data ?? []) as LanguageRow[]).map((row) => ({
       code: row.code,
       language: tcgdexLanguage(row.code) ?? row.code,
@@ -316,6 +361,7 @@ export async function importTcgdexBatch(budgetMs = 25000): Promise<TcgdexBatch> 
     const queue = ((languages.data ?? []) as { code: string }[]).map((row) => row.code).filter(isCode);
     if (!queue.length) {
       await releaseLock(lock.token);
+      await pauseCompletedImport([]);
       return { ready: true, done: true, imported: 0, saved: 0, setsDone: 0, setsTotal: 0 };
     }
 
@@ -395,13 +441,17 @@ export async function importTcgdexBatch(budgetMs = 25000): Promise<TcgdexBatch> 
     await remember(active || null, null);
     const tally = await counts();
     const remaining = await db.from("catalogue_sets").select("id", { count: "exact", head: true }).eq("provider", TCGDEX_PROVIDER).eq("game", TCGDEX_GAME).in("language", queue).eq("selected", true).eq("skipped", false).is("synced_at", null);
+    if (remaining.error) throw new Error(remaining.error.message);
+    const remainingCount = remaining.count ?? 0;
     await releaseLock(lock.token);
-    return { ready: true, done: (remaining.count ?? 0) === 0, imported, saved, ...tally, language: active || undefined };
+    if (importPausesWhenComplete(remainingCount)) await pauseCompletedImport(queue);
+    return { ready: true, done: remainingCount === 0, imported, saved, ...tally, language: active || undefined };
   } catch (error) {
     const message = error instanceof Error ? error.message : "The Pokémon catalogue could not be imported.";
     const lost = message.includes("lost the lock");
     if (!lost && !missingTable(message)) await remember(active || null, message);
     if (!lost) await releaseLock(lock.token);
+    if (!lost && message.startsWith("Catalogue import stopped")) await pauseCatalogue().catch(() => undefined);
     const tally = await counts().catch(() => ({ setsDone: 0, setsTotal: 0 }));
     return { ready: !missingTable(message), done: false, imported, saved, ...tally, language: active || undefined, error: message };
   }

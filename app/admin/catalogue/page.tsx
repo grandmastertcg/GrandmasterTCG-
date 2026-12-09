@@ -19,7 +19,8 @@ type LanguageStatus = {
   lastSuccess: string | null;
   lastError: string | null;
 };
-type TcgdexStatus = { ready: boolean; lastRun?: string | null; lastError?: string | null; paused?: boolean; busy?: boolean; ceiling?: number; databaseBytes?: number | null; languages?: LanguageStatus[] };
+type ImportSummary = { setsTotal: number; setsDone: number; setsRemaining: number; finishedCards: number; printings: number; remainingCards: number; estimateMinutes: number };
+type TcgdexStatus = { ready: boolean; lastRun?: string | null; lastError?: string | null; paused?: boolean; busy?: boolean; ceiling?: number; databaseBytes?: number | null; summary?: ImportSummary; languages?: LanguageStatus[] };
 type SetChoice = { id: string; name: string; card_count: number; next_index: number; selected: boolean; skipped: boolean; synced_at: string | null };
 type CatalogueCard = { id: string; game: string; name: string; set_name: string; card_number: string; rarity: string | null; finish: string; edition: string; language?: string | null; source_id: string | null };
 
@@ -228,7 +229,16 @@ export default function CatalogueAdminPage() {
       {tcgdex.ready && (
         <section className="desk-table">
           <h2>Pokémon languages</h2>
-          <p className="desk-empty">{tcgdex.paused ? "All imports are paused. " : ""}{tcgdex.busy ? "An import is running. " : ""}{tcgdex.lastError ? `Last problem: ${tcgdex.lastError}` : "No import error."}{typeof tcgdex.databaseBytes === "number" ? ` Database ${Math.round(tcgdex.databaseBytes / (1024 * 1024))} MB.` : ""}{tcgdex.ceiling ? ` Shared ceiling ${tcgdex.ceiling.toLocaleString("en-GB")} printings for every game.` : ""}</p>
+          <p className="desk-empty">{tcgdex.paused ? "All imports are paused. " : ""}{tcgdex.busy ? "An import is running. " : ""}{tcgdex.lastError ? `Last problem: ${tcgdex.lastError}` : "No failed request is stored."}{typeof tcgdex.databaseBytes === "number" ? ` Database ${Math.round(tcgdex.databaseBytes / (1024 * 1024))} MB of the 500 MB planning budget.` : " Database size has not been read."}{tcgdex.ceiling ? ` Shared ceiling ${tcgdex.ceiling.toLocaleString("en-GB")} printings for every game.` : ""}</p>
+          {tcgdex.summary && (
+            <p className="desk-empty">
+              {tcgdex.summary.setsTotal.toLocaleString("en-GB")} selected sets, {tcgdex.summary.setsDone.toLocaleString("en-GB")} completed, {tcgdex.summary.setsRemaining.toLocaleString("en-GB")} remaining.
+              {" "}Finished sets list {tcgdex.summary.finishedCards.toLocaleString("en-GB")} cards. The catalogue holds {tcgdex.summary.printings.toLocaleString("en-GB")} printings.
+              {" "}{tcgdex.summary.remainingCards > 0 ? `About ${tcgdex.summary.remainingCards.toLocaleString("en-GB")} cards remain, estimated at ${tcgdex.summary.estimateMinutes.toLocaleString("en-GB")} minutes.` : "No selected cards remain."}
+              {" "}A repeated source id updates the same row and keeps its id, address and source id. An edited or merged card is left unchanged. A clashing identity or a duplicate insert is skipped.
+              {tcgdex.lastRun ? ` Last run ${new Date(tcgdex.lastRun).toLocaleString("en-GB")}.` : " No import run yet."}
+            </p>
+          )}
           {(tcgdex.languages ?? []).map((item) => (
             <article key={item.code}>
               <div>

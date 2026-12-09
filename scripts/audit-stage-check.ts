@@ -1,7 +1,9 @@
 import { parseBatchCsv } from "../lib/batch-csv";
 import { catalogueSlug, explicitLanguage, identityKey, identityParts, providerLanguage } from "../lib/catalogue";
 import { CATALOGUE_DATABASE_BUDGET_BYTES, catalogueHasRoom, cataloguePrintingCeiling } from "../lib/catalogue-capacity";
-import { canMarkSetSynced, canRetireMissingCards, importStillHoldsLock } from "../lib/catalogue-sync";
+import { readFileSync } from "fs";
+import { join } from "path";
+import { canMarkSetSynced, canRetireMissingCards, estimateImportMinutes, importPausesWhenComplete, importStillHoldsLock, summariseCatalogueImport } from "../lib/catalogue-sync";
 import { catalogueCardFields, catalogueInsertFields, cardPrintings, displayableImage, presentCatalogueCard, TCGDEX_ARTWORK_DISPLAY_PERMITTED } from "../lib/tcgdex";
 import { SALE_GAMES } from "../lib/catalog";
 import { providersFor } from "../lib/catalogue-providers";
@@ -119,6 +121,20 @@ assert(canRetireMissingCards({ cards: [{ id: "a" }, { id: "b" }], cardCount: { t
 assert(catalogueHasRoom(0, 1, 1024 * 1024) === true, "An empty catalogue in a small database has room for one printing.");
 assert(catalogueHasRoom(cataloguePrintingCeiling(), 1, 1024 * 1024) === false, "The import stops before the estimated rows use the reserved database space.");
 assert(catalogueHasRoom(0, 1, CATALOGUE_DATABASE_BUDGET_BYTES - 1024) === false, "A database that is already near the budget stops the import even when few catalogue rows exist.");
+assert(importPausesWhenComplete(0) === true && importPausesWhenComplete(1) === false, "The import pauses only when no selected set remains.");
+assert(estimateImportMinutes(0) === 0 && estimateImportMinutes(13) === 30, "The estimate uses about 12 cards in each 15-minute run.");
+const summary = summariseCatalogueImport([
+  { selected: true, skipped: false, synced: true, cardCount: 10, nextIndex: 10 },
+  { selected: true, skipped: false, synced: false, cardCount: 8, nextIndex: 3 },
+  { selected: true, skipped: true, synced: false, cardCount: 99, nextIndex: 0 }
+], 14);
+assert(summary.setsTotal === 2 && summary.setsDone === 1 && summary.setsRemaining === 1 && summary.finishedCards === 10 && summary.printings === 14 && summary.remainingCards === 5, "Progress counts selected physical sets, their cards, and stored printings.");
+const importer = readFileSync(join(process.cwd(), "lib/tcgdex-import.ts"), "utf8");
+const preserved = importer.slice(importer.indexOf("const updated"), importer.indexOf("if (updated.error)"));
+assert(preserved.includes("name:") && !preserved.includes("slug") && !preserved.includes("source_id") && importer.includes("merged_into") && importer.includes("edited_at"), "A repeat import keeps the catalogue id, address and source id, and leaves an edited or merged card alone.");
+assert(importer.includes("if (importPausesWhenComplete(remainingCount)) await pauseCompletedImport(queue)"), "A finished selection pauses the import.");
+assert(importer.includes("message.startsWith(\"Catalogue import stopped\")") && importer.includes("await pauseCatalogue()"), "Reaching the storage ceiling pauses the import.");
+assert(importer.includes("selectEnglishPhysicalSets") && importer.includes("isPocketSet"), "Pocket sets can be skipped before a card is fetched.");
 assert(importStillHoldsLock("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa") === false, "An expired worker must not write after another worker takes the lock.");
 assert(importStillHoldsLock("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa") === true, "The worker that still owns the lock may continue.");
 assert(TCGDEX_ARTWORK_DISPLAY_PERMITTED === false, "Artwork stays hidden until permission is confirmed.");

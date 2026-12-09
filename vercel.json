@@ -6,7 +6,7 @@
     },
     {
       "path": "/api/cron/catalogue",
-      "schedule": "0 8 * * *"
+      "schedule": "*/15 * * * *"
     }
   ],
   "schedules": {
