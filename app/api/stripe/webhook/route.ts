@@ -3,6 +3,7 @@ import { stripeClient } from "@/lib/stripe";
 import { finalizeCheckout, holdChargeback, recoverPaidSellers, repayChargeback, syncDisputeFee } from "@/lib/fulfillment";
 import { releaseOfferSession } from "@/lib/offer-store";
 import { claimStripeEvent, disputeIsStale, failStripeEvent, finishStripeEvent, newerDisputeEvents, type StripeEventRecord } from "@/lib/stripe-events";
+import { webhookRequestRejection } from "@/lib/payment-guards";
 
 type StripeEvent = {
   id: string;
@@ -72,8 +73,9 @@ async function applyEvent(event: StripeEvent): Promise<"applied" | "skipped"> {
 export async function POST(request: NextRequest) {
   const secret = process.env.STRIPE_WEBHOOK_SECRET;
   const signature = request.headers.get("stripe-signature");
-  if (!secret || !signature) {
-    return NextResponse.json({ error: "Webhook is not configured." }, { status: 500 });
+  const rejection = webhookRequestRejection(secret, signature);
+  if (rejection || !secret || !signature) {
+    return NextResponse.json({ error: rejection?.error ?? "Invalid webhook signature." }, { status: rejection?.status ?? 400 });
   }
 
   const payload = await request.text();

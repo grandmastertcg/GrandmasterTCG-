@@ -112,3 +112,10 @@ export function decideStripeClaim(existing: ClaimedEvent | null, now: number, le
   if (existing.status === "processing" && now - existing.updatedAt < leaseMs) return "busy" as const;
   return "process" as const;
 }
+
+/** A missing secret is a configuration failure. A missing signature is a rejected request and changes nothing. */
+export function webhookRequestRejection(secret: string | undefined, signature: string | null) {
+  if (typeof secret !== "string" || !secret.trim()) return { status: 500 as const, error: "Webhook is not configured." };
+  if (typeof signature !== "string" || !signature.trim()) return { status: 400 as const, error: "Invalid webhook signature." };
+  return null;
+}

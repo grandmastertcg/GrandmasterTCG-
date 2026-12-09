@@ -168,6 +168,65 @@ async function main() {
   `);
   assert(Number(expired.rows[0].stock) === 2 && expired.rows[0].take_listing_stock, "An expired reservation puts the copies back on sale.");
 
+  const releaseListing = "11111111-1111-4111-8111-111111111113";
+  const expiredOffer = "66666666-6666-4666-8666-666666666661";
+  const paidOffer = "66666666-6666-4666-8666-666666666662";
+  await db.exec(`
+    create table public.orders (
+      id uuid primary key,
+      status text not null,
+      paid_at timestamptz,
+      stripe_session_id text
+    );
+    insert into public.products (id, seller_id, name, price_pence, stock, language)
+      values ('${releaseListing}', '${seller}', 'Release', 99, 1, 'English');
+    insert into public.offers (id, listing_id, seller_id, buyer_id, status, amount_pence, asking_pence, expires_at, turn)
+      values
+        ('${expiredOffer}', '${releaseListing}', '${seller}', '${buyer}', 'accepted', 90, 99, now() - interval '1 minute', 'none'),
+        ('${paidOffer}', '${releaseListing}', '${seller}', '${other}', 'paid', 90, 99, now() - interval '1 minute', 'none');
+    insert into public.offer_checkouts (offer_id, session_id, hold_until)
+      values
+        ('${expiredOffer}', 'cs_expired', now() + interval '30 minutes'),
+        ('${paidOffer}', 'cs_paid_late', now() + interval '30 minutes');
+    insert into public.orders (id, status, paid_at, stripe_session_id)
+      values
+        ('77777777-7777-4777-8777-777777777771', 'pending', null, 'cs_expired'),
+        ('77777777-7777-4777-8777-777777777772', 'paid', '2026-12-06 15:04:05+00', 'cs_paid_late');
+  `);
+  const heldCopy = await db.query<{ stock: number; stored: number }>(`
+    select public.market_available_stock('${releaseListing}', stock) as stock, stock as stored
+    from public.products where id = '${releaseListing}'
+  `);
+  assert(Number(heldCopy.rows[0].stock) === 0 && Number(heldCopy.rows[0].stored) === 1, "An open checkout hold keeps the copy reserved without reducing stored stock.");
+  await db.exec(`select public.offer_release_session('cs_expired')`);
+  await db.exec(`select public.offer_release_session('cs_paid_late')`);
+  const released = await db.query<{ available: number; stored: number; offer_status: string; order_status: string; paid_at: string | null }>(`
+    select public.market_available_stock(p.id, p.stock) as available,
+           p.stock as stored,
+           o.status as offer_status,
+           ord.status as order_status,
+           ord.paid_at::text as paid_at
+    from public.products p
+    join public.offers o on o.listing_id = p.id and o.id = '${expiredOffer}'
+    join public.orders ord on ord.stripe_session_id = 'cs_expired'
+    where p.id = '${releaseListing}'
+  `);
+  assert(Number(released.rows[0].available) === 1 && Number(released.rows[0].stored) === 1, "An expired checkout releases the reservation and leaves the stored stock unchanged.");
+  assert(released.rows[0].offer_status === "accepted" && released.rows[0].order_status === "pending" && released.rows[0].paid_at == null, "An expired checkout does not cancel the pending order or mark it paid.");
+  const late = await db.query<{ offer_status: string; order_status: string; paid_at: string; released_at: string | null; stored: number }>(`
+    select o.status as offer_status,
+           ord.status as order_status,
+           ord.paid_at::text as paid_at,
+           c.released_at::text as released_at,
+           p.stock as stored
+    from public.offers o
+    join public.offer_checkouts c on c.offer_id = o.id
+    join public.orders ord on ord.stripe_session_id = c.session_id
+    join public.products p on p.id = o.listing_id
+    where o.id = '${paidOffer}'
+  `);
+  assert(late.rows[0].offer_status === "paid" && late.rows[0].order_status === "paid" && late.rows[0].paid_at.startsWith("2026-12-06") && late.rows[0].released_at == null && Number(late.rows[0].stored) === 1, "A late expiry does not release a paid checkout or change its payment time.");
+
   const rights = await db.query<{ prosecdef: boolean; anon: boolean; authenticated: boolean; service_role: boolean }>(`
     select p.prosecdef,
       has_function_privilege('anon', 'public.market_available_stock(uuid, integer)', 'execute') as anon,

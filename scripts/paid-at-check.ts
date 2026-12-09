@@ -1,6 +1,6 @@
 import { readFileSync } from "fs";
 import { completedSaleRecord } from "../lib/price-history";
-import { firstPaidAt, postingDeadlineDue, postingStart, stripePaidAt } from "../lib/payment-guards";
+import { firstPaidAt, postingDeadlineDue, postingStart, stripePaidAt, webhookRequestRejection } from "../lib/payment-guards";
 
 function assert(condition: boolean, message: string) {
   if (!condition) throw new Error(message);
@@ -50,6 +50,14 @@ assert(webhook.includes("checkout.session.async_payment_succeeded") && webhook.i
 assert(webhook.includes('session.payment_status === "paid"'), "An ordinary checkout is fulfilled only when Stripe says it is paid.");
 assert(fulfillment.includes('session.payment_status !== "paid"') && fulfillment.includes("This payment is not complete."), "The shop reads the Checkout Session again and refuses to fulfil it before payment succeeds.");
 assert(webhook.includes("checkout.session.async_payment_failed") && webhook.includes("releaseOfferSession"), "A failed delayed payment releases its offer hold and is not fulfilled.");
+assert(webhook.indexOf("const rejection = webhookRequestRejection") < webhook.indexOf("claimStripeEvent(eventRecord"), "An unsigned or invalid request is rejected before any order is recorded.");
+const missingSecret = webhookRequestRejection(undefined, null);
+const unsigned = webhookRequestRejection("whsec_present", null);
+const blankSignature = webhookRequestRejection("whsec_present", "  ");
+const signed = webhookRequestRejection("whsec_present", "t=1,v1=abc");
+assert(missingSecret?.status === 500, "A missing webhook secret remains a configuration failure.");
+assert(unsigned?.status === 400 && blankSignature?.status === 400, "An unsigned request is rejected with HTTP 400.");
+assert(signed === null, "A presented signature still goes to Stripe's signature check.");
 
 const migration = readFileSync(new URL("../supabase/paid-at.sql", import.meta.url), "utf8");
 const rollback = readFileSync(new URL("../supabase/paid-at-rollback.sql", import.meta.url), "utf8");
