@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { listingBelongsOnCard } from "@/lib/catalogue-language";
 import { presentCatalogueCard } from "@/lib/tcgdex";
 import { conditionLabel } from "@/lib/catalog";
-import { saleFacts, type CompletedSale } from "@/lib/price-history";
+import { completedSaleRecord, saleFacts, type CompletedSale } from "@/lib/price-history";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { supabaseAdmin } from "@/lib/supabase";
 
@@ -37,14 +37,18 @@ async function completedSales(cardId: string): Promise<CompletedSale[] | null> {
   const sales: CompletedSale[] = [];
   for (const row of items.data ?? []) {
     const order = Array.isArray(row.orders) ? row.orders[0] : row.orders;
-    if (!order || order.status !== "paid" || !order.paid_at) continue;
-    if ("livemode" in order && order.livemode === false) continue;
     const sellerKey = `${row.order_id}:${row.seller_id ?? "shop"}`;
-    if (refunded.has(sellerKey)) continue;
-    if (!Number.isInteger(row.unit_price_pence) || row.unit_price_pence <= 0) continue;
+    const sale = completedSaleRecord({
+      status: order?.status ?? null,
+      paidAt: order?.paid_at ?? null,
+      livemode: order && "livemode" in order && typeof order.livemode === "boolean" ? order.livemode : null,
+      refunded: refunded.has(sellerKey),
+      pricePence: row.unit_price_pence
+    });
+    if (!sale) continue;
     const fact = facts.get(row.product_id);
     if (!fact) continue;
-    sales.push({ pricePence: row.unit_price_pence, quantity: row.quantity, paidAt: order.paid_at, ...fact });
+    sales.push({ pricePence: sale.pricePence, quantity: row.quantity, paidAt: sale.paidAt, ...fact });
   }
   return sales.sort((a, b) => a.paidAt.localeCompare(b.paidAt));
 }

@@ -6,7 +6,7 @@ import { gbp, saleCondition } from "@/lib/catalog";
 import { saleFacts } from "@/lib/price-history";
 import { bundleSize, deliveryMoment, lookupTracking, parcelQuote } from "@/lib/shipping";
 import { supabaseAdmin } from "@/lib/supabase";
-import { debtDeduction, parcelRefundPence, payoutAlreadyRecorded, refundIdempotencyKey, reinstateIdempotencyKey, reversalIdempotencyKey, reversalResult, sellerDebtMarker, transferIdempotencyKey } from "@/lib/payment-guards";
+import { debtDeduction, firstPaidAt, parcelRefundPence, payoutAlreadyRecorded, postingDeadlineDue, postingStart, refundIdempotencyKey, reinstateIdempotencyKey, reversalIdempotencyKey, reversalResult, sellerDebtMarker, stripePaidAt, transferIdempotencyKey } from "@/lib/payment-guards";
 import { stripeClient } from "@/lib/stripe";
 import { offerStorageMissing } from "@/lib/offers";
 
@@ -15,7 +15,6 @@ export function sellerKey(sellerId: string | null | undefined) {
 }
 
 const INSPECTION_MS = DELIVERY_PAYOUT_DAYS * 24 * 60 * 60 * 1000;
-const POST_DEADLINE_MS = 5 * 24 * 60 * 60 * 1000;
 const RECEIVE_UNDO_MS = 60 * 60 * 1000;
 const STALL_ASK_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -165,24 +164,41 @@ export async function createPendingOrder(input: {
   return order.id;
 }
 
-export async function finalizeCheckout(sessionId: string) {
+export async function finalizeCheckout(sessionId: string, verifiedEventCreated?: number) {
   const stripe = stripeClient();
   const session = await stripe.checkout.sessions.retrieve(sessionId);
   if (session.payment_status !== "paid") throw new Error("This payment is not complete.");
 
   const db = supabaseAdmin();
-  const { data: order, error } = await db.from("orders").select("id,status").eq("stripe_session_id", sessionId).maybeSingle();
-  if (error) throw new Error(error.message);
+  const withPaidAt = await db.from("orders").select("id,status,paid_at").eq("stripe_session_id", sessionId).maybeSingle();
+  const paidAtColumn = !(withPaidAt.error && /paid_at/.test(withPaidAt.error.message));
+  const loaded = paidAtColumn
+    ? withPaidAt
+    : await db.from("orders").select("id,status").eq("stripe_session_id", sessionId).maybeSingle();
+  if (loaded.error) throw new Error(loaded.error.message);
+  const order = loaded.data;
   if (!order) throw new Error("This checkout has no order record.");
+  const existingPaidAt = paidAtColumn && "paid_at" in order && (typeof order.paid_at === "string" || order.paid_at === null) ? order.paid_at : null;
 
   let chargeId: string | null = null;
+  let chargeCreated: number | null = null;
   if (typeof session.payment_intent === "string") {
-    const intent = await stripe.paymentIntents.retrieve(session.payment_intent);
-    chargeId = typeof intent.latest_charge === "string" ? intent.latest_charge : intent.latest_charge?.id ?? null;
+    const intent = await stripe.paymentIntents.retrieve(session.payment_intent, { expand: ["latest_charge"] });
+    const latest = intent.latest_charge;
+    if (latest && typeof latest === "object") {
+      chargeId = latest.id;
+      chargeCreated = latest.created;
+    } else if (typeof latest === "string") {
+      chargeId = latest;
+      const charge = await stripe.charges.retrieve(latest);
+      chargeCreated = charge.created;
+    }
   }
+  const incomingPaidAt = stripePaidAt(chargeCreated) ?? stripePaidAt(verifiedEventCreated);
+  if (!incomingPaidAt) throw new Error("Stripe did not provide the payment time.");
+  const paidAt = firstPaidAt(existingPaidAt, incomingPaidAt);
 
   const shipping = session.shipping_details;
-  const paidAt = new Date().toISOString();
   let justPaid = false;
   if (order.status !== "paid") {
     const paidUpdate = {
@@ -191,8 +207,8 @@ export async function finalizeCheckout(sessionId: string) {
       customer_email: session.customer_details?.email ?? session.customer_email,
       shipping_name: shipping?.name ?? null,
       shipping_address: shipping?.address ?? null,
-      paid_at: paidAt,
-      livemode: session.livemode
+      livemode: session.livemode,
+      ...(paidAtColumn && !existingPaidAt && paidAt ? { paid_at: paidAt } : {})
     };
     let { data: updated, error: updateError } = await db.from("orders").update(paidUpdate).eq("id", order.id).eq("status", "pending").select("id").maybeSingle();
     if (updateError && /livemode/.test(updateError.message)) {
@@ -202,13 +218,8 @@ export async function finalizeCheckout(sessionId: string) {
       updateError = retryMode.error;
     }
     if (updateError && /paid_at/.test(updateError.message)) {
-      const retry = await db.from("orders").update({
-        status: "paid",
-        charge_id: chargeId,
-        customer_email: session.customer_details?.email ?? session.customer_email,
-        shipping_name: shipping?.name ?? null,
-        shipping_address: shipping?.address ?? null
-      }).eq("id", order.id).eq("status", "pending").select("id").maybeSingle();
+      const { paid_at: _paidAt, ...withoutPaidAt } = paidUpdate;
+      const retry = await db.from("orders").update(withoutPaidAt).eq("id", order.id).eq("status", "pending").select("id").maybeSingle();
       if (retry.error) throw new Error(retry.error.message);
       justPaid = Boolean(retry.data);
     } else if (updateError) {
@@ -216,8 +227,11 @@ export async function finalizeCheckout(sessionId: string) {
     } else {
       justPaid = Boolean(updated);
     }
-  } else if (chargeId) {
-    await db.from("orders").update({ charge_id: chargeId }).eq("id", order.id).is("charge_id", null);
+  } else {
+    if (paidAtColumn && !existingPaidAt && paidAt) {
+      await db.from("orders").update({ paid_at: paidAt }).eq("id", order.id).is("paid_at", null);
+    }
+    if (chargeId) await db.from("orders").update({ charge_id: chargeId }).eq("id", order.id).is("charge_id", null);
   }
 
   const { data: claimed, error: claimError } = await db.from("orders").update({ stock_adjusted: true }).eq("id", order.id).eq("stock_adjusted", false).select("id").maybeSingle();
@@ -578,38 +592,37 @@ export async function releaseHold(shipmentId: string) {
   if (updateError) throw new Error(updateError.message);
 }
 
-function orderStart(order: { created_at?: string | null; paid_at?: string | null } | null) {
-  return order?.paid_at || order?.created_at || null;
+function orderStart(order: { created_at?: string | null; paid_at?: string | null } | null, paidAtColumn: boolean) {
+  return postingStart(order, paidAtColumn);
 }
 
 export async function holdUnpostedSales() {
   const db = supabaseAdmin();
-  const cutoff = Date.now() - POST_DEADLINE_MS;
+  const now = Date.now();
   const first = await db.from("shipments").select("id,orders!inner(status,created_at,paid_at)").is("tracking_number", null).is("hold_at", null).is("refunded_at", null).is("transfer_id", null).is("released_at", null).eq("orders.status", "paid");
   const due: { id: string; started: string }[] = [];
+  const collect = (rows: { id: string; orders: unknown }[] | null, paidAtColumn: boolean) => {
+    for (const shipment of rows ?? []) {
+      const order = Array.isArray(shipment.orders) ? shipment.orders[0] : shipment.orders;
+      const started = orderStart(order, paidAtColumn);
+      if (started) due.push({ id: shipment.id, started });
+    }
+  };
   if (first.error && /paid_at/.test(first.error.message)) {
     const fallback = await db.from("shipments").select("id,orders!inner(status,created_at)").is("tracking_number", null).is("hold_at", null).is("refunded_at", null).is("transfer_id", null).is("released_at", null).eq("orders.status", "paid");
     if (fallback.error) {
       if (/hold_at|refunded_at|released_at/.test(fallback.error.message)) return;
       throw new Error(fallback.error.message);
     }
-    for (const shipment of fallback.data ?? []) {
-      const order = Array.isArray(shipment.orders) ? shipment.orders[0] : shipment.orders;
-      const started = orderStart(order);
-      if (started) due.push({ id: shipment.id, started });
-    }
+    collect(fallback.data, false);
   } else if (first.error) {
     if (/hold_at|refunded_at|released_at/.test(first.error.message)) return;
     throw new Error(first.error.message);
   } else {
-    for (const shipment of first.data ?? []) {
-      const order = Array.isArray(shipment.orders) ? shipment.orders[0] : shipment.orders;
-      const started = orderStart(order);
-      if (started) due.push({ id: shipment.id, started });
-    }
+    collect(first.data, true);
   }
   for (const shipment of due) {
-    if (new Date(shipment.started).getTime() > cutoff) continue;
+    if (!postingDeadlineDue(shipment.started, now)) continue;
     const { data: held, error: holdError } = await db.from("shipments").update({
       hold_kind: "unposted",
       hold_reason: "No tracking number was added within 5 days of payment.",

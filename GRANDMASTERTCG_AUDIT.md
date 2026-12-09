@@ -921,3 +921,277 @@ Still unverified with Stripe: a dispute on a shop charge before the seller is pa
 The live webhook route answers GET with 405 and a POST without a signature with 500. The Stripe dashboard was not changed. The sandbox has no webhook endpoints. Commission stays 3.5 per cent with a £150 cap. Postage, refunds, and the payout schedules are unchanged. Accounts v1 creation stays disabled. No connected seller, payment, or transfer is created by the verification.
 
 Rollback: restore `app/api/account/connect/route.ts`, `lib/seller-payout.ts`, `lib/stripe.ts`, `lib/fulfillment.ts`, `lib/payment-guards.ts`, `lib/mail.ts`, `app/admin/page.tsx`, and `scripts/security-phase-check.ts` from `67f9602`. Delete `lib/connect-account.ts`, `lib/finance-report.ts`, `app/api/admin/finance/route.ts`, `scripts/connect-account-check.ts`, and `scripts/payment-simulation-check.ts`. This deploy does not change `app/layout.tsx`. There is no database rollback. Commercial launch still waits on the solicitor and accountant questions and on the unverified Stripe cases above.
+
+## Launch-readiness review, 9 December 2026
+
+No further development phase was started. No production SQL was run, no catalogue set was imported, no live Stripe setting was changed, no connected account was created, no payment was taken, and nothing was deployed or committed from this review.
+
+The 16 existing checks and the payment-simulation check all passed again. The permission audit was run on the restored backup, not on production, and it passed without changing a row. The catalogue finish check still reports the pilot as not imported and still checks the 44 listings. Commission remains 3.5 per cent with a £150 cap. The stored catalogue remains 901 English printings. The 44 listings and 44 pending reviews were not approved, dismissed, or linked.
+
+### Seller onboarding
+
+The deployed registration route is the Accounts v2 route. It asks Stripe for an Express dashboard, a GB identity, the shop as the collector of fees and losses, and the transfer capability. It does not set an application fee or a payout schedule. The hosted link is accepted only when it is HTTPS on connect.stripe.com or accounts.stripe.com, and the response is the link alone. An existing seller is sent to a login link first. A POST to the live route without a signed-in user returns 401, and the admin finance route returns 401. The button was not pressed, so no live connected account was created. The sandbox context header is added only when that variable is set. It was not part of the deployment.
+
+### Production environment
+
+What the running site shows: the home, account, terms, and privacy pages return 200. robots.txt allows `/` and names the sitemap at https://grandmastertcg.co.uk/sitemap.xml. The public client uses a supabase.co host. The words localhost and 127.0.0.1 in the client bundle are the database client's own allow-list, not the shop's configured host. The sandbox account id is not in the client bundle. The live home page has no Google verification meta tag.
+
+What was not re-listed tonight: the Vercel CLI has no saved login, and the login prompt was stopped rather than connecting a new session. The server values therefore were not read again. Before the first real order, the Vercel production environment needs a look at the names only: `STRIPE_SECRET_KEY` must be the live secret, `STRIPE_ACCOUNT_CONTEXT` must be absent, `STRIPE_WEBHOOK_SECRET` must be set, `NEXT_PUBLIC_SITE_URL` must be https://grandmastertcg.co.uk, `NEXT_PUBLIC_SUPABASE_URL` must be the production Supabase host, `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, and `CRON_SECRET` must be the production values, and `GOOGLE_SITE_VERIFICATION` must stay unset until a real token is supplied. Do not paste those values into chat. A POST to the webhook without a signature still returns 500 with the not-configured message, and that same message is returned when the signature is missing even if the secret is set, so that response does not prove the secret is absent.
+
+### Stripe cases that still need a person
+
+These five were simulated. They were not completed inside Stripe, and more code will not complete them.
+
+- A dispute on a shop charge before the seller is paid.
+- A dispute after the seller is paid.
+- A reversal Stripe refuses because the connected balance is insufficient.
+- That shortfall deducted from a later transfer.
+- A bank payout moving through pending, in transit, paid, or failed.
+
+The sandbox does not offer the dispute test method, and raw card numbers are refused. The remaining sandbox seller balance was £0.00 available and £26.00 pending, so a payout was refused. The platform balance has no GBP bank account, and the pre-existing available amount must not be paid out as if it were this sale. Further sandbox testing of these five needs a decision to enable the sandbox dispute cards, or to wait until the pending £26.00 can be paid to the test bank and then reversed. That work was not started.
+
+### orders.paid_at
+
+The column is absent in production. `supabase/paid-at.sql` is the prepared migration and was not applied:
+
+```sql
+alter table public.orders add column if not exists paid_at timestamptz;
+```
+
+Rollback, also not applied:
+
+```sql
+alter table public.orders drop column if exists paid_at;
+```
+
+Production has no orders, so there is nothing to backfill. Payment, stock, commission, the card fee, and the transfer do not need the column. The payout clock does not use it. A seller is paid an hour after the buyer confirms receipt, 14 days after a delivery scan, or after shop approval for a parcel over £500. The exposure report uses shipment refunds, fees, dispute holds, and debt markers, not this column. Parcel emails no longer select it.
+
+It does matter for a precise payment time. Public sold prices skip a row that has no `paid_at`, so those histories stay empty until the column exists and a later order writes it. The admin transaction list and the seller analytics fall back to `created_at`, which is when the checkout was opened. The five-day unposted hold uses the same fallback. For a checkout paid in the same sitting, that is minutes, not a wrong payout. A checkout left open for days and paid later would start that five-day clock too early. Apply the migration before the first real order if sold prices and the payment timestamp should be exact. It is not required for the payment itself to succeed.
+
+### English Pokémon catalogue, still paused
+
+One public read of the English set list was taken and nothing was stored. TCGdex listed 221 English sets. The importer skips 15 pocket sets. The other 206 sets contain 21,667 cards, and the 539 cards already stored are inside that total. Those 539 cards became 901 printings, about 1.67 printings a card. The same ratio across 21,667 cards is about 36,000 printings. At the 720-byte planning figure that is about 25 MB. At the 426-byte measured floor it is about 15 MB. The ceiling stays 355,350 printings inside a 500 MB planning budget that keeps 256 MB free. That fits the current database. Artwork stays undisplayed and prices stay unread.
+
+TCGdex needs no key and no paid plan. Every worker shares 30 requests a minute. A run lasts 25 seconds and fetches cards eight at a time, so one daily run at 08:00 saves on the order of 11 cards. The cards not yet stored would take on the order of five years on that schedule. Moving the catalogue job to every 15 minutes would be about 1,000 cards a day and about three weeks, and that schedule change is not made here. Progress is the set's `next_index` and `synced_at`, the language `last_success` and `last_error`, and the catalogue lock. While the lock is paused the route returns before it downloads a card. A second run does not start while the lock is held. Every language stays paused. The 44 reviews stay unmatched and `chosen_finish` stays empty. No extra service is required and none was purchased.
+
+### Google Search Console
+
+Use the URL-prefix property https://grandmastertcg.co.uk. Do not use the domain property, do not change DNS, and leave send.grandmastertcg.co.uk pointed at the existing mail host. The live site does not yet emit a verification meta tag. The local layout reads `GOOGLE_SITE_VERIFICATION` and that file is not deployed. The remaining step is to choose the HTML tag method in Search Console and supply the content token. After that token is approved, it can be set as the environment variable and the layout change can be deployed. Do not invent a token, and do not submit the sitemap until Search Console says the property is verified.
+
+### Solicitor, accountant, and data protection
+
+These are questions for those advisers. They are not decided in the code or in this review.
+
+Solicitor:
+
+- Who bears a card fee Stripe does not return, and whether the terms should say so.
+- Whether a seller who never sells again can be pursued for the dispute fee and an unpaid transfer while new listings stay off.
+- Whether a 14-day cancellation changes that recovery.
+- Whether the shop's liability is compatible with recovering only where the law allows, and only the amount paid to that seller.
+- Whether the UK Online Safety Act duties for user-to-user content apply to messages and reviews. The privacy notice already says this is unanswered.
+- Whether the current chargeback-fee and bank-debit wording is what should be published.
+
+Accountant:
+
+- Whether a fee Stripe does not return is a cost of sale or a reduction of commission.
+- What reserve is appropriate. The £200 line is only the planning figure.
+- How VAT is handled while there is no VAT number.
+- Whether a loss has to be tracked against the individual seller.
+- Confirmation that commission is charged on the cards only, not on postage, and stops at £150.
+- Whether the payment timestamp, rather than the checkout opening time, is the date the accounts should use.
+
+Data protection, against the notice already published:
+
+- The notice names the account, order, listing, message, and review records, the contract and legitimate-interest reasons, Stripe, Supabase, Resend, and Vercel, a six-year tax retention, no advertising cookies, and the ICO complaint route. Questions go to orders@grandmastertcg.co.uk.
+- Still open: how long a message is kept after an order or dispute ends, and what an account-deletion request may remove while tax records have to stay.
+- Still to collect: the processor terms for Stripe, Supabase, Resend, and Vercel, and a decision on any ICO registration that applies.
+- Seller details used for an HMRC report stay limited to what that report requires.
+- Search Console verification is a site-ownership tag. It is not a reason to add analytics cookies, and the sitemap stays unsubmitted until the property is verified.
+
+### Launch checklist
+
+Before the first genuine order:
+
+- Record the solicitor answers and the accountant answers, including VAT and the reserve.
+- Either complete the five Stripe cases with the sandbox help described above, or accept them in writing as untested.
+- Confirm the Vercel production names listed above point at the live services, without copying the secrets into chat.
+- Leave the catalogue paused, the 44 reviews pending, and the commission and postage rules as they are.
+- Do not create a connected account, a payment, or a transfer as part of the check.
+
+Already in place: Express onboarding is deployed and refuses an unsigned call. Checkout is a separate charge and a later transfer. Payouts run at 07:00 and every 15 minutes. The catalogue run at 08:00 returns immediately while paused. A missed email does not undo a paid order. The checks and the restored permission audit passed on this review.
+
+### The first 100 genuine orders
+
+Watch the orders. Do not add collection automation.
+
+- For each order, confirm it is paid once, stock falls once, the commission and card fee are stored, and the transfer waits for the payout rule.
+- Watch Stripe for `checkout.session.completed` and for dispute events. Stop if the webhook returns 500.
+- Compare the finance report with the Stripe balance: refunded parcels, unrecovered fees, open disputes, and outstanding debt. The £200 line stays a planning note.
+- Read `email_deliveries` for failed and uncertain rows. Do not retry a row that already has a provider id, and do not treat an email failure as an unpaid order.
+- A short reversal is recorded as seller debt and listings stay off. Tell the shop owner. Do not start a collection process.
+- Leave the 44 reviews pending and the catalogue paused. The only stock is the stock already on the 44 listings.
+- After the first few orders, compare the Stripe charge, the local order, and the shipment proceeds before taking the next one.
+- Stop and ask for a decision if stock falls twice, a transfer is created before the payout rule, a webhook signature fails, unrecovered fees rise without a matching refund, a dispute opens, a payout goes to an unexpected account, or an email is marked sent without a provider id.
+- At 10, 25, 50, and 100 orders, write down the finance-report totals and the Stripe balance. Do not pay the platform balance out as a test.
+
+### Blockers and optional improvements
+
+Commercial launch blockers:
+
+- The solicitor questions are unanswered.
+- The accountant questions are unanswered, including VAT and the reserve.
+- The five Stripe money paths above are not verified end to end.
+- The Vercel production secrets were not re-listed on this review. The public site and the public database host are the live ones.
+
+Optional improvements, not required for a payment to complete:
+
+- Add `orders.paid_at` with the migration above before relying on sold-price history or an exact payment time.
+- Import the rest of the English Pokémon catalogue under the plan above. It stays paused until approved.
+- Finish Search Console with a real HTML token, then submit the sitemap only after verification.
+- Move the catalogue cron to every 15 minutes only after that import is approved.
+- Leave artwork undisplayed. Graded, sealed, and sports browse pages remain empty until those listings exist.
+- Leave the 44 catalogue reviews unmatched until they are reviewed by hand.
+
+## Launch preparation, 9 December 2026
+
+No production SQL was applied, nothing was deployed, and no live Stripe setting was changed. Commission remains 3.5 per cent with a £150 cap. The catalogue remains 901 English printings. The 44 listings and 44 pending reviews were not changed. The solicitor and accountant questions remain unanswered.
+
+### Payment timestamps, local only
+
+The shop now takes the payment time from the Stripe charge. If the charge time is missing, it uses the verified webhook event time. It does not use the shop's own clock. A second confirm, a duplicate webhook, or a refund does not replace a timestamp that is already stored. A delayed payment is recorded only from `checkout.session.async_payment_succeeded`, after Stripe says the payment succeeded. The five-day posting deadline uses that timestamp when the column exists. It does not fall back to the moment checkout was opened. Seller payouts are unchanged: an hour after the buyer confirms, 14 days after a delivery scan, or shop approval over £500. Price history includes a sale only when it has that payment time, is not a test charge, and the parcel has not been refunded.
+
+`scripts/paid-at-check.ts` passed. It covers a payment days after checkout opened, a duplicate event, a refund that must keep the original time, and the payout function not reading `paid_at`. TypeScript passed. The existing checks passed. This code is not deployed.
+
+Migration, for approval, not applied:
+
+```sql
+alter table public.orders add column if not exists paid_at timestamptz;
+```
+
+Safe rollback, also not applied. It does not drop the column and does not clear stored times:
+
+```sql
+select paid_at from public.orders where false;
+```
+
+That statement is in `supabase/paid-at-rollback.sql`. Revert the application code if the feature has to come out. Leave every stored timestamp in the table.
+
+### Stripe sandbox results, separate from the simulations
+
+The payment-simulation check still does not call Stripe. Those results are simulated. The following were done in the sandbox with livemode false. They are not shop orders and they are not live payments.
+
+Actual sandbox results:
+
+- `pm_card_createDispute` and `tok_createDispute` succeed when the PaymentIntent is confirmed with a return URL. Two £1 charges were disputed at once as fraudulent, status `needs_response`, with a £20 dispute fee on each. No transfer was created on those charges. That is a dispute before the seller is paid. The shop webhook did not apply those events.
+- A dispute after a transfer was not created. The dispute is already open when the charge succeeds, so there is no gap in which to pay the seller first.
+- `tok_bypassPending` can mark a charge's own balance transaction available immediately. The platform available balance is negative after the dispute fees, and Stripe refused a transfer for insufficient available funds. No payout object was created. An insufficient reversal never ran, because the transfer was refused before it existed. A later debt deduction was therefore not observed.
+- The earlier £26.00 seller transfer is still pending and becomes available on 16 December 2026. A bank payout through pending, in transit, paid, or failed was not observed.
+- One further £40 bypass charge succeeded and did not lift the available balance. No more sandbox charges were created after that.
+
+### Production configuration
+
+The Vercel CLI is signed in as grandmastertcg and linked to grandmaster-tcg. Production variable names were listed. Secret values were not returned by Vercel and were not recorded.
+
+Present for Production only, and withheld by Vercel: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `RESEND_API_KEY`, and `CRON_SECRET`. Their prefixes could not be read, so this check cannot see whether the Stripe secret begins with the live prefix. `STRIPE_ACCOUNT_CONTEXT` is absent. `NEXT_PUBLIC_SITE_URL` is https://grandmastertcg.co.uk. The public Supabase URL is a supabase.co host, not a local address. The database host is the direct Supabase host, not the transaction-pooler port. No sandbox account context is set.
+
+### English catalogue, not started
+
+The importer is ready and remains paused. It keeps an existing source id, skips a duplicate printing, does not store a price, and does not display artwork. It shares 30 requests a minute, stops at the storage ceiling, and returns without calling TCGdex once every selected set is marked complete. The plan is still about 206 non-pocket sets, 21,667 cards, and about 36,000 printings. Do not select those sets until there is a separate approval.
+
+The recommended temporary schedule, not applied, is `*/15 * * * *` on `/api/cron/catalogue`. When the import reports that it is done, put the schedule back to `0 8 * * *`. `vercel.json` was not changed.
+
+### Google Search Console
+
+The local layout emits a Google HTML tag only when `GOOGLE_SITE_VERIFICATION` is set. That change is not deployed. The verification form was not submitted. The next step is still the HTML-tag content value for the URL-prefix property https://grandmastertcg.co.uk.
+
+### Administrator checklist for the first 100 genuine orders
+
+For every order:
+
+1. The order is paid once, and `paid_at` is the Stripe charge time once that column is in production.
+2. Stock falls by the quantity sold, once.
+3. Commission is 3.5 per cent of the cards, never of the postage, and never more than £150 on the basket.
+4. The card fee is stored on the order and split across the parcels.
+5. Seller proceeds are the card price minus that seller's commission and fee share.
+6. No transfer exists until an hour after receipt, 14 days after delivery, or shop approval for a parcel over £500.
+7. A refund sets the parcel refund time, reverses only the unpaid-out or reversible transfer, and does not change `paid_at` or restore stock.
+8. A dispute holds the parcel. It does not create seller debt before a transfer. After a transfer, a short reversal is debt and new listings stay off.
+9. The buyer and seller emails are `sent`, `failed`, or `uncertain`. A failed email does not undo the payment. Do not retry a row that already has a provider id.
+10. The payout cron does not pay a held, refunded, or already transferred parcel.
+
+At orders 10, 25, 50, and 100, write down the finance-report totals and the live Stripe balance: refunded parcels, unrecovered fees, open disputes, and outstanding debt. Stop and ask before the next order if stock falls twice, a transfer is early, the webhook fails, a dispute opens, a payout goes to an unexpected account, or an email is marked sent with no provider id. Do not add collection automation. Leave the 44 reviews pending and the catalogue paused.
+
+### What still blocks commercial launch
+
+- The solicitor questions are unanswered.
+- The accountant questions are unanswered, including VAT and the reserve.
+- The shop has not handled a sandbox dispute after a transfer, an insufficient reversal, a later debt deduction, or a bank payout. The dispute-before-transfer result above is a Stripe charge only.
+- The Vercel secret values are withheld, so the Stripe secret's live prefix still cannot be read. The sandbox context variable is absent, and the public site and database hosts are the production ones.
+
+These remain optional until you approve them: applying `orders.paid_at`, deploying the timestamp code, the English catalogue import and its temporary 15-minute schedule, and Search Console after you supply the token.
+
+## Read-only production checks, 9 December 2026
+
+The production permission audit was run from `supabase/permission-audit.sql`. It passed and changed nothing. No migration was applied. The catalogue, listings, and reviews were not written.
+
+A live Stripe balance read was not completed. Vercel still withholds the production secret, and the Stripe CLI is authorized only for the sandbox. Asking the CLI for the live account did not select it. A balance read taken while the CLI was still in the sandbox returned livemode false and is not the live balance. No live setting was changed and no payment was created.
+
+The live webhook list could not be read for the same reason. The sandbox has no webhook endpoints. The deployed shop handles `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_failed`, and the dispute events `created`, `funds_withdrawn`, `funds_reinstated`, and `closed`. The local timestamp code, which is not deployed, also needs `checkout.session.async_payment_succeeded`. Whether the live endpoint is enabled and subscribed to those events is still unchecked.
+
+Vercel two-factor authentication is not on yet. The authentication page asked for an emailed identity code before the authenticator app can be set up. That code was requested. The authenticator setup waits for the code to be entered on that page.
+
+`scripts/paid-at-check.ts` passed again. The migration and the rollback that does not delete timestamps are unchanged and were not applied. The timestamp code was not deployed.
+
+The English catalogue import is still paused. No set was selected and no card was imported. The temporary 15-minute schedule was not applied.
+
+The sandbox seller balance is still £0.00 available and £26.00 pending, so the bank payout was not run. No new sandbox charge was created. A dispute after transfer, an insufficient reversal, and a later debt deduction remain untested. The payment-simulation check remains a simulation and was not presented as a sandbox result.
+
+Commission remains 3.5 per cent with a £150 cap. The stored catalogue remains 901 English printings, with 44 listings and 44 pending reviews.
+
+## Preparation continued, 9 December 2026
+
+The payment-time migration was applied only to a new local database, `gmpaidatcheck`. The first update stored the payment time. A second update changed no row. The rollback select returned no rows and left the stored time in place. Production was not changed. The timestamp code is still not deployed.
+
+The live Stripe dashboard now asks for the account password before Google sign-in can finish. That password was not entered. The live balance, connected-account settings, and webhook subscriptions are still unread. No live setting was changed and no payment was created. The Stripe CLI remains on the sandbox only.
+
+The sandbox seller balance is still £0.00 available and £26.00 pending. The bank payout, a dispute after a transfer, an insufficient reversal, a later debt deduction, and a failed bank payout were not completed. They are not recorded as passed. No new sandbox charge was created.
+
+Vercel authenticator setup is open and waiting for the 6-digit code from an authenticator app. The setup key and any recovery codes are not copied into this audit, Git, or the application.
+
+The English catalogue import has not been started. Pocket sets stay excluded. The other languages and providers stay paused. Artwork and external prices stay off. The 15-minute schedule is still only a recommendation.
+
+## Payment time applied, 9 December 2026
+
+The approved `orders.paid_at` column was added once, after a fresh backup. Production counts matched before the backup: 901 catalogue cards, 44 listings, 0 orders, and 44 pending reviews. The price, stock, photograph, and catalogue-link fingerprints matched. The backup is `grandmastertcg-20261209-231021.dump`, 613,427 bytes. It was restored into a new local database, `gmlaunchcheck`, and those counts and fingerprints matched the live database. The migration then ran once. Afterwards the same counts and fingerprints were unchanged, the column existed, and no row had a payment time, which is expected because there are no orders. The production permission audit passed. The rollback remains a read of the column. It does not drop the column or clear a stored time.
+
+The timestamp code is not deployed. Deployment waits until the live webhook subscriptions have been read. The Stripe dashboard is still asking for the account password, so the live balance, connected-account settings, and webhook list are still unread. No live Stripe setting was changed and no payment was created.
+
+A checkout is not fulfilled before Stripe reports it as paid. The deployed webhook calls the fulfilment only for `checkout.session.completed` when `payment_status` is `paid`. Fulfilment reads the Checkout Session again and stops if it is not paid. The local code does the same for `checkout.session.async_payment_succeeded`. A failed delayed payment only releases the offer hold. `scripts/paid-at-check.ts` covers that guard. The full check suite passed, including the payment-time checks. TypeScript passed. The Next.js 15.5.29 production bundle compiled locally. That local build is not a deployment.
+
+Vercel authenticator two-factor authentication is enrolled. A passkey is also registered. No authenticator secret or recovery code was copied into Git, this audit, or the application.
+
+The sandbox was read again and no new charge, transfer, reversal, or payout was created. The platform available balance is 73 pence. One £40 sandbox charge has an available balance transaction, but that does not raise the platform balance above the dispute fees already taken. The seller balance used for the shop test is still £0.00 available and £26.00 pending until 16 December 2026. The connected payout list is empty. A dispute before a transfer was already created on two sandbox charges and is not a shop order. A dispute after a transfer, an insufficient reversal, a later debt deduction, and a failed bank payout were not completed and are not treated as passed. The payment-simulation check still says those cases are unverified.
+
+The English catalogue import is prepared and has not been started. It would cover the physical English Pokémon sets from TCGdex and skip Pokémon TCG Pocket. The existing 901 printings stay, matched by source id, with language, edition, and finish kept apart. Duplicates are skipped. Artwork and external prices stay off. Other languages and Scryfall stay paused. TCGdex stays within 30 requests a minute, and the storage safeguard remains the 500 MB budget with a 256 MB reserve. The separate approval would temporarily change the catalogue cron from `0 8 * * *` to `*/15 * * * *`, then restore `0 8 * * *`. The importer already stops downloading when no selected set remains unfinished. That approval should also pause the catalogue once it reports done. `vercel.json` was not changed.
+
+Google Search Console still needs the HTML verification token. The sitemap has not been submitted and DNS has not been changed.
+
+The solicitor questions, the accountant questions, and the data-protection questions remain unanswered and were not decided in code.
+
+Commission remains 3.5 per cent with a £150 cap. The stored catalogue remains 901 English printings, with 44 listings and 44 pending reviews.
+
+## Webhook approval, 9 December 2026
+
+Adding `checkout.session.async_payment_succeeded` to the existing production webhook is approved if that event is missing. Existing subscriptions, the endpoint address, and the signing secret stay as they are. The migration was not run again. The column was already confirmed present, with no stored payment times. The check suite, TypeScript, and the local Next.js 15.5.29 production build passed again. The timestamp code is still not deployed because the live webhook list has not been read. The Stripe page is waiting for the account password.
+
+The sandbox was read again on 9 December 2026. The shop-test seller is still £0.00 available and £26.00 pending. The platform available balance is 73 pence. The payout and later dispute cases remain untested until the pending funds can move, which is not before 16 December 2026. They are not recorded as passed. The catalogue import stays paused. Search Console still needs the HTML token.
+
+## Live webhook, 9 December 2026
+
+The live GrandmasterTCG Stripe account was opened in the dashboard. Its payments balance is £0.00 GBP. No payment was created and no payout was started. The account has two connected accounts, one enabled and one restricted, both with a £0.00 balance. Neither account was opened or changed.
+
+The production webhook is active at `https://grandmastertcg.co.uk/api/stripe/webhook`. It already listened to `checkout.session.completed`, `charge.dispute.created`, `charge.dispute.funds_withdrawn`, `charge.dispute.funds_reinstated`, and `charge.dispute.closed`. `checkout.session.async_payment_succeeded` was missing and was added. The address, name, API version, and signing secret were left unchanged. The secret was not revealed. After saving, the endpoint listens to those six events.
+
+`checkout.session.expired` and `checkout.session.async_payment_failed` are still not subscribed. They were not added. Abandoned checkouts and failed delayed payments therefore do not yet reach the shop through this endpoint.
+
+The `paid_at` migration was not run again. The timestamp code is deployed with this record. A checkout is fulfilled only after Stripe reports the payment as paid. The five-day posting deadline starts from that payment time. A later webhook cannot replace a stored time, and rolling back the application does not delete stored times. Commission, postage, and payout timings are unchanged. The catalogue import stays paused.

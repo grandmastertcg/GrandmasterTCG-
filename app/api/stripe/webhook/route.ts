@@ -56,9 +56,12 @@ async function applyEvent(event: StripeEvent): Promise<"applied" | "skipped"> {
     return "applied" as const;
   }
 
-  if (event.type === "checkout.session.completed") {
+  if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
     const session = event.data.object;
-    if (session.payment_status === "paid" && typeof session.id === "string") await finalizeCheckout(session.id);
+    const delayedPayment = event.type === "checkout.session.async_payment_succeeded";
+    if ((delayedPayment || session.payment_status === "paid") && typeof session.id === "string") {
+      await finalizeCheckout(session.id, event.created);
+    }
   }
   if ((event.type === "checkout.session.expired" || event.type === "checkout.session.async_payment_failed") && typeof event.data.object.id === "string") {
     await releaseOfferSession(event.data.object.id);

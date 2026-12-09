@@ -54,6 +54,39 @@ export function payoutCronAuthorised(authorization: string | null, secret: strin
   return Boolean(secret) && authorization === `Bearer ${secret}`;
 }
 
+const POST_DEADLINE_MS = 5 * 24 * 60 * 60 * 1000;
+
+/** Unix seconds from a verified Stripe charge or payment event. The local clock is not a payment time. */
+export function stripePaidAt(unixSeconds: number | null | undefined) {
+  if (typeof unixSeconds !== "number" || !Number.isFinite(unixSeconds)) return null;
+  const seconds = Math.trunc(unixSeconds);
+  if (seconds < 1_000_000_000 || seconds > 10_000_000_000) return null;
+  return new Date(seconds * 1000).toISOString();
+}
+
+/** Keep the first stored payment time. A later event, confirm, or refund must not replace it. */
+export function firstPaidAt(existing: string | null | undefined, incoming: string | null) {
+  if (typeof existing === "string" && existing.trim()) return existing;
+  return incoming;
+}
+
+/**
+ * The five-day posting clock starts when Stripe recorded the successful payment.
+ * When the column exists, checkout creation time is not a substitute.
+ * Seller payout timers do not use this clock.
+ */
+export function postingStart(order: { paid_at?: string | null; created_at?: string | null } | null, paidAtColumn: boolean) {
+  if (!order) return null;
+  if (paidAtColumn) return order.paid_at || null;
+  return order.created_at || null;
+}
+
+export function postingDeadlineDue(started: string | null, now: number) {
+  if (!started) return false;
+  const at = new Date(started).getTime();
+  return Number.isFinite(at) && at <= now - POST_DEADLINE_MS;
+}
+
 export type DisputeFact = { type: string; detail: string | null };
 
 function disputeWon(detail: string | null) {

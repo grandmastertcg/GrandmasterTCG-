@@ -1,6 +1,6 @@
 import { DELIVERY_PAYOUT_DAYS, PAYOUT_REVIEW_PENCE } from "@/lib/commission";
 import { deliveryResult, retryAllowed } from "@/lib/email-delivery";
-import { parcelRefundPence } from "@/lib/payment-guards";
+import { parcelRefundPence, postingStart } from "@/lib/payment-guards";
 import { carrierTrackUrl } from "@/lib/shipping";
 import { supabaseAdmin } from "@/lib/supabase";
 
@@ -219,13 +219,14 @@ export async function remindUnpostedSales() {
     const latest = new Date(now - 3 * DAY).toISOString();
     const first = await db.from("shipments").select("id,seller_id,seller_key,proceeds_pence,order_id,orders!inner(status,created_at,paid_at,shipping_name,shipping_address)").is("tracking_number", null).is("hold_at", null).is("refunded_at", null).eq("orders.status", "paid");
     const rows: { id: string; seller_id: string | null; proceeds_pence: number; order_id: string; started: string; shipping_name: string | null; shipping_address: { line1?: string; line2?: string; city?: string; postal_code?: string; country?: string } | null }[] = [];
+    const paidAtColumn = !first.error;
     const source = first.error && /paid_at/.test(first.error.message)
       ? await db.from("shipments").select("id,seller_id,seller_key,proceeds_pence,order_id,orders!inner(status,created_at,shipping_name,shipping_address)").is("tracking_number", null).is("hold_at", null).is("refunded_at", null).eq("orders.status", "paid")
       : first;
     if (source.error) return;
     for (const shipment of source.data ?? []) {
       const order = Array.isArray(shipment.orders) ? shipment.orders[0] : shipment.orders;
-      const started = order && "paid_at" in order ? order.paid_at || order.created_at : order?.created_at;
+      const started = postingStart(order, paidAtColumn);
       if (!started) continue;
       rows.push({
         id: shipment.id,

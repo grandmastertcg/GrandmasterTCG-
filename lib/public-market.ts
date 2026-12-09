@@ -3,6 +3,7 @@ import { isSealedListing, marketPayload, sameCatalogueLanguage, type MarketFilte
 import { pageAdvanced, SUPABASE_MAX_ROWS } from "@/lib/sitemap-plan";
 import { gameFromSlug, gamePath, isSportsGame, setPath, slugify } from "@/lib/seo";
 import { holdCount } from "@/lib/offer-store";
+import { completedSaleRecord } from "@/lib/price-history";
 import { presentCatalogueCard } from "@/lib/tcgdex";
 import { supabaseAdmin } from "@/lib/supabase";
 
@@ -184,13 +185,34 @@ export const loadListing = cache(async function loadListing(id: string): Promise
 });
 
 async function completedSales(db: Db, productId: string) {
-  const items = await db.from("order_items").select("unit_price_pence,quantity,orders!inner(status,paid_at)").eq("product_id", productId).limit(20);
+  const withMode = await db.from("order_items").select("unit_price_pence,quantity,seller_id,order_id,orders!inner(status,paid_at,livemode)").eq("product_id", productId).limit(20);
+  const items = withMode.error && /livemode|seller_id|order_id/.test(withMode.error.message)
+    ? await db.from("order_items").select("unit_price_pence,quantity,orders!inner(status,paid_at)").eq("product_id", productId).limit(20)
+    : withMode;
   if (items.error) return [];
+  const orderIds = [...new Set((items.data ?? []).map((row) => ("order_id" in row ? row.order_id : null)).filter((id): id is string => Boolean(id)))];
+  const refunded = new Set<string>();
+  if (orderIds.length) {
+    const parcels = await db.from("shipments").select("order_id,seller_id,refunded_at").in("order_id", orderIds);
+    if (!parcels.error) {
+      for (const parcel of parcels.data ?? []) {
+        if (parcel.refunded_at) refunded.add(`${parcel.order_id}:${parcel.seller_id ?? "shop"}`);
+      }
+    }
+  }
   return (items.data ?? []).flatMap((row) => {
     const order = Array.isArray(row.orders) ? row.orders[0] : row.orders;
-    if (!order || order.status !== "paid" || !order.paid_at) return [];
-    if (!Number.isInteger(row.unit_price_pence) || row.unit_price_pence <= 0) return [];
-    return [{ pricePence: row.unit_price_pence, quantity: row.quantity, paidAt: order.paid_at }];
+    const sellerId = "seller_id" in row ? row.seller_id : null;
+    const orderId = "order_id" in row ? row.order_id : "";
+    const sale = completedSaleRecord({
+      status: order?.status ?? null,
+      paidAt: order?.paid_at ?? null,
+      livemode: order && "livemode" in order && typeof order.livemode === "boolean" ? order.livemode : null,
+      refunded: refunded.has(`${orderId}:${sellerId ?? "shop"}`),
+      pricePence: row.unit_price_pence
+    });
+    if (!sale) return [];
+    return [{ pricePence: sale.pricePence, quantity: row.quantity, paidAt: sale.paidAt }];
   });
 }
 
