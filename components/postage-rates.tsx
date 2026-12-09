@@ -5,7 +5,7 @@ export function PostageRates() {
   return (
     <>
       <table className="postage-rates">
-        <caption>UK tracked postage, for a seller’s cards of £75 or under. The buyer pays the online price once for that seller.</caption>
+        <caption>Royal Mail Tracked 48, for a seller’s cards of £75 or under. The buyer pays the online label price once for that seller. Packaging, such as a sleeve, a toploader and an envelope, is not included.</caption>
         <thead>
           <tr>
             <th>Size</th>

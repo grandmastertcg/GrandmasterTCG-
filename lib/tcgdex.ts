@@ -72,6 +72,17 @@ export function isPocketSet(set: { id: string; serie?: { id?: string } }) {
   return set.serie?.id === "tcgp" || set.id === "P-A" || /^[AB]\d/.test(set.id);
 }
 
+/** A blank finish is not Normal. Normal, Reverse Holo and Holofoil are named only when the printing is known. */
+export function confirmedPrintingLabel(finish: string | null | undefined, sourceId?: string | null) {
+  const value = (finish ?? "").trim();
+  const source = sourceId ?? "";
+  if (/reverse/i.test(value) || source.endsWith(":reverse")) return "Reverse Holo";
+  if (source.endsWith(":holo") || /^holo(foil)?$/i.test(value)) return "Holofoil";
+  if (/^normal$/i.test(value) || source.endsWith(":normal")) return "Normal";
+  if (value) return value;
+  return "Not selected";
+}
+
 export function cardPrintings(card: TcgdexCard, code: TcgdexCode = "en") {
   const flags = card.variants ?? {};
   const present = PRINTINGS.filter((printing) => flags[printing.key] === true);

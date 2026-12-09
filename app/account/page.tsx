@@ -9,6 +9,7 @@ import { DELIVERY_PAYOUT_DAYS, MAX_CARD_MESSAGE, MAX_CARD_PENCE, PAYOUT_REVIEW_P
 import { PostageRates } from "@/components/postage-rates";
 import { LISTING_DRAFT_KEY } from "@/lib/card-scan";
 import { CARRIERS } from "@/lib/shipping";
+import { confirmedPrintingLabel } from "@/lib/tcgdex";
 import { GRADERS, GRADES } from "@/lib/grades";
 
 type Parcel = {
@@ -108,7 +109,7 @@ export default function AccountPage() {
   const [findName, setFindName] = useState("");
   const [findSet, setFindSet] = useState("");
   const [findNumber, setFindNumber] = useState("");
-  const [catalogueHits, setCatalogueHits] = useState<{ id: string | null; provider?: string | null; cardId?: string | null; name: string; game: string; set_name: string; card_number: string; rarity: string | null; finish: string; edition: string; language?: string | null }[]>([]);
+  const [catalogueHits, setCatalogueHits] = useState<{ id: string | null; provider?: string | null; cardId?: string | null; source_id?: string | null; name: string; game: string; set_name: string; card_number: string; rarity: string | null; finish: string; edition: string; language?: string | null }[]>([]);
   const [catalogueNote, setCatalogueNote] = useState("");
 
   useEffect(() => {
@@ -319,7 +320,7 @@ export default function AccountPage() {
     setCatalogueNote(cards.length ? (body.providerError ? "Cached cards are shown. The card provider could not be reached." : "") : body.manual ? "This game has no catalogue provider yet. Enter the name, set and number yourself." : body.ready === false ? "The catalogue is not switched on yet. You can still list the card." : "No card matches. You can request it, or list this copy anyway.");
   }
 
-  function applyCatalogue(card: { id: string; name: string; game: string; set_name: string; card_number: string; rarity: string | null; language?: string | null }) {
+  function applyCatalogue(card: { id: string; name: string; game: string; set_name: string; card_number: string; rarity: string | null; language?: string | null; finish?: string | null; source_id?: string | null }) {
     const recorded = languagesFor(card.game).find((item) => item === card.language) ?? null;
     setForm({
       ...form,
@@ -332,8 +333,9 @@ export default function AccountPage() {
       language: recorded ?? form.language
     });
     setCatalogueHits([]);
+    const printing = confirmedPrintingLabel(card.finish, card.source_id);
     setCatalogueNote(recorded
-      ? `${card.name} selected in ${recorded}. Add your price, condition and photos. The catalogue does not change those.`
+      ? `${card.name} selected in ${recorded}. Finish: ${printing}. Add your price, condition and photos. The catalogue does not change those.`
       : "That catalogue card has no language yet, so it was not attached. You can still list your copy.");
   }
 
@@ -755,7 +757,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
             <label>Catalogue number<input value={findNumber} onChange={(event) => setFindNumber(event.target.value)} placeholder="Collector number" /></label>
             <button type="button" onClick={searchCatalogue}>Search catalogue</button>
             {catalogueHits.map((card) => (
-              <button type="button" key={card.id || card.cardId} onClick={() => chooseCatalogue(card)}>{card.name} · {card.set_name} · {card.card_number}{card.language ? ` · ${card.language}` : ""}{card.finish ? ` · ${card.finish}` : ""}{card.id ? "" : " · Import"}</button>
+              <button type="button" key={card.id || card.cardId} onClick={() => chooseCatalogue(card)}>{card.name} · {card.set_name} · {card.card_number}{card.language ? ` · ${card.language}` : ""}{card.id ? ` · ${confirmedPrintingLabel(card.finish, card.source_id)}` : ""}{card.id ? "" : " · Import"}</button>
             ))}
             {catalogueNote && <p role="status">{catalogueNote}</p>}
             <label>Card name<input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value, catalogue_id: "" })} required /></label>
@@ -857,7 +859,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
             )}
             <label>Price (£)<input inputMode="decimal" value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} required /></label>
             <PostageRates />
-            <p>You do not choose the postage. The shop adds it for the buyer. Cards from you in the same order go in one parcel and the buyer pays postage once. A Large Letter can be no more than 25mm thick. Up to 7 raw cards stay a Large Letter. An 8th raw card, a 3rd graded card, or a mix that is too thick, such as 5 raw cards and 1 graded card, moves the parcel to a Small Parcel. If your cards in the order are over £75, the buyer pays Special Delivery by 1pm instead, at the 100g price when the parcel is under 100g, or the 500g price when it is thicker or heavier. That includes cover up to £750. Buy the label online. For tracked postage, a Post Office counter costs more, and that difference is yours. The postage the buyer paid is added to your payout.</p>
+            <p>You do not choose the postage. The shop adds it for the buyer. Cards from you in the same order go in one parcel and the buyer pays postage once. A Large Letter can be no more than 25mm thick. Up to 7 raw cards stay a Large Letter. An 8th raw card, a 3rd graded card, or a mix that is too thick, such as 5 raw cards and 1 graded card, moves the parcel to a Small Parcel. Under £75, that label is Royal Mail Tracked 48. If your cards in the order are over £75, the buyer pays Special Delivery by 1pm instead, at the 100g price when the parcel is under 100g, or the 500g price when it is thicker or heavier. That includes cover up to £750. Buy the label online. For Royal Mail Tracked 48, a Post Office counter costs more, and that difference is yours. Packaging, such as a sleeve, a toploader and an envelope, is not included. The postage the buyer paid is added to your payout.</p>
             {priceSplit(form.price) && <p>You receive {gbp(priceSplit(form.price)!.net)} before the card processing fee when this is the only card in the basket. The shop keeps 3.5% of the cards in the basket, once, and never more than £150. Postage is added on top when the buyer pays, and it is included in your payout. A card cannot be more than £2,500.</p>}
             <label>Cards in this listing<input type="number" min={1} max={40} value={form.graded ? "1" : form.bundle_size} onChange={(event) => setForm({ ...form, bundle_size: event.target.value })} required disabled={form.graded} /></label>
             <p>Use 1 for a single card. Use 10 to sell ten commons as one bundle, for one price. A bundle is posted as one stack, with one tracking number. The buyer pays postage once for all of your cards in the order.</p>

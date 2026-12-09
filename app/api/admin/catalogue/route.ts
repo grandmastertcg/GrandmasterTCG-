@@ -36,7 +36,10 @@ export async function GET(request: NextRequest) {
   if (limited) return limited;
   const db = supabaseAdmin();
   const requests = await db.from("catalogue_requests").select("id,game,name,set_name,set_code,card_number,rarity,finish,edition,product_type,note,status,created_at").eq("status", "pending").order("created_at", { ascending: true }).limit(100);
-  const reviews = await db.from("catalogue_reviews").select("id,product_id,reason,status,created_at,products(name,game,set_name,card_number)").eq("status", "pending").order("created_at", { ascending: true }).limit(100);
+  const reviewsWithFinish = await db.from("catalogue_reviews").select("id,product_id,reason,status,chosen_finish,created_at,products(name,game,set_name,card_number)").eq("status", "pending").order("created_at", { ascending: true }).limit(100);
+  const reviews = reviewsWithFinish.error && /chosen_finish/.test(reviewsWithFinish.error.message)
+    ? await db.from("catalogue_reviews").select("id,product_id,reason,status,created_at,products(name,game,set_name,card_number)").eq("status", "pending").order("created_at", { ascending: true }).limit(100)
+    : reviewsWithFinish;
   if (requests.error || reviews.error) {
     const message = requests.error?.message || reviews.error?.message || "";
     if (/catalogue_requests|catalogue_reviews|relation/.test(message)) return NextResponse.json({ ready: false, requests: [], reviews: [] });
@@ -318,6 +321,21 @@ export async function POST(request: NextRequest) {
     const saved = await db.from("catalogue_requests").update({ status: "rejected" }).eq("id", String(body.id ?? "")).eq("status", "pending").select("id").maybeSingle();
     if (!saved.data) return NextResponse.json({ error: "That request is not waiting." }, { status: 400 });
     return NextResponse.json({ ok: true });
+  }
+
+  if (action === "record-finish") {
+    const finish = String(body.finish ?? "");
+    if (finish !== "normal" && finish !== "reverse") {
+      return NextResponse.json({ error: "Choose Normal or Reverse. The listing does not say which finish it is." }, { status: 400 });
+    }
+    const saved = await db.from("catalogue_reviews").update({ chosen_finish: finish }).eq("id", String(body.id ?? "")).eq("status", "pending").select("id,status,catalogue_id").maybeSingle();
+    if (saved.error && /chosen_finish/.test(saved.error.message)) {
+      return NextResponse.json({ error: "Finish confirmation is not in the database yet. Nothing was linked and nothing was imported." }, { status: 503 });
+    }
+    if (saved.error || !saved.data || saved.data.status !== "pending" || saved.data.catalogue_id) {
+      return NextResponse.json({ error: "That review is not waiting, so the finish was not saved." }, { status: 400 });
+    }
+    return NextResponse.json({ ok: true, finish });
   }
 
   if (action === "dismiss") {

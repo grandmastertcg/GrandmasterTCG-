@@ -124,6 +124,8 @@ begin
       'public.take_listing_stock(uuid, integer, uuid)',
       'public.offer_is_reserved(uuid)',
       'public.offer_reserved_count(uuid, uuid)',
+      'public.market_available_stock(uuid, integer)',
+      'public.market_hold_counts()',
       'public.offer_place(uuid, uuid, uuid, integer, integer, timestamptz, boolean)',
       'public.offer_begin_payment(uuid, uuid)',
       'public.offer_bind_payment(uuid, text, uuid)',

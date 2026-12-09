@@ -163,6 +163,7 @@ const route = readFileSync(new URL("../app/api/basket/optimise/route.ts", import
 assert(library.includes("parcelQuote(") && !library.includes("onlinePence") && !library.includes("290"), "The optimiser does not keep its own postage prices.");
 assert(route.includes('from "@/lib/basket-optimise"') && !route.includes("parcelQuote"), "The route asks the optimiser to price postage.");
 assert(route.includes("enforceRateLimit") && !readFileSync(new URL("../app/api/stripe/webhook/route.ts", import.meta.url), "utf8").includes("basket-optimise"), "The new limit is not applied to the Stripe webhook.");
+assert(route.includes("offer_reserved_count") && route.includes("withAvailableStock"), "Basket optimisation uses the copies that are not reserved.");
 const incomplete = describeOptimiseResult({ same: false, guaranteed: false, goal: "cost", higherCost: false, fallback: "Every combination of the matching listings was priced, so this is the lowest total." });
 assert(incomplete.includes("not guaranteed") && !incomplete.includes("lowest total"), "An incomplete search is not described as the guaranteed cheapest basket.");
 const dearerDeliveries = describeOptimiseResult({ same: false, guaranteed: true, goal: "deliveries", higherCost: true, fallback: "Fewer sellers." });

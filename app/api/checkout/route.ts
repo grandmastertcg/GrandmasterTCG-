@@ -152,7 +152,7 @@ export async function POST(req: NextRequest) {
     }
     const postageItems = [...postageGroups.values()].map((group) => {
       const quote = parcelQuote(group.cards);
-      const service = quote.insured ? "Special Delivery" : "tracked postage";
+      const service = quote.insured ? "Special Delivery" : "Royal Mail Tracked 48";
       return {
         price_data: { currency: "gbp", product_data: { name: `UK ${service} from ${group.sellerName} (${quote.label})` }, unit_amount: quote.pence },
         quantity: 1

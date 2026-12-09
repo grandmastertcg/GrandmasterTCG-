@@ -209,6 +209,9 @@ async function planBasket(quantities: Map<string, number>, buyerId: string | nul
     if (found.truncated) lookupTruncated = true;
     for (const match of found.rows) candidates.set(match.id, match);
   }
+  const available = await withAvailableStock([...candidates.values()]);
+  candidates.clear();
+  for (const row of available) candidates.set(row.id, row);
   const sellerIds = [...new Set([...candidates.values()].flatMap((row) => row.seller_id ? [row.seller_id] : []))];
   const away = sellerIds.length
     ? await db.from("seller_profiles").select("seller_id").in("seller_id", sellerIds).eq("vacation", true)
@@ -302,6 +305,20 @@ async function planBasket(quantities: Map<string, number>, buyerId: string | nul
   };
 }
 
+async function withAvailableStock(rows: ListingRow[]) {
+  const db = supabaseAdmin();
+  const holds = new Map<string, number>();
+  await Promise.all([...new Set(rows.map((row) => row.id))].map(async (id) => {
+    const counted = await db.rpc("offer_reserved_count", { p_listing: id, p_except: null });
+    if (counted.error) {
+      if (/offer_reserved_count|does not exist|schema cache|could not find/i.test(counted.error.message)) return;
+      throw new Error(counted.error.message);
+    }
+    holds.set(id, Number(counted.data) || 0);
+  }));
+  return rows.map((row) => ({ ...row, stock: Math.max(0, row.stock - (holds.get(row.id) ?? 0)) }));
+}
+
 async function loadRows(ids: string[]) {
   const db = supabaseAdmin();
   const detailed = await db.from("products").select(DETAIL).in("id", ids);
@@ -314,7 +331,7 @@ async function loadRows(ids: string[]) {
 }
 
 async function loadSeen(ids: string[]) {
-  const rows = await loadRows(ids);
+  const rows = await withAvailableStock(await loadRows(ids));
   if (rows.length !== ids.length) return null;
   const db = supabaseAdmin();
   const sellerIds = [...new Set(rows.flatMap((row) => row.seller_id ? [row.seller_id] : []))];

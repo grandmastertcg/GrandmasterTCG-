@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase-browser";
 
 type RequestRow = { id: string; game: string; name: string; set_name: string; card_number: string; finish: string; edition: string; product_type: string; note: string | null };
-type ReviewRow = { id: string; reason: string; products: { name: string; game: string; set_name: string | null; card_number: string | null } | { name: string; game: string; set_name: string | null; card_number: string | null }[] | null };
+type ReviewRow = { id: string; reason: string; chosen_finish?: string | null; products: { name: string; game: string; set_name: string | null; card_number: string | null } | { name: string; game: string; set_name: string | null; card_number: string | null }[] | null };
 type LanguageStatus = {
   code: string;
   language: string;
@@ -80,12 +80,12 @@ export default function CatalogueAdminPage() {
     });
   }, [router]);
 
-  async function act(action: string, id?: string) {
+  async function act(action: string, id?: string, finish?: string) {
     setError("");
     const response = await fetch("/api/admin/catalogue", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ action, id })
+      body: JSON.stringify({ action, id, finish })
     });
     const body = await response.json();
     if (!response.ok) {
@@ -340,7 +340,13 @@ export default function CatalogueAdminPage() {
               <strong>{reviewName(row)}</strong>
               <span>{row.reason}</span>
             </div>
-            <button type="button" onClick={() => act("dismiss", row.id)}>Dismiss</button>
+            <div>
+              <p>Not selected until you confirm it. Normal, Reverse Holo and Holofoil are different printings. These reviews are not Holofoil. Leave this as Not selected if you are not sure. Saving a finish does not approve, import or link the card.</p>
+              <button type="button" onClick={() => act("record-finish", row.id, "normal")}>Normal</button>
+              <button type="button" onClick={() => act("record-finish", row.id, "reverse")}>Reverse Holo</button>
+              <span>{row.chosen_finish === "normal" ? "Saved as Normal. The review is still pending." : row.chosen_finish === "reverse" ? "Saved as Reverse Holo. The review is still pending." : "Not selected."}</span>
+              <button type="button" onClick={() => act("dismiss", row.id)}>Dismiss</button>
+            </div>
           </article>
         ))}
       </section>
