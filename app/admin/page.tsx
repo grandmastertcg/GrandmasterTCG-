@@ -60,6 +60,8 @@ export default function AdminPage() {
   const [requests, setRequests] = useState<RefundRequest[]>([]);
   const [webhookEvents, setWebhookEvents] = useState<{ id: string; type: string; status: string; attempts: number; error: string | null; livemode: boolean }[]>([]);
   const [webhookTracking, setWebhookTracking] = useState(true);
+  const [emailDeliveries, setEmailDeliveries] = useState<{ id: string; kind: string; refId: string; status: string; httpStatus: number | null; retryable: boolean }[]>([]);
+  const [emailTracking, setEmailTracking] = useState(true);
   const [token, setToken] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -136,6 +138,15 @@ export default function AdminPage() {
         setWebhookTracking(eventBody.tracking !== false);
         setWebhookEvents(Array.isArray(eventBody.events) ? eventBody.events : []);
       }
+      const emails = await fetch("/api/admin/emails", {
+        headers: { Authorization: `Bearer ${sessionToken}` },
+        cache: "no-store"
+      });
+      const emailBody = await emails.json();
+      if (emails.ok) {
+        setEmailTracking(emailBody.tracking !== false);
+        setEmailDeliveries(Array.isArray(emailBody.deliveries) ? emailBody.deliveries : []);
+      }
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Transactions could not be loaded.");
     } finally {
@@ -156,10 +167,28 @@ export default function AdminPage() {
       requests={requests}
       webhookEvents={webhookEvents}
       webhookTracking={webhookTracking}
+      emailDeliveries={emailDeliveries}
+      emailTracking={emailTracking}
       notice={notice}
       error={error}
       refreshing={refreshing}
       onRefresh={() => loadTransactions()}
+      onRetryEmail={async (id) => {
+        setNotice("");
+        setError("");
+        const response = await fetch("/api/admin/emails", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ id })
+        });
+        const body = await response.json();
+        if (!response.ok) {
+          setError(body.error || "That email could not be sent again.");
+          return;
+        }
+        setNotice(body.message || "The email was accepted.");
+        await loadTransactions(token);
+      }}
       onDecide={async (id, action) => {
         setNotice("");
         setError("");
@@ -186,10 +215,13 @@ function TransactionsScreen({
   requests,
   webhookEvents,
   webhookTracking,
+  emailDeliveries,
+  emailTracking,
   notice,
   error,
   refreshing,
   onRefresh,
+  onRetryEmail,
   onDecide
 }: {
   transactions: Transaction[];
@@ -197,10 +229,13 @@ function TransactionsScreen({
   requests: RefundRequest[];
   webhookEvents: { id: string; type: string; status: string; attempts: number; error: string | null; livemode: boolean }[];
   webhookTracking: boolean;
+  emailDeliveries: { id: string; kind: string; refId: string; status: string; httpStatus: number | null; retryable: boolean }[];
+  emailTracking: boolean;
   notice: string;
   error: string;
   refreshing: boolean;
   onRefresh: () => void;
+  onRetryEmail: (id: string) => void;
   onDecide: (id: string, action: "refund" | "release" | "approve") => void;
 }) {
   const total = transactions.reduce((sum, transaction) => sum + Math.max(0, transaction.amountPence - (transaction.refundedPence ?? 0)), 0);
@@ -240,6 +275,20 @@ function TransactionsScreen({
               <span>{event.status}{event.livemode ? "" : " · test"} · {event.attempts} attempt{event.attempts === 1 ? "" : "s"}</span>
               {event.error && <span>{event.error}</span>}
             </div>
+          </article>
+        ))}
+      </section>
+
+      <section className="desk-table">
+        <h2>Order emails</h2>
+        <p>A rejected message can be sent again. A message that may already have been accepted can be checked with the email service for 24 hours, which is how long that service remembers the request. Neither action takes another payment, refund, or payout. The list does not include the recipient or the address.</p>
+        {!emailTracking ? <p className="desk-empty">Email delivery recording is not in the database yet.</p> : emailDeliveries.length === 0 ? <p className="desk-empty">No order emails recorded yet.</p> : emailDeliveries.map((delivery) => (
+          <article key={delivery.id}>
+            <div>
+              <strong>{delivery.kind}</strong>
+              <span>{delivery.status}{delivery.httpStatus ? ` · ${delivery.httpStatus}` : ""} · {delivery.refId}</span>
+            </div>
+            {delivery.retryable && <button type="button" onClick={() => onRetryEmail(delivery.id)}>{delivery.status === "failed" ? "Send again" : "Check whether it was accepted"}</button>}
           </article>
         ))}
       </section>
