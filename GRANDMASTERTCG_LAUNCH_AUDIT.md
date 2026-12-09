@@ -1,6 +1,6 @@
 # GrandmasterTCG launch-readiness audit
 
-9 December 2026. This is a review of the live site, the source on `main`, the production record in `GRANDMASTERTCG_AUDIT.md`, and the official pages cited below. The interface and accessibility fixes are live on commit `3d31e36`. No production migration was run, no payment was taken, no catalogue card was imported, the 44 pending catalogue reviews were not approved, and no extra service was bought.
+9 December 2026. This is a review of the live site, the source on `main`, the production record in `GRANDMASTERTCG_AUDIT.md`, and the official pages cited below. The interface fixes are live on commit `3d31e36`. The reserved-stock search and the finish-selection screen are live on commit `80de71b`. No payment was taken, no catalogue card was imported, the 44 pending catalogue reviews were not approved, and no extra service was bought.
 
 Nothing in this report is a legal opinion, a tax opinion, or a claim that the shop is compliant. Items marked for a solicitor, an accountant, or a data-protection adviser stay open until that person advises.
 
@@ -37,7 +37,7 @@ Nothing in this report is a legal opinion, a tax opinion, or a claim that the sh
 
 11. **NEEDS IMPROVEMENT — one member owns every listing, and there is no public shop page.** All 44 listings belong to the signed-in seller. `/seller/grandmastertcg1` returns 404 because no `seller_profiles` row exists. The “No reviews yet” heading, the “GrandmasterTCG has not verified this seller” sentence, and the shop contact button therefore do not appear. A second test buyer does not exist, so messaging between two people, an offer, and a purchase were not exercised on the live site.
 
-12. **NEEDS IMPROVEMENT — the market grid can show stock that checkout will not sell.** The grid shows the stored stock. The listing page and checkout subtract offer reservations. With 0 offers this is invisible. After the first accepted offer, the grid can still show a copy that is reserved. Buyers should see the same free stock in both places.
+12. **PASS — buyer-facing stock now excludes an accepted offer.** `supabase/market-available-stock.sql` was applied once on 9 December 2026. The market page, offer list, facets, and rails use the copies that are not held. Seller inventory still shows stored stock. With 0 offers the live pages cannot show a reserved copy disappearing. That case passed on the local database, including two reservations, a failed checkout, a delayed hold, and an expired offer.
 
 ## Medium and low-priority improvements
 
@@ -45,13 +45,13 @@ Nothing in this report is a legal opinion, a tax opinion, or a claim that the sh
 
 14. **PASS — each live Add button names the card.** The accessible name is `Add {card} to the basket`. That was read on the live homepage for the first page of listings, including Yanma. The visible label stays “Add”. No button was clicked, so the basket was not changed.
 
-15. **NEEDS IMPROVEMENT on the live site — the source terms now list the twelve Pokémon languages.** The listing rule in source names English, Japanese, Traditional Chinese, Simplified Chinese, Korean, French, German, Spanish, Italian, Portuguese, Indonesian, and Thai, and it says Portuguese is the Brazilian catalogue. The live terms still have the shorter list until this change is deployed. `pt-br`, `pt-pt`, Dutch, Polish, and Russian stay disconnected. This is a wording alignment. It is not a claim that the terms are legally complete.
+15. **NEEDS IMPROVEMENT — the terms still name a shorter Pokémon language list than the sell form.** The live terms say English, Japanese, Chinese, Korean, French, or German. The sell form also offers Traditional Chinese, Simplified Chinese, Spanish, Italian, Portuguese, Indonesian, and Thai. That longer list was not deployed. `pt-br`, `pt-pt`, Dutch, Polish, and Russian stay disconnected. This is a wording alignment. It is not a claim that the terms are legally complete.
 
 16. **NEEDS IMPROVEMENT — contact filtering is incomplete, and that is already disclosed.** Ordinary email addresses and telephone numbers are replaced with “[removed]”. “buyer at example dot com” is kept. HTML tags are removed. A plain web address stays as text and is not turned into a link. A long certificate number can be removed by the telephone rule. The privacy notice says the filter does not catch every attempt.
 
 17. **NEEDS IMPROVEMENT — a published review stays after a refund.** A new review cannot be added to an unpaid, cancelled, or refunded order. A review that was already saved keeps its stars if the parcel is later refunded or disputed. The count of paid sales that have not been refunded drops. A solicitor should say whether leaving that star in the public average is the right presentation under the CMA’s fake-review guidance. The technical rule is deliberate and tested. Sellers cannot change the stars or delete the review. A moderator can hide it, and that hide is logged.
 
-18. **NEEDS IMPROVEMENT — postage figures are fixed in code and were not compared with a current Royal Mail tariff.** A single raw card at or under £75 is quoted as Large Letter at 290 pence. Over £75 uses the Special Delivery table in `lib/shipping.ts`. The £2,500 card cap matches the highest cover in that table. A current Royal Mail price list was not fetched, so the 290 pence figure is **NOT VERIFIED** against today’s counter or online price.
+18. **PASS for the current Tracked 48 prices, with packaging excluded.** On 9 December 2026 Royal Mail’s Tracked 48 online prices matched the shop: Large Letter £2.90, Small Parcel £3.75, Medium Parcel 2kg £5.70, and Medium Parcel 10kg £7.55. The live terms, postage table, basket, and seller account now name Royal Mail Tracked 48 for a parcel of £75 or under, and they say a sleeve, a toploader, and an envelope are not included. Special Delivery still starts above £75, still uses the counter prices, and still covers £750, then £1,000 and £2,500 at the existing additions. No postage amount was changed. Tracked 24 costs more, so a seller who buys Tracked 24 pays the difference.
 
 19. **LOW — PostCSS advisories sit under Next.js 15.5.29.** `npm audit` on 7 December 2026 reported GHSA-qx2v-qp2m-jg93, GHSA-6g55-p6wh-862q, GHSA-r28c-9q8g-f849, and GHSA-fxqj-rqcc-2cmp. The offered fix was Next.js 16. Visitors cannot submit CSS. The finding matters for any future tool that compiles untrusted CSS. Staying on Next.js 15.5.29 was a project decision. Do not upgrade as part of this audit.
 
@@ -155,7 +155,7 @@ Checked on https://grandmastertcg.co.uk on 9 December 2026. No listing was edite
 
 ### Conflicts between the twelve completed phases
 
-- Grid stock ignores reservations. Listing and checkout do not.
+- Buyer-facing search now uses the same free stock as checkout. Seller inventory still shows stored stock.
 - Seller reputation and the clearer business disclaimer need a shop profile. None exists, so Phase 7’s public shop and Phase 12’s reputation do not show.
 - The basket still holds one of the seller’s own listings and blocks paying for it. That protection works. It also means the only signed-in member cannot complete a test purchase of the live stock.
 - The scanner is Beta, English only, and the catalogue it would match is empty. A scan does not create a listing by itself.
@@ -300,13 +300,13 @@ Do these in order. Each line is a decision for approval, not work already done.
 | L9 | Non-Pokémon catalogues have no publisher licence | NEEDS IMPROVEMENT |
 | L10 | Search Console property missing | NOT VERIFIED |
 | L11 | No public seller profile and only one seller | NEEDS IMPROVEMENT |
-| L12 | Grid stock ignores reservations | NEEDS IMPROVEMENT |
+| L12 | Buyer-facing stock excludes accepted offers | PASS |
 | L13 | “listings” label on the live homepage | PASS |
 | L14 | Add button names on the live homepage | PASS |
-| L15 | Terms languages aligned in source, live site unchanged | NEEDS IMPROVEMENT |
+| L15 | Terms still name fewer Pokémon languages than the sell form | NEEDS IMPROVEMENT |
 | L16 | Contact filter incomplete and disclosed | NEEDS IMPROVEMENT |
 | L17 | Review remains after a later refund | NEEDS IMPROVEMENT |
-| L18 | Postage amounts versus a current tariff | NOT VERIFIED |
+| L18 | Postage matches Tracked 48 and names that service | PASS |
 | L19 | PostCSS advisories in the toolchain | NEEDS IMPROVEMENT |
 | L20 | Future `supabase_admin` grants | NEEDS IMPROVEMENT |
 | P1 | Commission 3.5 percent and £150 cap | PASS |
@@ -364,9 +364,9 @@ Those steps were not run. They cannot be run until the test key, the separate da
 
 All 44 pending suggestions match an English TCGdex card by name, collector number, and set. None is a first edition. Every one has both a normal finish and a reverse finish. The listings do not store a finish, so none of the 44 is treated as normal or reverse. Nothing was approved and nothing was imported.
 
-A local database of 2,000 short catalogue rows measured 851,968 bytes in total, 409,600 bytes of heap and 409,600 bytes of indexes, which is 426 bytes a row including indexes. Real names are longer, so 426 bytes is a floor. At that floor, 24,147 English cards stored as two finishes would be about 20 MB including indexes. The earlier planning figure of 720 bytes a printing is about 35 MB. A two-set English pilot, Destined Rivals (`sv10`, 244 in the provider total) and Ascended Heroes (`me02.5`, 295), is 539 cards and 1,078 printings, a few hundred kilobytes at the measured rate. Artwork, prices, and the other eleven languages stay off or paused.
+A local database of 2,000 short catalogue rows measured 851,968 bytes in total, 409,600 bytes of heap and 409,600 bytes of indexes, which is 426 bytes a row including indexes. Real names are longer, so 426 bytes is a floor. At that floor, 24,147 English cards stored as two finishes would be about 20 MB including indexes. The earlier planning figure of 720 bytes a printing is about 35 MB. Destined Rivals (`sv10`) is 244 cards and Ascended Heroes (`me02.5`) is 295. Together that is the 539-card English pilot. Those totals overlap: a card can have more than one printing, and both sets contain holofoil cards. Artwork, prices, and the other languages stay off or paused.
 
-`supabase/catalogue-finish.sql` is written and not applied. It adds `chosen_finish` with only `''`, `normal`, or `reverse`. Empty means not chosen. The local admin screen has a Normal button and a Reverse button for each pending review. Those buttons are not on the live site. They do not link, import, or approve. They cannot save until that SQL is approved and applied. Do not click them on production.
+`supabase/catalogue-finish.sql` was applied once, in its own transaction, on 9 December 2026. It adds `chosen_finish` with only `''`, `normal`, or `reverse`. Empty means not chosen. After it ran, all 44 values were still empty, all 44 reviews were still pending, and none was linked. The live admin screen shows “Not selected.” on all 44, with a Normal button and a Reverse Holo button. Those buttons save a note only. They do not approve, import, or link. None was clicked. A blank catalogue finish is labelled Not selected. Normal, Reverse Holo, and Holofoil are named only when that printing is known.
 
 ### Search and indexing
 
@@ -384,9 +384,7 @@ Use the right-hand URL-prefix form, not the domain form:
 
 ### Reserved stock
 
-`supabase/market-available-stock.sql` is written and not applied. It adds `market_available_stock`, which is stored stock minus accepted-offer reservations. It does not change `market_search`. The live grid still sums stored stock. `scripts/reserved-stock-db-test.ts` passed on a local database: a pending offer does not reduce the count, one accepted offer reduces stock 2 to 1, the reserved buyer can take that copy, another buyer cannot, and after the offer expires the remaining copy can be bought. The live search file does not call the helper, and that assertion passed.
-
-The production change, for a later approval, is to run `supabase/market-available-stock.sql` and then replace the buyer-facing `p.stock` reads and `p.stock > 0` filters inside the live `market_search` with `market_available_stock(p.id, p.stock)`. Do not apply either statement until that is approved. Checkout already refuses to sell a reserved copy.
+`supabase/market-available-stock.sql` was applied once on 9 December 2026. It replaces the buyer-facing reads in `market_search`, `market_offer`, `market_text_ids`, `market_facets`, and `market_rails`. Seller inventory still reads stored stock. The production permission audit passed after this migration and again after the finish column. `market_available_stock` and `market_hold_counts` are security invoker. `anon` and `authenticated` cannot execute them. `service_role` can. The live shop still has 0 offers, so the homepage cannot show a reserved copy disappearing. The local test covered that case. Checkout already refuses to sell a reserved copy to anyone except the buyer who holds it.
 
 ### Legal questions still open
 
@@ -400,11 +398,83 @@ Still for a data-protection adviser: the ICO fee, the lawful basis, retention ag
 
 ### Still needs you
 
-- Create the Stripe test key, a separate test database, a test webhook, and two Express test accounts. Do not use a live key.
+- Create the Stripe test key, a separate test database, a test webhook, and two Express test accounts. Do not use a live key. Run the test-mode payment and payout checks.
 - Open Stripe in Test mode and confirm whether this account is “Stripe handles pricing” or “You handle pricing”.
 - Use the right-hand Search Console URL-prefix Continue, then send the HTML token. Do not change DNS and do not submit the sitemap first.
-- Approve or reject the two SQL files. Neither is applied.
-- Approve the English two-set pilot before any import. Choose each listing’s finish in the admin screen after that SQL is applied. Do not assume normal or reverse.
-- Supply the legal name, address, company number, and VAT position after a solicitor has confirmed the wording.
+- Approve the English two-set pilot before any import. The 44 reviews are still pending and Not selected. The sets also contain holofoil printings. Do not guess a listing’s finish.
+- Supply the legal name, address, company number, and VAT position after a solicitor and an accountant have reviewed them.
+- Add the Resend records only after copying the exact values from the Resend domain page. Do not buy a plan and do not send a customer email.
 - Decide whether to lower the Vercel on-demand budget and turn pause on. The $200 budget was not changed.
 - Confirm the Supabase plan. That dashboard was not opened, and nothing was purchased.
+
+## Phase 14 stock and finish — live
+
+9 December 2026. Commit `80de71b` is on `main`. Vercel reported “Deployment has completed”. The database changes were applied before that deploy. Commission stays 3.5 percent with a £150 cap. The Stripe charge-then-transfer design, payout schedules, and the Vercel spend settings were not changed. No auction, payment, catalogue import, or paid service was added.
+
+### Backup and migrations
+
+A fresh custom-format backup was taken through the session pooler and restored into the new local database `gmphase15verify`. The file is `C:\Users\james\AppData\Local\gm-postgres\backups\grandmastertcg-20261209-130755.dump`, 555,953 bytes. The local restore cannot install Supabase’s vault extension or its hosted roles. The shop data matched the live database before either migration: 44 products, 44 pending reviews, 0 orders, 0 order items, 0 offers, 0 messages, 0 seller reviews, and 0 catalogue cards. The price, stock, photograph, and catalogue-link fingerprints were `78b04be1084eea40d3c9db9d6953cb95`, `6865fb8b7d2b651e9417c6142a8d8016`, `07e8aa2fec60f999577c7a0b34ada600`, and `12122e813d0e0aca9899de3a54d26c33`.
+
+`supabase/market-available-stock.sql` then ran once and committed. The production permission audit passed. Both new functions are security invoker. Only `service_role` can execute them. `supabase/catalogue-finish.sql` then ran once in a separate transaction. The permission audit passed again. Every `chosen_finish` was still empty. The same counts and fingerprints were still true. TCGdex has 12 paused, unselected languages. Scryfall has 10 paused, unselected languages. The older local check databases were left in place.
+
+### Rollback
+
+Deploy the previous application, `b985db8`, before running `supabase/market-available-stock-rollback.sql`. That file restores the previous buyer-facing search functions and then drops the two helpers. It does not change listings, offers, prices, or payouts. `supabase/catalogue-finish-rollback.sql` drops `chosen_finish` only while every value is still empty. If any review has a saved finish, that file stops and leaves the column in place. Do not run either file unless the shop is being returned to the previous behaviour. Do not restore the dump into the live database.
+
+### Live check
+
+https://grandmastertcg.co.uk still shows 44 groups and 44 listings. The popular sets still read 27 listings and 17 listings, and the Add buttons still include the card name. Seller inventory still says 44 matching listings and shows stored stock, including Croconaw at 2 and Yanma at 1. Catalogue administration shows 44 reviews, each “Not selected.”, and 0 saved finishes. All 12 Pokémon language boxes are unchecked. Artwork and external prices stay off. No Normal, Reverse Holo, Dismiss, Import, Approve, Preview, or Link button was clicked.
+
+### Limitations
+
+The live shop has 0 offers, so the reserved-copy display was not visible on production. It was tested locally. A blank finish is Not selected. It is never labelled Normal unless the saved printing is the normal one. Holofoil is labelled only when a catalogue row is the holofoil printing. The 44 reviews do not offer a Holofoil button, because none of those cards is holofoil.
+
+Postage prices are unchanged. The terms, postage table, basket note, and seller account now say Royal Mail Tracked 48 for a parcel of £75 or under, and they say packaging is not included. Special Delivery still starts above £75 and the compensation amounts are unchanged.
+
+### Email verification, not done
+
+DNS was not changed. No API key was read. No email was sent. No Resend plan was bought. A public lookup on 9 December 2026 found no TXT and no MX record on `grandmastertcg.co.uk` itself. `_dmarc.grandmastertcg.co.uk` is `v=DMARC1; p=none;`. `send.grandmastertcg.co.uk` is already a CNAME to `send.forge.rmta.net`, whose SPF is `v=spf1 ip4:52.3.252.119 ip4:44.222.39.36 ip4:199.249.231.0/24 ~all`. Do not put a Resend record on `send`. A CNAME cannot share its name with an MX or a TXT record.
+
+Resend generates the exact values after the domain is added. Copy them. Do not invent the DKIM key. The records are usually:
+
+1. Sign in to Resend and open Domains. Stay on the free plan.
+2. Add `grandmastertcg.co.uk`. Turn open and click tracking off for these order emails. Choose a return-path name other than `send`, such as `orders`.
+3. On the Records tab, copy the DKIM record. It is a TXT record at `resend._domainkey`, or the CNAME pair the page shows for a domain created after August 2026. Publish that exact value at the DNS host. The nameservers are `ns2.wixdns.net` and `ns3.wixdns.net`.
+4. Copy the SPF record and the matching MX or CNAME onto the return-path name you chose, not onto `send` and not onto the root. SPF for the older form is `v=spf1 include:amazonses.com ~all` on that return-path name. The MX target includes the sending region. Use the region Resend shows.
+5. Leave the existing DMARC record. It is already `p=none`.
+6. Wait until Resend says the domain is verified. That is often within 15 minutes and can take 72 hours. Do not proxy a CNAME.
+7. Only then set `RESEND_API_KEY` and `ORDER_FROM_EMAIL` in the host. The from address must be on the verified domain. The current default is `orders@grandmastertcg.co.uk`, so the verified domain has to be the root, not only a subdomain. Send one message to a mailbox you own. Do not email customers from this step.
+
+`lib/mail.ts` still returns without sending when the key is missing. The privacy notice already says Resend sends order emails. Whether the key is set in Vercel was not read.
+
+Stripe test-mode payments, Connect pricing, Search Console, the legal name and address, a solicitor and an accountant, Resend verification, and the Supabase plan remain outstanding.
+
+### Reserved stock
+
+`supabase/market-available-stock.sql` adds `market_hold_counts` and `market_available_stock`, then replaces the buyer-facing reads in `market_search`, `market_offer`, `market_text_ids`, `market_facets`, and `market_rails`. Seller inventory still reads stored stock. The market page joins one hold count for the whole result. The offers on that page use the per-listing helper. Both functions are security invoker. Execute is revoked from `public`, `anon`, and `authenticated`, and granted to `service_role`. Security definer is not used, because the search function already runs as the server role and a definer function would keep offer access if execute were later granted more widely.
+
+The reserved buyer still pays through `take_listing_stock`, which ignores that buyer’s own offer. A failed checkout releases the checkout hold, and the accepted offer keeps the copy until it expires. A checkout that is still open keeps the copy after the offer deadline, so a delayed webhook does not free it. Basket optimisation subtracts the same reservation count before it offers a replacement. That application change is in commit `80de71b`.
+
+A local database test passed for two reservations, a free copy, both reserved buyers, a failed payment, a delayed hold, and an expired offer. The existing concurrent-purchase test passed again. On local Postgres the page search took 18 ms at 1,000 listings, 57 ms at 10,000, and 366 ms at 100,000. A count of stored stock at 100,000 listings was 16 ms. The same count after subtracting holds was 35 ms. The temporary database was dropped. `supabase/market-available-stock-rollback.sql` restores the previous search functions and drops the helpers.
+
+### Catalogue
+
+All 44 pending card ids were read from TCGdex English. Each has normal and reverse, and no other finish. Blank remains a valid `chosen_finish`, so an uncertain review can stay unselected. The buttons do not approve or import. None was clicked. `supabase/catalogue-finish-rollback.sql` refuses to drop the column once a finish has been saved.
+
+Destined Rivals `sv10` is 244 cards and Ascended Heroes `me02.5` is 295, which is the 539-card pilot. The set counts also include holofoil. `sv10-200`, Team Rocket’s Murkrow, is holofoil only. The existing importer stores that printing as Holofoil and does not store prices. Artwork display stays off. The other eleven languages stay paused and unselected. The seller’s catalogue buttons name Normal, Reverse Holo, or Holofoil only when that printing is known. A blank or unknown finish says Not selected. No card was imported.
+
+### Postage
+
+Royal Mail’s Tracked 48 page, read 9 December 2026, gives these online prices: Large Letter £2.90 up to 1kg, Small Parcel £3.75 up to 2kg, Medium Parcel £5.70 up to 2kg, and Medium Parcel £7.55 up to 10kg. The Post Office prices are £3.45, £4.70, £7.60, and £9.60. Those are the shop’s current figures. Large Letter depth is 2.5cm, which matches the 25mm rule. Tracked compensation is £75, which is why the shop changes to Special Delivery above £75. Special Delivery by 1pm, from Royal Mail’s page the same day, is £10.35 at the counter and £9.85 online for 100g with £750 cover. The extra £3 to £1,000 and £10 to £2,500 match the shop’s additions. The shop uses the counter price, so an online label does not cost more than the buyer paid.
+
+Tracked 24 online is £3.90 for a Large Letter and £4.80 for a Small Parcel. A seller who buys Tracked 24 instead of Tracked 48 pays about £1 more than the buyer was charged. Signature and the 50p parcel collection are also extra. The postage figure is the label only. A toploader and a rigid envelope are not included. The live terms now name Royal Mail Tracked 48 and say packaging is not included. The prices, the £75 Special Delivery threshold, and the compensation amounts were not changed. A toploaded card was not moved to a Letter.
+
+### Email, Stripe, and spend
+
+`lib/mail.ts` returns without sending when `RESEND_API_KEY` is missing. That variable is not set on this computer, and there is no env file. The Vercel and Resend dashboards were not opened, so domain verification is not confirmed. No email was sent. Resend’s free plan, read the same day, is 3,000 transactional emails a month and 100 a day, with up to 3 verified domains. A custom domain needs SPF and DKIM records. Those DNS records were not added. The code can send an order confirmation, a seller sale notice, a tracking notice, an unposted-parcel refund, and a payout notice. A test send needs a key on this computer, a verified domain, and a mailbox you own. It must not go to customers, and no paid plan was bought.
+
+Stripe test credentials are still absent, so the payment, refund, transfer, dispute, and payout tests were not run against Stripe. The local database used for the stock measurement is on this computer, port 5433, and it was dropped. It cannot reach the production database. A test webhook must use a test URL, not https://grandmastertcg.co.uk. The account’s Connect pricing choice is still not verified. The published UK prices are unchanged: no platform fee when Stripe handles pricing, or £2 per monthly active connected account plus 0.25% + 10p per payout when you handle pricing. Standard UK cards are 1.5% + 20p. No live key was used.
+
+A Vercel budget sends alerts at the thresholds you set. It does not stop usage. Pause production deployments does stop further metered use, after a short delay, by taking the site offline. While it is offline, a buyer cannot pay, Stripe cannot deliver a webhook until it retries, and the payout schedule does not run. A transfer Stripe has already created is not undone by the pause. Stripe retries webhooks for a limited time, so a pause of a few minutes can be recovered and a long pause can leave a paid order unrecorded until the event is replayed. Do not turn pause on without approving that risk. The $200 budget was not changed.
+
+The existing automated tests, including the permission audit and the concurrent-offer test, passed. The two catalogue language database tests passed. TypeScript passed. `npx next build` passed on Next.js 15.5.29. The 44 listings and 44 pending reviews were not changed by this work.
