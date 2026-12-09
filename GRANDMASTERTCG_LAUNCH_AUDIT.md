@@ -1,6 +1,6 @@
 # GrandmasterTCG launch-readiness audit
 
-9 December 2026. This is a review of the live site, the source on `main`, the production record in `GRANDMASTERTCG_AUDIT.md`, and the official pages cited below. The interface fixes are live on commit `3d31e36`. The reserved-stock search and the finish-selection screen are live on commit `80de71b`. No payment was taken, no catalogue card was imported, the 44 pending catalogue reviews were not approved, and no extra service was bought.
+9 December 2026. This is a review of the live site, the source on `main`, the production record in `GRANDMASTERTCG_AUDIT.md`, and the official pages cited below. The interface fixes are live on commit `3d31e36`. The reserved-stock search and the finish-selection screen are live on commit `80de71b`. No payment was taken. The approved English pilot for Destined Rivals and Ascended Heroes is stored. The 44 pending catalogue reviews were not approved or linked, and no extra service was bought.
 
 Nothing in this report is a legal opinion, a tax opinion, or a claim that the shop is compliant. Items marked for a solicitor, an accountant, or a data-protection adviser stay open until that person advises.
 
@@ -27,13 +27,13 @@ Nothing in this report is a legal opinion, a tax opinion, or a claim that the sh
 
 6. **NEEDS IMPROVEMENT — the project is confirmed on the Free plan.** On 9 December 2026 the signed-in organization showed Free Plan, one project, Nano compute, and a healthy database in West EU (Ireland). The billing cycle is 18 November 2026 to 18 December 2026. Usage was under the included quota: database 27.82 MB of 0.5 GB, file storage 0 of 1 GB, egress 0.011 GB of 5 GB, and 2 of 50,000 monthly active users. The spend cap is on, so extra usage is not billed; if a quota is passed the project can become unresponsive or read-only. Scheduled backups are not included. The backups page says “Free Plan does not include project backups” and offers Pro for up to 7 days. The published Free plan still pauses a project after a week without activity. Nothing was purchased and the plan was not changed. A shop that can pause, or lose the ability to restore, is not ready to take orders until that is decided.
 
-7. **NEEDS IMPROVEMENT — the catalogue is empty and the 44 listings are unmatched.** Catalogue cards are 0. All 12 Pokémon import languages are paused and unselected. All 44 catalogue reviews remain pending. A local comparison on 8 December 2026 suggested each title matches one English TCGdex card by set and collector number. Those suggestions were not approved. Destined Rivals was mapped to `sv10` and Ascended Heroes to `me02.5`. Until an administrator approves them, search by catalogue identity, price history, and the card pages do not exist for the live stock.
+7. **NEEDS IMPROVEMENT — the 44 listings are still unmatched.** The English Destined Rivals and Ascended Heroes printings are stored. All other languages and Scryfall stay paused. All 44 catalogue reviews remain pending, and none of the 44 listings is linked. A local comparison on 8 December 2026 suggested each title matches one English TCGdex card by set and collector number. Those suggestions were not approved. Until an administrator approves them one by one, the live listings do not use a catalogue identity.
 
 8. **NEEDS IMPROVEMENT — artwork stays hidden, correctly, and the shop therefore has no catalogue pictures.** `TCGDEX_ARTWORK_DISPLAY_PERMITTED` is false. The MIT licence covers TCGdex database text, Copyright (c) 2021 TCGdex. It is not a Pokémon artwork licence. Seller photographs are what buyers see. Do not turn artwork on, and do not approve a match that would display a TCGdex image, until a licence exists.
 
 9. **NEEDS IMPROVEMENT — Magic and every other non-Pokémon game stay manual.** Scryfall’s API page, read for Phase 6, points at the Wizards Fan Content Policy and does not give a separate permission for a commission marketplace. YGOPRODeck, the OPTCG API, lorcana-api.com, digimoncard.io, fabdb, and the Star Wars Unlimited endpoints were reviewed in Phase 6 and were not connected. No new provider with a publisher licence was found in this pass. Selling those games means the seller types the card and uploads both photographs.
 
-10. **NOT VERIFIED — Google Search Console still has no property.** On 9 December 2026 the signed-in welcome page was opened. The URL-prefix box was filled with `https://grandmastertcg.co.uk`. The following click hit the empty domain form instead, and Google reported `Failed to add domain property "" (Invalid domain).` No property was created. DNS was not changed. The HTML-tag method is prepared in source: if `GOOGLE_SITE_VERIFICATION` is set at build time, the root metadata includes Google’s token. No token has been supplied. The sitemap to submit after verification is `https://grandmastertcg.co.uk/sitemap.xml`.
+10. **NOT VERIFIED — Google Search Console still has no property.** On 9 December 2026 the signed-in welcome page was opened twice. The URL-prefix box was filled with `https://grandmastertcg.co.uk`. Both attempts reached the empty domain form instead, and Google reported `Failed to add domain property "" (Invalid domain).` No property was created. DNS was not changed. The HTML-tag method is prepared in source and is not deployed. No token has been supplied. The sitemap to submit after verification is `https://grandmastertcg.co.uk/sitemap.xml`.
 
 11. **NEEDS IMPROVEMENT — one member owns every listing, and there is no public shop page.** All 44 listings belong to the signed-in seller. `/seller/grandmastertcg1` returns 404 because no `seller_profiles` row exists. The “No reviews yet” heading, the “GrandmasterTCG has not verified this seller” sentence, and the shop contact button therefore do not appear. A second test buyer does not exist, so messaging between two people, an offer, and a purchase were not exercised on the live site.
 
@@ -59,7 +59,7 @@ Nothing in this report is a legal opinion, a tax opinion, or a claim that the sh
 
 ## Payment testing
 
-No Stripe test-mode key was available, and the production Stripe settings were not opened or changed. No test clock, test card, test connected account, or live charge was created.
+No Stripe test-mode key was copied, and no production Stripe setting was changed. The sandbox API keys page rendered once and showed a truncated `pk_test` publishable key. A later navigation was stopped by Stripe’s browser check. No secret was read, and no test clock, test card, test connected account, or live charge was created.
 
 What passed again on 9 December 2026, without calling Stripe:
 
@@ -92,7 +92,7 @@ https://stripe.com/gb/connect/pricing offers two models. “Stripe handles prici
 
 **PASS — identities can separate printings.** The Phase 5 pilot stored English `base1-4` Charizard as Holofoil and 1st Edition with different source ids and identity keys, and stored no price. Japanese `PMCG1` stayed separate from English. A second import of the same cards did not add rows. That pilot was a local database.
 
-**PASS — imports cannot start by themselves.** Every language is paused and unselected. The daily catalogue route finishes without downloading cards in that state. Saving a language selection does not import. Preview, link, approve, and dismiss are separate and were not clicked.
+**PASS — imports cannot continue by themselves.** English is selected and paused. Destined Rivals `sv10` and Ascended Heroes `me02.5` are the only selected sets, and both are marked synced. Every other TCGdex language is paused and unselected. Scryfall is paused. The catalogue sync row is paused, so the 08:00 route returns before it downloads cards. Preview, link, approve, and dismiss were not clicked.
 
 **NEEDS IMPROVEMENT — the 44 pending rows.** Each is an English Pokémon common or uncommon from Destined Rivals or Ascended Heroes, Near Mint, with no collector number stored on the listing, which is why the queue says it was not matched. The suggestion file maps them by title. Approving them is a later decision. This review did not approve, dismiss, or link any row.
 
@@ -105,15 +105,17 @@ Storage, from the local measurements already in the production audit, not from a
 - Artwork is not stored. Bandwidth for a text import is the TCGdex JSON at 30 requests a minute, shared by every worker, in slices of eight cards. A byte total for that JSON was not measured in this pass, so the transfer size of a full import is **NOT VERIFIED**. It is not a photograph mirror.
 - Ten thousand short notifications used about 1.9 MB. One million short messages used 163,586,048 bytes including indexes. Those tables are empty in production.
 
-Controlled import plan, for a later approval. Do not run it from this audit.
+**PASS for the approved English pilot, with the limits below.** On 9 December 2026 the production database was backed up to `C:\Users\james\AppData\Local\gm-postgres\backups\grandmastertcg-20261209-132934.dump` (558,783 bytes) and restored into `gmphase16verify`. The shop fingerprints matched before any card was stored. The live Import button then failed before writing a row: the current importer sends a `variant` field, and `catalogue_cards` has no such column. The 539 English cards were stored with the same catalogue fields the importer is allowed to keep, without that extra field and without a price. Destined Rivals has 416 stored printings and Ascended Heroes has 485. Of the 901 rows, 307 are the normal printing, 343 are Reverse Holofoil, and 251 are Holofoil. `sv10-127` is normal and reverse. `sv10-200` is Holofoil only. Every row is English. No other set or language was stored.
 
-1. Keep artwork off and prices out.
-2. Back up the database.
-3. Select English only, then one small set, and read the stored identity, language, edition, and finish before selecting another set.
-4. Stop at the 355,350 printing ceiling.
-5. Only after that sample looks right, decide whether to approve the 44 suggestions one by one.
-6. Leave Magic switched off.
-7. Apply no other provider until that publisher’s licence is in writing.
+The post-import backup is `C:\Users\james\AppData\Local\gm-postgres\backups\grandmastertcg-after-pilot-20261209-133859.dump` (610,846 bytes). Restoring it into `gmphase17verify` ignored 139 hosted-role errors and matched the shop: 44 products, 44 pending reviews, 0 chosen finishes, 0 linked listings, and the same four fingerprints. The restored database is 14,513,843 bytes. The catalogue table, including its indexes, is 1,171,456 bytes. There is no price column. A second insert of an existing source id was rejected by the unique index, and the row count stayed 901. The fetch used 541 requests to the TCGdex English API: 2 set lists and 539 cards. No other provider was called.
+
+The public market still reports 44 groups and 44 listings. Croconaw still has stock 2 and is not linked to a catalogue row. The 44 reviews remain pending and Not selected.
+
+Commit `1c9c870` is the production deployment on `grandmastertcg.co.uk`. The bulk importer omits `variant` before insert. `canMarkSetSynced` refuses to mark a set complete when the provider list is short, the read stopped early, or a card request failed. Public catalogue responses drop the TCGdex and Scryfall picture address. Seller photographs stay. No price is stored. The automated suite, both catalogue language database tests, TypeScript, and the production build passed before and after the push. No production SQL was run.
+
+After that deploy, the public Murkrow search returned the three printings with the picture address and any price removed. The Holofoil card page has no image. The Yanma listing still shows the seller’s photographs. A seller search showed Normal, Reverse Holo, and Holofoil, and choosing Holofoil filled only the unsaved listing form. The collection search and the scanner showed both Ascended Heroes Croconaw printings from the shop catalogue. No collection card, wishlist row, or listing was created. The admin page still shows 44 reviews, all Not selected. English is the only selected TCGdex language, both of its sets are finished, and every catalogue language stays paused.
+
+The isolated repeat test kept three English printings and one Japanese printing, updated them on a second import, and rejected a duplicate source id. Rolling the pilot back still means deleting only those 901 English rows and clearing the synced and selected flags on `sv10` and `me02.5`. That rollback was not run. Do not restore either dump into the live database.
 
 ## Legal and compliance
 
@@ -172,13 +174,13 @@ Checked on https://grandmastertcg.co.uk on 9 December 2026. No listing was edite
 | robots.txt | PASS | `Allow: /` and the sitemap address. Private pages rely on `noindex`, which is present on messages, reviews, and moderation. |
 | Canonical URLs | PASS | Homepage canonical is the bare origin. Phase 4 recorded self-canonicals on the game and set pages, and `noindex` for a combined filter. |
 | Structured data | PASS with gaps | Phase 4 Rich Results Test on two listings found valid product, merchant listing, and breadcrumb items. `aggregateRating` is omitted when there are no reviews. `shippingDetails` and `hasMerchantReturnPolicy` were left out because postage is not one number. This review did not re-run Rich Results. |
-| Search Console | NOT VERIFIED / not set up | No property on 8 December 2026. Not created today. |
+| Search Console | NOT VERIFIED / not set up | No property on 8 December 2026. Two attempts today were rejected as an empty domain. |
 | Titles and descriptions | PASS | Homepage title “GrandmasterTCG \| UK Trading Card Market”. Terms title “Terms and conditions \| GrandmasterTCG”. Listing titles include the card name. |
 | Social previews | NOT VERIFIED on a social network | Open Graph title, description, and listing image were recorded in Phase 4. Facebook and X debuggers were not run. |
 | Mobile performance | NOT VERIFIED today | Phase 4 Lighthouse, homepage: performance 99, accessibility 95, best practices 100, SEO 100. Listing: 100 in all four. The invalid table role was removed in a later deploy. Lighthouse was not repeated. |
 | Accessibility of the current homepage | PASS for the two named fixes | Images have alt text. Popular sets say “27 listings” and “17 listings”. Each Add button’s accessible name includes the card. A full accessibility audit was not repeated. |
 
-Organic traffic, without buying ads or changing DNS. The useful public URLs are the 44 listing pages, two set pages, and the Pokémon page. They can be submitted after Search Console verification. Titles already contain the card, the set, and the condition. There is no blog, no price guide, and no catalogue card page with stock, because the catalogue is empty. A populated English Pokémon catalogue, with seller photos rather than unlicensed artwork, is the content that can earn search visits for card names. Writing price-guide pages from TCGdex prices would copy data the shop has chosen not to store. That is not recommended here.
+Organic traffic, without buying ads or changing DNS. The useful public URLs are the 44 listing pages, two set pages, the Pokémon page, and the English catalogue pages for the two imported sets. They can be submitted after Search Console verification. Titles already contain the card, the set, and the condition. There is no blog and no price guide. The imported card pages do not show TCGdex artwork. The 44 listings are not linked to those pages. Writing price-guide pages from TCGdex prices would copy data the shop has chosen not to store. That is not recommended here.
 
 ## Infrastructure and operating costs
 
@@ -192,7 +194,7 @@ Fixed platform, before any sales:
 | Supabase Free | $0, 500 MB database, 1 GB files, 5 GB egress, 50,000 monthly active users, pauses after a week idle. | Pro at $25 per month if the project is Free or if disk, files, or uptime require it. Micro compute is included via the $10 credit on one project. |
 | TCGdex | Free, no key, 30 requests a minute in this app. | Stays free for text. Artwork is a licence question, not a TCGdex invoice. |
 | Stripe | 1.5% + £0.20 per standard UK card, charged on the platform for this charge type. Connect “you handle pricing” adds £2 per active payout account per month and 0.25% + 10p per payout. | Only when a real charge or payout happens. |
-| Resend | Not priced here. The privacy notice names it. The dashboard was not opened. | Before the first order email. |
+| Resend | Free plan intended. The login page was opened. The domains page was not reached because no session was signed in. | Before the first order email. |
 | Domain and Companies House | Not priced. The domain already resolves. | A company filing is an accountant and solicitor decision. |
 
 Illustrative monthly infrastructure, assuming Vercel Pro and Supabase Pro so the shop is allowed to trade and does not pause. Card fees are extra and depend on sales, not on registrations.
@@ -346,7 +348,7 @@ A spend budget sends alerts. It does not, by itself, stop usage. On Pro, the tea
 
 The local suite, TypeScript, and `npx next build` on Next.js 15.5.29 passed before the deploy. `scripts/launch-payments-check.ts` checks the commission and postage rules and refuses a live key. It does not call Stripe when no `sk_test` key is set. A 99p card is 3p. A £1 card rounds to 4p. A £2,500 card is £87.50. Two sellers at £2,500 each reach the £150 cap. Seven raw cards stay a Large Letter at £2.90. An eighth raw card, or five raw cards plus one graded card, is a Small Parcel at £3.75.
 
-No `sk_test` key is on this machine. The Stripe dashboard did not load in the automation browser, so the live account’s Connect pricing choice was not opened. It stays **NOT VERIFIED**. Stripe’s published UK pages, read 9 December 2026, say “Stripe handles pricing” has no platform account or payout fee, and “You handle pricing” is £2 per monthly active connected account plus 0.25% + 10p per payout. Standard UK cards are published at 1.5% + 20p. On a 99p card that 20p is more than the 3p commission. No live key was copied and no charge was created.
+No `sk_test` key is on this machine. An earlier Stripe page was blocked by the browser check. The sandbox Connect platform-pricing page later opened. It describes an application fee and offers Get started. It does not show this account’s card rate or a connected-account fee, and Get started was not clicked. The pricing choice stays **NOT VERIFIED**. Stripe’s published UK pages, read 9 December 2026, say “Stripe handles pricing” has no platform account or payout fee, and “You handle pricing” is £2 per monthly active connected account plus 0.25% + 10p per payout. Standard UK cards are published at 1.5% + 20p. On a 99p card that 20p is more than the 3p commission. No live key was copied and no charge was created.
 
 An isolated test needs a separate database and a test webhook. Do not point either at the production project. On this computer only:
 
@@ -362,7 +364,7 @@ Those steps were not run. They cannot be run until the test key, the separate da
 
 ### Catalogue
 
-All 44 pending suggestions match an English TCGdex card by name, collector number, and set. None is a first edition. Every one has both a normal finish and a reverse finish. The listings do not store a finish, so none of the 44 is treated as normal or reverse. Nothing was approved and nothing was imported.
+All 44 pending suggestions match an English TCGdex card by name, collector number, and set. None is a first edition. Every one has both a normal finish and a reverse finish. The listings do not store a finish, so none of the 44 is treated as normal or reverse. Nothing was approved. The two-set import is recorded above and did not link these reviews.
 
 A local database of 2,000 short catalogue rows measured 851,968 bytes in total, 409,600 bytes of heap and 409,600 bytes of indexes, which is 426 bytes a row including indexes. Real names are longer, so 426 bytes is a floor. At that floor, 24,147 English cards stored as two finishes would be about 20 MB including indexes. The earlier planning figure of 720 bytes a printing is about 35 MB. Destined Rivals (`sv10`) is 244 cards and Ascended Heroes (`me02.5`) is 295. Together that is the 539-card English pilot. Those totals overlap: a card can have more than one printing, and both sets contain holofoil cards. Artwork, prices, and the other languages stay off or paused.
 
@@ -370,7 +372,7 @@ A local database of 2,000 short catalogue rows measured 851,968 bytes in total, 
 
 ### Search and indexing
 
-Search Console is signed in and still has no property. A click on the welcome page submitted the empty domain form. Google rejected it. No property was created and DNS was not changed. Do not submit the sitemap until verification succeeds.
+Search Console is signed in and still has no property. Two clicks on the welcome page submitted the empty domain form. Google rejected both. No property was created and DNS was not changed. Do not submit the sitemap until verification succeeds.
 
 Use the right-hand URL-prefix form, not the domain form:
 
@@ -449,7 +451,7 @@ Resend generates the exact values after the domain is added. Copy them. Do not i
 
 The front photograph of each of the 44 listings was reviewed on 9 December 2026. None is a holofoil picture. The reverse pattern is not clear enough in these photographs to choose Normal or Reverse Holo, so all 44 reviews stay Not selected. No finish was saved.
 
-Stripe test-mode payments, Connect pricing, Search Console, the legal name and address, a solicitor and an accountant, and Resend verification remain outstanding. The Supabase plan is now confirmed as Free.
+Stripe test-mode payments, Connect pricing, Search Console, the legal name and address, a solicitor and an accountant, and Resend verification remain outstanding. The English two-set pilot is stored. The Supabase plan is confirmed as Free.
 
 ### Reserved stock
 
@@ -463,7 +465,7 @@ A local database test passed for two reservations, a free copy, both reserved bu
 
 All 44 pending card ids were read from TCGdex English. Each has normal and reverse, and no other finish. Blank remains a valid `chosen_finish`, so an uncertain review can stay unselected. The buttons do not approve or import. None was clicked. `supabase/catalogue-finish-rollback.sql` refuses to drop the column once a finish has been saved.
 
-Destined Rivals `sv10` is 244 cards and Ascended Heroes `me02.5` is 295, which is the 539-card pilot. The set counts also include holofoil. `sv10-200`, Team Rocket’s Murkrow, is holofoil only. The existing importer stores that printing as Holofoil and does not store prices. Artwork display stays off. The other eleven languages stay paused and unselected. The seller’s catalogue buttons name Normal, Reverse Holo, or Holofoil only when that printing is known. A blank or unknown finish says Not selected. The 44 listing photographs were checked and none was clear enough to select. No card was imported.
+Destined Rivals `sv10` is 244 cards and Ascended Heroes `me02.5` is 295, which is the 539-card pilot now stored as 901 English printings. The set counts also include holofoil. `sv10-200`, Team Rocket’s Murkrow, is holofoil only and is stored as Holofoil. No price was stored. Artwork display stays off. The other eleven languages stay paused and unselected. The seller’s catalogue buttons name Normal, Reverse Holo, or Holofoil only when that printing is known. A blank or unknown finish says Not selected. The 44 listing photographs were checked and none was clear enough to select. Those reviews were not approved or linked.
 
 ### Postage
 
@@ -473,10 +475,10 @@ Tracked 24 online is £3.90 for a Large Letter and £4.80 for a Small Parcel. A 
 
 ### Email, Stripe, and spend
 
-`lib/mail.ts` returns without sending when `RESEND_API_KEY` is missing. That variable is not set on this computer, and there is no env file. The Vercel and Resend dashboards were not opened, so domain verification is not confirmed. No email was sent. Resend’s free plan, read the same day, is 3,000 transactional emails a month and 100 a day, with up to 3 verified domains. A custom domain needs SPF and DKIM records. Those DNS records were not added. The code can send an order confirmation, a seller sale notice, a tracking notice, an unposted-parcel refund, and a payout notice. A test send needs a key on this computer, a verified domain, and a mailbox you own. It must not go to customers, and no paid plan was bought.
+`lib/mail.ts` returns without sending when `RESEND_API_KEY` is missing. That variable is not set on this computer, and there is no env file. The Resend login page was opened on 9 December 2026. The domains page was not reached. A second DNS lookup the same day still shows no TXT or MX on the root, the existing DMARC record, and the `send` CNAME. No email was sent and no DNS record was added. Resend’s free plan, read the same day, is 3,000 transactional emails a month and 100 a day, with up to 3 verified domains. The code can send an order confirmation, a seller sale notice, a tracking notice, an unposted-parcel refund, and a payout notice. A test send needs a verified domain and a mailbox you own. It must not go to customers, and no paid plan was bought.
 
-Stripe test credentials are still absent, so the payment, refund, transfer, dispute, and payout tests were not run against Stripe. The local database used for the stock measurement is on this computer, port 5433, and it was dropped. It cannot reach the production database. A test webhook must use a test URL, not https://grandmastertcg.co.uk. The account’s Connect pricing choice is still not verified. The published UK prices are unchanged: no platform fee when Stripe handles pricing, or £2 per monthly active connected account plus 0.25% + 10p per payout when you handle pricing. Standard UK cards are 1.5% + 20p. No live key was used.
+Stripe test credentials are still absent, so the payment, refund, transfer, dispute, and payout tests were not run against Stripe. The sandbox API keys page rendered once. A later navigation was blocked, and the Connect platform-pricing page then opened without showing this account’s fee. A test webhook must use a test URL, not https://grandmastertcg.co.uk, and a separate database. The account’s Connect pricing choice is still not verified. The published UK prices are unchanged: no platform fee when Stripe handles pricing, or £2 per monthly active connected account plus 0.25% + 10p per payout when you handle pricing. Standard UK cards are 1.5% + 20p. No live key was used.
 
 A Vercel budget sends alerts at the thresholds you set. It does not stop usage. Pause production deployments does stop further metered use, after a short delay, by taking the site offline. While it is offline, a buyer cannot pay, Stripe cannot deliver a webhook until it retries, and the payout schedule does not run. A transfer Stripe has already created is not undone by the pause. Stripe retries webhooks for a limited time, so a pause of a few minutes can be recovered and a long pause can leave a paid order unrecorded until the event is replayed. Do not turn pause on without approving that risk. The $200 budget was not changed.
 
-The existing automated tests, including the permission audit and the concurrent-offer test, passed. The two catalogue language database tests passed. TypeScript passed. `npx next build` passed on Next.js 15.5.29. The 44 listings and 44 pending reviews were not changed by this work.
+The existing automated tests, including the concurrent-offer test, passed again after the pilot. The two catalogue language database tests passed. TypeScript passed. `npx next build` passed on Next.js 15.5.29. The 44 listings, their prices, stock, photographs, and catalogue links were not changed. The 44 reviews stayed pending and unselected. The import did not change database functions, so the earlier permission audit was not run again.
