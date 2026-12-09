@@ -19,7 +19,7 @@ Nothing in this report is a legal opinion, a tax opinion, or a claim that the sh
 
 3. **NOT VERIFIED — no card payment has ever completed.** Production still has 0 orders, 0 Stripe event rows from a real charge, and 0 seller transfers. This review did not create a Stripe test-mode shop, because no test-mode secret is in the workspace and the live secret must not be used. The payment code and the local tests below are the evidence that exists. A launch needs an isolated Stripe test account, two test people, and the checklist in the payment section, with no live charge.
 
-4. **NEEDS IMPROVEMENT — order email can fail silently.** `lib/mail.ts` returns without sending when `RESEND_API_KEY` is missing. The privacy notice says Resend sends the order emails. Whether that key is set in Vercel was not read. Tracking, delivery, and dispute emails are part of the buyer-protection promise. Confirm a successful test email in an isolated environment before the first sale.
+4. **IMPROVED — one owner test was delivered.** `RESEND_API_KEY` is set for Vercel Production and the domain is verified. One message reached the mailbox that owns the Resend account. `lib/mail.ts` still returns without sending, and without an error the buyer can see, when that key is missing. No customer has been emailed. Tracking, delivery, and dispute emails remain part of the buyer-protection promise.
 
 5. **NEEDS IMPROVEMENT — HMRC seller identity is described and not collected.** The terms say the shop may have to collect seller details and report qualifying sales. The account flow collects a display name, a business legal name, address, and contact when the seller chooses “business”, and Stripe identity for payouts. It does not collect date of birth, National Insurance number, or a company tax identifier for a platform report. GOV.UK’s seller guidance, read on 9 December 2026, says UK platform operators report seller income, with an exception when a goods seller makes fewer than 30 sales and receives less than 2,000 euros in a calendar year. There are 0 sales today. The collection and reporting process has to exist before a seller crosses that line. Source: https://www.gov.uk/guidance/selling-goods-or-services-on-a-digital-platform. An accountant should design the report. This review does not say the shop is already required to file.
 
@@ -194,7 +194,7 @@ Fixed platform, before any sales:
 | Supabase Free | $0, 500 MB database, 1 GB files, 5 GB egress, 50,000 monthly active users, pauses after a week idle. | Pro at $25 per month if the project is Free or if disk, files, or uptime require it. Micro compute is included via the $10 credit on one project. |
 | TCGdex | Free, no key, 30 requests a minute in this app. | Stays free for text. Artwork is a licence question, not a TCGdex invoice. |
 | Stripe | 1.5% + £0.20 per standard UK card, charged on the platform for this charge type. Connect “you handle pricing” adds £2 per active payout account per month and 0.25% + 10p per payout. | Only when a real charge or payout happens. |
-| Resend | Free plan intended. The login page was opened. The domains page was not reached because no session was signed in. | Before the first order email. |
+| Resend | Free plan, confirmed 9 December 2026: 3,000 transactional emails a month and 100 a day. One domain is verified. One test used 1 of each allowance. | Before the first real order. The domain is already verified. |
 | Domain and Companies House | Not priced. The domain already resolves. | A company filing is an accountant and solicitor decision. |
 
 Illustrative monthly infrastructure, assuming Vercel Pro and Supabase Pro so the shop is allowed to trade and does not pause. Card fees are extra and depend on sales, not on registrations.
@@ -405,7 +405,7 @@ Still for a data-protection adviser: the ICO fee, the lawful basis, retention ag
 - Use the right-hand Search Console URL-prefix Continue, then send the HTML token. Do not change DNS and do not submit the sitemap first.
 - Approve the English two-set pilot before any import. The 44 reviews are still pending and Not selected. The sets also contain holofoil printings. Do not guess a listing’s finish.
 - Supply the legal name, address, company number, and VAT position after a solicitor and an accountant have reviewed them.
-- Add the Resend records only after copying the exact values from the Resend domain page. Do not buy a plan and do not send a customer email.
+- No further Resend DNS change is needed. Leave the three verified records below as they are. Do not buy a plan and do not send a customer email.
 - Decide whether to lower the Vercel on-demand budget and turn pause on. The $200 budget was not changed.
 - Decide whether to move Supabase off the Free plan before launch. The plan is confirmed, nothing was purchased, and the project has no scheduled backups.
 
@@ -433,25 +433,29 @@ The live shop has 0 offers, so the reserved-copy display was not visible on prod
 
 Postage prices are unchanged. The terms, postage table, basket note, and seller account now say Royal Mail Tracked 48 for a parcel of £75 or under, and they say packaging is not included. Special Delivery still starts above £75 and the compensation amounts are unchanged.
 
-### Email verification, not done
+### Email verification
 
-DNS was not changed. No API key was read. No email was sent. No Resend plan was bought. A public lookup on 9 December 2026 found no TXT and no MX record on `grandmastertcg.co.uk` itself. `_dmarc.grandmastertcg.co.uk` is `v=DMARC1; p=none;`. `send.grandmastertcg.co.uk` is already a CNAME to `send.forge.rmta.net`, whose SPF is `v=spf1 ip4:52.3.252.119 ip4:44.222.39.36 ip4:199.249.231.0/24 ~all`. Do not put a Resend record on `send`. A CNAME cannot share its name with an MX or a TXT record.
+On 9 December 2026 the Resend account was already on the free plan. Transactional sending allows 3,000 messages a month and 100 a day. Marketing is also free. Nothing was purchased and Upgrade was not used. The domain `grandmastertcg.co.uk` was already Verified. Resend showed DNS verified on 24 November 2026, Resend Forge Ready, provider Wix, region Ireland (`eu-west-1`). Receiving is off. Sending is on. No DNS record was added or changed.
 
-Resend generates the exact values after the domain is added. Copy them. Do not invent the DKIM key. The records are usually:
+These records are already published on `ns2.wixdns.net` and `ns3.wixdns.net`. Leave them exactly as they are:
 
-1. Sign in to Resend and open Domains. Stay on the free plan.
-2. Add `grandmastertcg.co.uk`. Turn open and click tracking off for these order emails. Choose a return-path name other than `send`, such as `orders`.
-3. On the Records tab, copy the DKIM record. It is a TXT record at `resend._domainkey`, or the CNAME pair the page shows for a domain created after August 2026. Publish that exact value at the DNS host. The nameservers are `ns2.wixdns.net` and `ns3.wixdns.net`.
-4. Copy the SPF record and the matching MX or CNAME onto the return-path name you chose, not onto `send` and not onto the root. SPF for the older form is `v=spf1 include:amazonses.com ~all` on that return-path name. The MX target includes the sending region. Use the region Resend shows.
-5. Leave the existing DMARC record. It is already `p=none`.
-6. Wait until Resend says the domain is verified. That is often within 15 minutes and can take 72 hours. Do not proxy a CNAME.
-7. Only then set `RESEND_API_KEY` and `ORDER_FROM_EMAIL` in the host. The from address must be on the verified domain. The current default is `orders@grandmastertcg.co.uk`, so the verified domain has to be the root, not only a subdomain. Send one message to a mailbox you own. Do not email customers from this step.
+1. TXT `resend._domainkey.grandmastertcg.co.uk` = `p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDTcgiU9bYM+EPNyxqN7E56zbWuzvIbF7vAQZERavoHUDvhWCcfCVwmhdt54RvqY8Ypqm40vlMr8o6kPwpJ7rORkwTnkiNjQAKrY1/twdhh0DJIsUagVXfrxybbEOGxjvjaR5y91PDuopqsqsAc58OBsM/14O/jdKV61QcTQNiOHwIDAQAB`. Resend marks it Verified.
+2. CNAME `rsend.grandmastertcg.co.uk` → `rsend-euw1.forge.rmta.net`. The name is `rsend`. Resend marks it Verified.
+3. CNAME `send.grandmastertcg.co.uk` → `send.forge.rmta.net`. This is Resend Forge’s own sending name, and Resend marks it Verified. The target publishes SPF `v=spf1 ip4:52.3.252.119 ip4:44.222.39.36 ip4:199.249.231.0/24 ~all`. Do not add another record on `send`. A CNAME cannot share its name with an MX or a TXT record.
 
-`lib/mail.ts` still returns without sending when the key is missing. The privacy notice already says Resend sends order emails. Whether the key is set in Vercel was not read.
+The root has no TXT and no MX. `_dmarc.grandmastertcg.co.uk` stays `v=DMARC1; p=none;`. `orders.grandmastertcg.co.uk` does not exist. Receiving stays off, so no root MX is required. No new DNS change is requested.
+
+A sending-only API key named `production-orders`, limited to `grandmastertcg.co.uk`, was created and saved as the Vercel Production value of `RESEND_API_KEY`. The value is not recorded here. The copy on this computer and the clipboard were removed. The two older Resend keys were left in place. `ORDER_FROM_EMAIL` is unset. `lib/mail.ts` already defaults the sender to `GrandmasterTCG <orders@grandmastertcg.co.uk>`, which is on the verified root domain, so a separate variable was not added.
+
+Vercel production deployment `EhHc7r9fJxCeVg5Nkci6GBTJaekt` is Ready. It is a redeploy of the current `main` commit, “Record the live catalogue importer deploy and the checks that remain.”, with the new Production setting. The custom domain is `grandmastertcg.co.uk`. No application code changed in that redeploy.
+
+One test was sent to the mailbox that owns the Resend account. Resend accepted it as message `01a25b26-fb64-77a4-a45e-42667c2cfa10`. The subject was “GrandmasterTCG order notification test”. The same message is in that inbox. Usage then read 1 of 3,000 for the month and 1 of 100 for the day. No customer was emailed and no order was created. `lib/mail.ts` still returns without sending when the key is missing. The privacy notice already says Resend sends order emails.
 
 The front photograph of each of the 44 listings was reviewed on 9 December 2026. None is a holofoil picture. The reverse pattern is not clear enough in these photographs to choose Normal or Reverse Holo, so all 44 reviews stay Not selected. No finish was saved.
 
-Stripe test-mode payments, Connect pricing, Search Console, the legal name and address, a solicitor and an accountant, and Resend verification remain outstanding. The English two-set pilot is stored. The Supabase plan is confirmed as Free.
+Stripe test-mode payments, Connect pricing, Search Console, the legal name and address, a solicitor, and an accountant remain outstanding. Resend domain verification and the one owner-mailbox test are done. The English two-set pilot is stored. The Supabase plan is confirmed as Free.
+
+A later Search Console attempt on the same day selected URL prefix and entered `https://grandmastertcg.co.uk`. The form still submitted an empty domain, and Google returned “Failed to add domain property "" (Invalid domain).” No property exists. The sitemap was not submitted and DNS was not changed. The Stripe test pricing page still describes an application fee and shows Get started. It does not show this account’s card rate or connected-account fee. Get started was not clicked. No test charge, seller, webhook, or key was created.
 
 ### Reserved stock
 
@@ -475,7 +479,7 @@ Tracked 24 online is £3.90 for a Large Letter and £4.80 for a Small Parcel. A 
 
 ### Email, Stripe, and spend
 
-`lib/mail.ts` returns without sending when `RESEND_API_KEY` is missing. That variable is not set on this computer, and there is no env file. The Resend login page was opened on 9 December 2026. The domains page was not reached. A second DNS lookup the same day still shows no TXT or MX on the root, the existing DMARC record, and the `send` CNAME. No email was sent and no DNS record was added. Resend’s free plan, read the same day, is 3,000 transactional emails a month and 100 a day, with up to 3 verified domains. The code can send an order confirmation, a seller sale notice, a tracking notice, an unposted-parcel refund, and a payout notice. A test send needs a verified domain and a mailbox you own. It must not go to customers, and no paid plan was bought.
+`lib/mail.ts` returns without sending when `RESEND_API_KEY` is missing. That variable is set only in Vercel Production, not on this computer, and there is no env file. The domains page was reached on 9 December 2026. The domain was already verified, so no DNS record was added. The free plan is 3,000 transactional emails a month and 100 a day. One owner-mailbox test used one of each, message `01a25b26-fb64-77a4-a45e-42667c2cfa10`. The code can send an order confirmation, a seller sale notice, a tracking notice, an unposted-parcel refund, and a payout notice. No customer was emailed and no paid plan was bought. The exact records are in the email section above. Leave `send.grandmastertcg.co.uk` pointed at `send.forge.rmta.net`.
 
 Stripe test credentials are still absent, so the payment, refund, transfer, dispute, and payout tests were not run against Stripe. The sandbox API keys page rendered once. A later navigation was blocked, and the Connect platform-pricing page then opened without showing this account’s fee. A test webhook must use a test URL, not https://grandmastertcg.co.uk, and a separate database. The account’s Connect pricing choice is still not verified. The published UK prices are unchanged: no platform fee when Stripe handles pricing, or £2 per monthly active connected account plus 0.25% + 10p per payout when you handle pricing. Standard UK cards are 1.5% + 20p. No live key was used.
 

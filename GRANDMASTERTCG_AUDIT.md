@@ -750,7 +750,7 @@ The front photograph of each of the 44 listings was reviewed the same day. None 
 
 Stripe test-mode payments and Connect pricing remain outstanding. No live key was used and no charge was created.
 
-The postage figures still match Royal Mail Tracked 48 online prices read on 9 December 2026: Large Letter £2.90, Small Parcel £3.75, Medium Parcel 2kg £5.70, and Medium Parcel 10kg £7.55. The live terms now name Royal Mail Tracked 48 and say packaging is not included. Special Delivery still starts above £75 and the compensation amounts were not changed. No postage amount was changed. No email was sent and no DNS record was added. `send.grandmastertcg.co.uk` is already a CNAME for another mail service, so a Resend return-path must use a different name. The exact DKIM value is shown by Resend after the domain is added and was not invented. The existing test suite, the two catalogue language database tests, TypeScript, and `npx next build` on Next.js 15.5.29 passed before the deploy. The production permission audit passed after each migration.
+The postage figures still match Royal Mail Tracked 48 online prices read on 9 December 2026: Large Letter £2.90, Small Parcel £3.75, Medium Parcel 2kg £5.70, and Medium Parcel 10kg £7.55. The live terms now name Royal Mail Tracked 48 and say packaging is not included. Special Delivery still starts above £75 and the compensation amounts were not changed. No postage amount was changed. The existing test suite, the two catalogue language database tests, TypeScript, and `npx next build` on Next.js 15.5.29 passed before the deploy. The production permission audit passed after each migration. The later email check is in the section below.
 
 ## English catalogue pilot
 
@@ -764,7 +764,7 @@ The backup after the import is `C:\Users\james\AppData\Local\gm-postgres\backups
 
 Rolling the pilot back means deleting only the 901 English rows for these two sets and clearing their selected and synced flags. That was not run. The insert fix is recorded in the next section and is now deployed.
 
-The same day’s automated tests passed, including the offer, stock, and catalogue language tests. TypeScript passed. `npx next build` passed on Next.js 15.5.29. No commission, postage, payout, or schedule figure was changed. No DNS record was added. No email was sent. No Stripe charge was created. Search Console still has no property. Resend still needs a signed-in domains page before the exact DNS records can be copied. The legal name, postal address, company number, and VAT number are still absent and were not invented.
+The same day’s automated tests passed, including the offer, stock, and catalogue language tests. TypeScript passed. `npx next build` passed on Next.js 15.5.29. No commission, postage, payout, or schedule figure was changed. No DNS record was added. No Stripe charge was created. Search Console still has no property. The legal name, postal address, company number, and VAT number are still absent and were not invented. The email check is in the section below.
 
 ## Importer alignment
 
@@ -777,3 +777,15 @@ Commit `1c9c870` was pushed to `main` on 9 December 2026. Vercel reported that p
 After the deploy, the public Murkrow search returned the normal, Reverse Holofoil, and Holofoil rows with no picture address and no price. The Holofoil card page has no image and shows the TCGdex text notice. The Yanma listing still shows the seller’s front and back photographs. The market still reports 44 groups and 44 listings. A seller search showed the three Murkrow printings, and choosing Holofoil filled the unsaved listing form with that finish. The collection search and the scanner showed both Ascended Heroes Croconaw `042` printings from the shop catalogue. The wishlist form is typed fields and was not saved. Nothing was added to a collection, wishlist, or listing. The admin page still shows 44 reviews, all Not selected, and no approve button was used. English remains the only selected TCGdex language, its two sets are finished, and every language import is paused. Scryfall stays switched off. No further set was imported.
 
 The isolated repeat test stored three English printings and one Japanese printing, imported the English card again without adding rows, and rejected a duplicate source id.
+
+## Order email
+
+On 9 December 2026 Resend already had `grandmastertcg.co.uk` verified on the free plan. Transactional allowance is 3,000 a month and 100 a day. Receiving is off and sending is on. No plan was bought. No DNS record was added. The published records, which must stay as they are, are the DKIM TXT at `resend._domainkey.grandmastertcg.co.uk`, the CNAME `rsend.grandmastertcg.co.uk` to `rsend-euw1.forge.rmta.net`, and the CNAME `send.grandmastertcg.co.uk` to `send.forge.rmta.net`. `send` is Resend Forge’s own verified sending name. Do not put another record on it. The root has no TXT and no MX. DMARC stays `v=DMARC1; p=none;`. The full DKIM value is in `GRANDMASTERTCG_LAUNCH_AUDIT.md`.
+
+A sending-only key named `production-orders`, limited to this domain, is the Vercel Production value of `RESEND_API_KEY`. The value is not written here. The local copy and the clipboard were cleared. The two older Resend keys were left in place. `ORDER_FROM_EMAIL` is unset because the code already sends as `GrandmasterTCG <orders@grandmastertcg.co.uk>`.
+
+Vercel production deployment `EhHc7r9fJxCeVg5Nkci6GBTJaekt` is Ready. It redeploys the current `main` commit with that Production setting. The domain is `grandmastertcg.co.uk`. No application file changed.
+
+One message was sent to the mailbox that owns the Resend account. Resend id `01a25b26-fb64-77a4-a45e-42667c2cfa10`, subject “GrandmasterTCG order notification test”. It arrived in that inbox. Usage then read 1 of 3,000 and 1 of 100. No customer was emailed and no order was created.
+
+Search Console was tried again the same day. URL prefix was selected and `https://grandmastertcg.co.uk` was entered. The form still submitted an empty domain, and Google rejected it as an invalid domain. No property exists. The sitemap was not submitted and DNS was not changed. The Stripe sandbox pricing page still shows an application-fee explanation and Get started, with no card rate and no connected-account fee for this account. Get started was not clicked. No charge, seller, webhook, or key was created.
