@@ -9,6 +9,7 @@ for (const line of readFileSync(".env.local", "utf8").split(/\r?\n/)) {
   process.env[match[1]] = value;
 }
 
+async function main() {
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
 if (!url.includes("supabase.co") || !key) {
@@ -68,3 +69,10 @@ if (process.argv.includes("--resume")) {
 } else {
   console.log("still-paused");
 }
+}
+
+main().catch((error) => {
+  const message = error instanceof Error ? error.message : "The English catalogue could not be prepared.";
+  console.log(message.replace(/https?:\/\/\S+/g, "[redacted]"));
+  process.exit(1);
+});
