@@ -130,7 +130,8 @@ begin
       'public.offer_begin_payment(uuid, uuid)',
       'public.offer_bind_payment(uuid, text, uuid)',
       'public.offer_release_payment(uuid)',
-      'public.offer_release_session(text)'
+      'public.offer_release_session(text)',
+      'public.apply_seller_debt(uuid, text, text, integer, uuid, text, text)'
     ]
     loop
       if to_regprocedure(offer_fn) is null then continue; end if;

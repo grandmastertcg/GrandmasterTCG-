@@ -21,7 +21,7 @@ function assert(condition: boolean, message: string) {
 }
 
 function run(dbName: string, sql: string, file = false) {
-  const args = ["-h", "127.0.0.1", "-p", "5433", "-U", "postgres", "-d", dbName, "-v", "ON_ERROR_STOP=1", "-t", "-A"];
+  const args = ["-h", "127.0.0.1", "-p", process.env.GM_PG_PORT || "5433", "-U", "postgres", "-d", dbName, "-v", "ON_ERROR_STOP=1", "-t", "-A"];
   args.push(file ? "-f" : "-c", sql);
   return new Promise<string>((resolve, reject) => {
     const child = spawn(psql, args, { env: { ...process.env, PGSSLMODE: "disable" } });

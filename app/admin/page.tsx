@@ -64,6 +64,16 @@ export default function AdminPage() {
   const [emailDeliveries, setEmailDeliveries] = useState<{ id: string; kind: string; refId: string; status: string; httpStatus: number | null; retryable: boolean }[]>([]);
   const [emailTracking, setEmailTracking] = useState(true);
   const [finance, setFinance] = useState<{ refundedParcels: number; unrecoveredFeePence: number; openDisputes: number; outstandingDebtPence: number } | null>(null);
+  const [lossLines, setLossLines] = useState<{ label: string; value: string; note: string }[]>([]);
+  const [lossComparison, setLossComparison] = useState<{ minimum: string; commission: string; estimatedFee: string; shopKeeps: string; refundLoss: string; refundRate: string }[]>([]);
+  const [lossVolume, setLossVolume] = useState<{ sales: string; commission: string; net: string; netIfDisputesStay: string; reserve: string }[]>([]);
+  const [lossAssumptions, setLossAssumptions] = useState("");
+  const [lossSensitivity, setLossSensitivity] = useState<string[]>([]);
+  const [lossScenarios, setLossScenarios] = useState<string[]>([]);
+  const [lossStress, setLossStress] = useState<string[]>([]);
+  const [debtEvents, setDebtEvents] = useState<string[]>([]);
+  const [debtStored, setDebtStored] = useState(false);
+  const [minimumText, setMinimumText] = useState("The minimum order is off until its setting is saved.");
   const [stripeBalance, setStripeBalance] = useState<{ livemode: boolean; availablePence: number | null; pendingPence: number | null } | null>(null);
   const [token, setToken] = useState("");
   const [notice, setNotice] = useState("");
@@ -158,6 +168,21 @@ export default function AdminPage() {
       if (financeResponse.ok) {
         setFinance(financeBody.shop ?? null);
         setStripeBalance(financeBody.stripe ?? null);
+        setLossLines(Array.isArray(financeBody.lines) ? financeBody.lines : []);
+        setLossComparison(Array.isArray(financeBody.comparison) ? financeBody.comparison : []);
+        setLossVolume(Array.isArray(financeBody.volume) ? financeBody.volume : []);
+        setLossAssumptions(financeBody.assumptions ? `Model assumptions, not observed rates: average card order ${financeBody.assumptions.averageOrder}, postage ${financeBody.assumptions.postage}, refunds ${financeBody.assumptions.refundRate}, disputes ${financeBody.assumptions.disputeRate}, ${financeBody.assumptions.sellers} active sellers. ${financeBody.assumptions.hosting}` : "");
+        setLossSensitivity(Array.isArray(financeBody.sensitivity) ? financeBody.sensitivity : []);
+        setLossScenarios(Array.isArray(financeBody.scenarios) ? financeBody.scenarios : []);
+        setLossStress(Array.isArray(financeBody.stress) ? financeBody.stress : []);
+        setDebtEvents(Array.isArray(financeBody.debtEvents) ? financeBody.debtEvents : []);
+        setDebtStored(financeBody.debtStored === true);
+        if (financeBody.minimum) {
+          const amount = (Number(financeBody.minimum.minimumPence) / 100).toFixed(2);
+          setMinimumText(financeBody.minimum.stored
+            ? `Saved setting: ${financeBody.minimum.enabled ? "on" : "off"}, ${amount} of cards before postage.`
+            : "The setting table is not in the database yet, so the minimum stays off.");
+        }
       }
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Transactions could not be loaded.");
@@ -182,6 +207,31 @@ export default function AdminPage() {
       emailDeliveries={emailDeliveries}
       emailTracking={emailTracking}
       finance={finance}
+      lossLines={lossLines}
+      lossComparison={lossComparison}
+      lossVolume={lossVolume}
+      lossAssumptions={lossAssumptions}
+      lossSensitivity={lossSensitivity}
+      lossScenarios={lossScenarios}
+      lossStress={lossStress}
+      debtEvents={debtEvents}
+      debtStored={debtStored}
+      minimumText={minimumText}
+      onSaveMinimum={async (enabled, minimumPence) => {
+        const response = await fetch("/api/admin/finance", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ enabled, minimumPence })
+        });
+        const body = await response.json();
+        if (!response.ok) {
+          setError(body.error || "The minimum could not be saved.");
+          return;
+        }
+        setNotice(body.minimum?.enabled ? "The minimum card order is on." : "The minimum card order is off.");
+        setError("");
+        await loadTransactions(token);
+      }}
       stripeBalance={stripeBalance}
       notice={notice}
       error={error}
@@ -232,6 +282,17 @@ function TransactionsScreen({
   emailDeliveries,
   emailTracking,
   finance,
+  lossLines,
+  lossComparison,
+  lossVolume,
+  lossAssumptions,
+  lossSensitivity,
+  lossScenarios,
+  lossStress,
+  debtEvents,
+  debtStored,
+  minimumText,
+  onSaveMinimum,
   stripeBalance,
   notice,
   error,
@@ -248,6 +309,17 @@ function TransactionsScreen({
   emailDeliveries: { id: string; kind: string; refId: string; status: string; httpStatus: number | null; retryable: boolean }[];
   emailTracking: boolean;
   finance: { refundedParcels: number; unrecoveredFeePence: number; openDisputes: number; outstandingDebtPence: number } | null;
+  lossLines: { label: string; value: string; note: string }[];
+  lossComparison: { minimum: string; commission: string; estimatedFee: string; shopKeeps: string; refundLoss: string; refundRate: string }[];
+  lossVolume: { sales: string; commission: string; net: string; netIfDisputesStay: string; reserve: string }[];
+  lossAssumptions: string;
+  lossSensitivity: string[];
+  lossScenarios: string[];
+  lossStress: string[];
+  debtEvents: string[];
+  debtStored: boolean;
+  minimumText: string;
+  onSaveMinimum: (enabled: boolean, minimumPence: number) => Promise<void>;
   stripeBalance: { livemode: boolean; availablePence: number | null; pendingPence: number | null } | null;
   notice: string;
   error: string;
@@ -298,6 +370,93 @@ function TransactionsScreen({
             </div>
           </article>
         )}
+      </section>
+
+      <section className="desk-table">
+        <h2>Loss prevention</h2>
+        <p>Commission stays 3.5%, capped at £150. Card processing, commission, and other costs are listed separately. Refund liability is not changed. A buyer is still refunded in full. The minimum order is off until its database setting is approved and an administrator turns it on. A card below the minimum can still be listed.</p>
+        {lossLines.map((line) => (
+          <article key={line.label}>
+            <div>
+              <strong>{line.label}</strong>
+              <span>{line.value}</span>
+              <span>{line.note}</span>
+            </div>
+          </article>
+        ))}
+        {lossComparison.length > 0 && (
+          <article>
+            <div>
+              <strong>One card plus £2.90 postage</strong>
+              {lossComparison.map((row) => <span key={row.minimum}>Minimum {row.minimum}: commission {row.commission}, published card-fee estimate {row.estimatedFee}, shop keeps {row.shopKeeps} if the sale completes, shop loses {row.refundLoss} on a full refund, and the estimate turns negative after about {row.refundRate} of sales are refunded.</span>)}
+            </div>
+          </article>
+        )}
+        {lossVolume.length > 0 && (
+          <article>
+            <div>
+              <strong>Monthly card sales</strong>
+              <span>{lossAssumptions}</span>
+              {lossVolume.map((row) => <span key={row.sales}>{row.sales} of cards: commission {row.commission}, estimated result {row.net} if dispute fees are recovered later, {row.netIfDisputesStay} if they are not, planning reserve {row.reserve}.</span>)}
+            </div>
+          </article>
+        )}
+        {lossSensitivity.length > 0 && (
+          <article>
+            <div>
+              <strong>£10,000 with one assumption changed</strong>
+              {lossSensitivity.map((line) => <span key={line}>{line}</span>)}
+            </div>
+          </article>
+        )}
+        {lossScenarios.length > 0 && (
+          <article>
+            <div>
+              <strong>£10,000 fee scenarios</strong>
+              <span>These extra amounts are not invoices. The estimated operating profit above does not subtract them.</span>
+              {lossScenarios.map((line) => <span key={line}>{line}</span>)}
+            </div>
+          </article>
+        )}
+        {lossStress.length > 0 && (
+          <article>
+            <div>
+              <strong>Dispute and failed-reversal reserve</strong>
+              {lossStress.map((line) => <span key={line}>{line}</span>)}
+            </div>
+          </article>
+        )}
+        <article>
+          <div>
+            <strong>Seller debt trail</strong>
+            <span>{debtStored ? "Each change is stored once against the seller account." : "The debt trail is waiting for approval and is not in the database yet. Existing payout deductions are unchanged."}</span>
+            {debtEvents.map((line) => <span key={line}>{line}</span>)}
+            {debtStored && debtEvents.length === 0 ? <span>No seller debt has been recorded.</span> : null}
+          </div>
+        </article>
+        <form onSubmit={(event) => {
+          event.preventDefault();
+          const form = new FormData(event.currentTarget);
+          const preset = String(form.get("preset") ?? "5");
+          const pounds = preset === "custom" ? Number(form.get("custom")) : Number(preset);
+          if (!Number.isFinite(pounds)) return;
+          const enabled = preset !== "0" && form.get("enabled") === "on";
+          void onSaveMinimum(enabled, Math.round(pounds * 100));
+        }}>
+          <p>{minimumText} Postage is not counted. A cheaper card can still be listed. The minimum stays off until it is turned on. Saving does nothing until the setting is approved in the database.</p>
+          <label>Minimum card order
+            <select name="preset" defaultValue="5">
+              <option value="0">£0, no minimum</option>
+              <option value="2">£2</option>
+              <option value="5">£5</option>
+              <option value="10">£10</option>
+              <option value="custom">Another amount</option>
+            </select>
+          </label>
+          <label>Another amount in pounds <input name="custom" inputMode="decimal" placeholder="For example 7.50" /></label>
+          <label><input type="checkbox" name="enabled" /> Turn the minimum on</label>
+          <button type="submit">Save minimum</button>
+        </form>
       </section>
 
       <section className="desk-table">

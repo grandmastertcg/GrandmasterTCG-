@@ -7,7 +7,9 @@ import { RarityBadge } from "@/components/rarity-control";
 import { loadListing } from "@/lib/public-market";
 import { MakeOffer } from "@/components/make-offer";
 import { ContactSeller } from "@/components/contact-seller";
+import { minimumBeforePurchase } from "@/lib/loss-prevention";
 import { absoluteUrl, breadcrumbJsonLd, gamePath, listingCanonicalPath, listingDescription, listingPath, listingTitle, productJsonLd, setPath, socialMetadata } from "@/lib/seo";
+import { readMinimumOrder } from "@/lib/shop-settings";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -47,6 +49,13 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
     ...(listing.set_name ? [{ name: listing.set_name, href: setPath(listing.game, listing.set_name) }] : []),
     { name: listing.name }
   ];
+  let minimumNotice = "";
+  try {
+    const minimum = await readMinimumOrder();
+    minimumNotice = minimum.enabled ? minimumBeforePurchase(minimum.minimumPence) : "";
+  } catch {
+    minimumNotice = "";
+  }
   const seller = listing.seller_name?.trim() || "";
   const facts = [listing.game, listing.set_name, listing.card_number, listing.language, listing.finish, listing.edition, conditionLabel(listing.condition), listing.grader && listing.grade ? `${listing.grader} ${listing.grade}` : null].filter(Boolean);
   return (
@@ -71,7 +80,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
           <p>{facts.join(" · ")} <RarityBadge game={listing.game} rarity={listing.rarity} /></p>
           <p>{seller ? `Sold by ${seller}${listing.seller_business ? ", a business seller" : ", a private seller"}.` : "This listing does not name its seller."} GrandmasterTCG runs the marketplace{seller === "GrandmasterTCG" ? " and is the seller named here." : " and is not the seller of this card."}</p>
           <p>{forSale ? `${gbp(listing.price_pence)} · ${listing.stock} in stock` : listing.saleNote || "This listing is no longer in stock."}</p>
-          {forSale ? <MakeOffer listingId={listing.id} askingLabel={gbp(listing.price_pence)} /> : null}
+          {forSale ? <MakeOffer listingId={listing.id} askingLabel={gbp(listing.price_pence)} minimumNotice={minimumNotice} /> : null}
           <ContactSeller listingId={listing.id} />
           <p><a href="/">Back to the market</a></p>
           {card ? <p>This listing is also grouped on its <a href={card}>catalogue card</a>.</p> : null}

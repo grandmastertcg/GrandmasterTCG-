@@ -1,3 +1,4 @@
+import { recordedSellerDebt } from "@/lib/shop-settings";
 import { stripeAuthHeaders, stripeClient } from "@/lib/stripe";
 import { supabaseAdmin } from "@/lib/supabase";
 
@@ -55,6 +56,7 @@ export async function setSellerOwedPence(accountId: string, owed: number) {
 }
 
 export async function sellerStillOwes(userId: string) {
+  if ((await recordedSellerDebt(userId)) > 0) return true;
   const { data } = await supabaseAdmin().from("seller_payout_accounts").select("stripe_account_id").eq("user_id", userId).maybeSingle();
   if (!data?.stripe_account_id) return false;
   return (await sellerOwedPence(data.stripe_account_id)) > 0;

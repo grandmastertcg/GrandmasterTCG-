@@ -14,6 +14,8 @@ import {
   type RequestedCard,
   type SeenListing
 } from "@/lib/basket-optimise";
+import { minimumOrderMessage, sellersBelowMinimum } from "@/lib/loss-prevention";
+import { readMinimumOrder } from "@/lib/shop-settings";
 import { bundleSize } from "@/lib/shipping";
 import { sameCatalogueLanguage } from "@/lib/market-query";
 import { enforceRateLimit } from "@/lib/rate-limit";
@@ -238,8 +240,13 @@ async function planBasket(quantities: Map<string, number>, buyerId: string | nul
 
   const currentLines = basket.map((row) => offerFrom(row, quantities.get(row.id) ?? 0));
   const current = quoteLines(currentLines);
-  const plan = optimiseDemands(demands, preferences);
-  if (!plan) return unavailable();
+  const minimum = await readMinimumOrder();
+  const plan = optimiseDemands(demands, { ...preferences, minimumCardPence: minimum.enabled ? minimum.minimumPence : null });
+  if (!plan) {
+    const short = minimum.enabled ? sellersBelowMinimum(currentLines, minimum.minimumPence) : [];
+    if (short[0]) return NextResponse.json({ error: minimumOrderMessage(short[0].sellerName, short[0].cardPence, minimum.minimumPence) }, { status: 400 });
+    return unavailable();
+  }
   const same = plan.items.every((item) => item.productId === item.replacesProductId) && plan.items.length === currentLines.length;
   const compared = compareBaskets(current, plan.quote);
   const seenIds = new Set<string>([...basket.map((row) => row.id), ...plan.items.map((item) => item.productId)]);

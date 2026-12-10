@@ -5,6 +5,7 @@ import { enforceRateLimit } from "@/lib/rate-limit";
 import { userFromRequest } from "@/lib/require-user";
 import { hostedStripeUrl, sellerAccountBody, sellerOnboardingBody, stripeV2 } from "@/lib/connect-account";
 import { releaseSellerPayouts } from "@/lib/fulfillment";
+import { carrySellerDebtToAccount } from "@/lib/seller-debt-store";
 import { ensureSellerBankDebit } from "@/lib/seller-payout";
 
 export async function POST(request: NextRequest) {
@@ -31,6 +32,7 @@ export async function POST(request: NextRequest) {
     }
 
     await ensureSellerBankDebit(accountId);
+    await carrySellerDebtToAccount(user.id, accountId);
 
     const returnUrl = `${base}/account?stripe=return`;
     const refreshUrl = `${base}/account?stripe=refresh`;

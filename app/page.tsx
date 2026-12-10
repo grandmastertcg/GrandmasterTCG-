@@ -5,6 +5,7 @@ import { type Product } from "@/lib/catalog";
 import { filtersAreHome, readMarketFilters, type MarketGroup } from "@/lib/market-query";
 import { loadDirectory, loadMarketPage } from "@/lib/public-market";
 import { absoluteUrl, HOME_DESCRIPTION, homeJsonLd, marketIndexDecision, needsOwnCanonicalLink, publishedCanonical } from "@/lib/seo";
+import { readMinimumOrder } from "@/lib/shop-settings";
 
 export const dynamic = "force-dynamic";
 
@@ -63,11 +64,18 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
     initial = null;
   }
   const canonicalPath = publishedCanonical(marketIndexDecision(filters, params).canonicalPath, await loadDirectory());
+  let minimumCardPence = 0;
+  try {
+    const minimum = await readMinimumOrder();
+    minimumCardPence = minimum.enabled ? minimum.minimumPence : 0;
+  } catch {
+    minimumCardPence = 0;
+  }
   return (
     <>
       {needsOwnCanonicalLink(canonicalPath) && <link rel="canonical" href={absoluteUrl(canonicalPath)} />}
       <JsonLd data={homeJsonLd()} />
-      <HomeMarket initial={initial} />
+      <HomeMarket initial={initial} minimumCardPence={minimumCardPence} />
     </>
   );
 }

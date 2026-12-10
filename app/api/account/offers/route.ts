@@ -15,7 +15,9 @@ import {
   settingsError
 } from "@/lib/offers";
 import { enforceRateLimit } from "@/lib/rate-limit";
+import { minimumBeforePurchase, offerMinimumMessage } from "@/lib/loss-prevention";
 import { userFromRequest } from "@/lib/require-user";
+import { readMinimumOrder } from "@/lib/shop-settings";
 import { supabaseAdmin } from "@/lib/supabase";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -86,8 +88,11 @@ export async function GET(request: NextRequest) {
     if (storageUnavailable(settings.error)) return notReady();
     if (settings.error) throw new Error(settings.error.message);
     const settingOf = new Map((settings.data ?? []).map((row) => [row.listing_id, row]));
+    const shopMinimum = await readMinimumOrder();
     return json({
       ready: true,
+      shopMinimumPence: shopMinimum.enabled ? shopMinimum.minimumPence : 0,
+      shopMinimumNotice: shopMinimum.enabled ? minimumBeforePurchase(shopMinimum.minimumPence) : "",
       offers,
       notifications: (notes.data ?? []).map((row) => ({ id: row.id, offerId: row.offer_id, title: row.title, body: row.body, createdAt: row.created_at, readAt: row.read_at })),
       listings: (listings.data ?? []).map((row) => {
@@ -149,6 +154,8 @@ async function submitOffer(userId: string, body: { listingId?: unknown; amount?:
   if (!UUID.test(listingId)) return json({ error: "Unknown listing." }, 400);
   const amount = offerPence(String(body.amount ?? ""));
   if ("error" in amount) return json({ error: amount.error }, 400);
+  const minimum = await readMinimumOrder();
+  if (minimum.enabled && amount.pence < minimum.minimumPence) return json({ error: offerMinimumMessage(amount.pence, minimum.minimumPence) }, 400);
   const db = supabaseAdmin();
   const loaded = await db.from("products").select("id,name,seller_id,price_pence,stock,active,paused").eq("id", listingId).maybeSingle();
   if (loaded.error) throw new Error(loaded.error.message);
@@ -253,6 +260,8 @@ async function changeOffer(userId: string, body: { action?: unknown; offerId?: u
   if (action === "counter") {
     const amount = counterAmount(String(body.amount ?? ""), card?.price_pence ?? offer.asking_pence);
     if ("error" in amount) return json({ error: amount.error }, 400);
+    const minimum = await readMinimumOrder();
+    if (minimum.enabled && amount.pence < minimum.minimumPence) return json({ error: offerMinimumMessage(amount.pence, minimum.minimumPence) }, 400);
     const saved = await db.from("offers").update({
       status: "countered",
       turn: "buyer",
@@ -280,6 +289,8 @@ async function changeOffer(userId: string, body: { action?: unknown; offerId?: u
   const away = await db.from("seller_profiles").select("vacation").eq("seller_id", offer.seller_id).maybeSingle();
   if (!away.error && away.data?.vacation === true) return json({ error: "This seller is not taking new orders." }, 400);
   if (!card || card.active === false || card.paused === true) return json({ error: "This listing is not available." }, 400);
+  const minimum = await readMinimumOrder();
+  if (minimum.enabled && offer.amount_pence < minimum.minimumPence) return json({ error: offerMinimumMessage(offer.amount_pence, minimum.minimumPence) }, 400);
   const reserved = await db.rpc("offer_try_accept", { p_offer: offer.id, p_hours: hours });
   if (reserved.error) {
     if (storageUnavailable(reserved.error)) return notReady();

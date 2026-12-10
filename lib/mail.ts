@@ -23,10 +23,11 @@ export function trackingText(carrier: string | null, trackingNumber: string) {
   return `${carrier || "Courier"}: ${number}`;
 }
 
-export function sellerAmountText(proceedsPence: number, feePence: number | null | undefined) {
-  if (feePence == null) return `You receive ${gbp(proceedsPence)} before the card processing fee. That fee comes off once Stripe reports it.`;
-  if (feePence > 0) return `You receive ${gbp(proceedsPence)} after a card processing fee of ${gbp(feePence)}.`;
-  return `You receive ${gbp(proceedsPence)}.`;
+export function sellerAmountText(proceedsPence: number, feePence: number | null | undefined, commissionPence?: number | null) {
+  const commission = commissionPence && commissionPence > 0 ? ` The marketplace commission of ${gbp(commissionPence)} is separate and is not added to the buyer’s price.` : "";
+  if (feePence == null) return `You receive ${gbp(proceedsPence)} before the card processing fee. That fee comes off once Stripe reports it.${commission}`;
+  if (feePence > 0) return `You receive ${gbp(proceedsPence)} after a card processing fee of ${gbp(feePence)}.${commission}`;
+  return `You receive ${gbp(proceedsPence)}.${commission}`;
 }
 
 export function refundedAmountText(pence: number) {
@@ -303,7 +304,7 @@ export async function sendSaleEmails(orderId: string) {
     const { data: order } = await db.from("orders").select("id,customer_email,total_pence,shipping_name,shipping_address").eq("id", orderId).maybeSingle();
     if (!order) return;
     const { data: items } = await db.from("order_items").select("product_name,quantity,seller_id,unit_price_pence").eq("order_id", orderId);
-    const { data: shipments } = await db.from("shipments").select("id,seller_id,seller_key,seller_name,proceeds_pence,stripe_fee_pence,hold_kind,refunded_at").eq("order_id", orderId);
+    const { data: shipments } = await db.from("shipments").select("id,seller_id,seller_key,seller_name,proceeds_pence,commission_pence,stripe_fee_pence,hold_kind,refunded_at").eq("order_id", orderId);
     const lines = (items ?? []).map((item) => `${item.quantity} × ${item.product_name}`);
     const shipTo = addressText(order.shipping_name, order.shipping_address as { line1?: string; line2?: string; city?: string; postal_code?: string; country?: string } | null);
     const buyer = order.customer_email || "";
@@ -329,7 +330,7 @@ export async function sendSaleEmails(orderId: string) {
         : "";
       const text = shipment.hold_kind === "oversold"
         ? `This sale cannot be posted. The card sold out before payment finished.\n\n${references(order.id, shipment.id)}\n\n${cards || lines.join("\n")}\n\n${shipment.refunded_at ? "The buyer has been refunded." : "The buyer is being refunded."} You are not paid for this parcel.\n\n${SITE}/account`
-        : `You sold:\n${references(order.id, shipment.id)}\n\n${cards || lines.join("\n")}\n\nPost within 5 days of this payment. Add the tracking number on your account, or the buyer is refunded and you are not paid.\n\nShip to: ${shipTo || "the address on your account"}\n${sellerAmountText(shipment.proceeds_pence, shipment.stripe_fee_pence)}${review}\n\n${SITE}/account`;
+        : `You sold:\n${references(order.id, shipment.id)}\n\n${cards || lines.join("\n")}\n\nPost within 5 days of this payment. Add the tracking number on your account, or the buyer is refunded and you are not paid.\n\nShip to: ${shipTo || "the address on your account"}\n${sellerAmountText(shipment.proceeds_pence, shipment.stripe_fee_pence, shipment.commission_pence)}${review}\n\n${SITE}/account`;
       const subject = shipment.hold_kind === "oversold"
         ? "A GrandmasterTCG sale sold out before payment"
         : shipment.seller_id

@@ -60,6 +60,7 @@ export default function OffersPage() {
   const [hours, setHours] = useState("48");
   const [counter, setCounter] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState("");
+  const [shopMinimumNotice, setShopMinimumNotice] = useState("");
 
   useEffect(() => {
     void supabase.auth.getSession().then(({ data }) => {
@@ -89,6 +90,7 @@ export default function OffersPage() {
       setOffers(nextOffers);
       setNotes((body.notifications ?? []) as Note[]);
       setListings(nextListings);
+      setShopMinimumNotice(typeof body.shopMinimumNotice === "string" ? body.shopMinimumNotice : "");
       setListingId((current) => current || nextListings[0]?.id || "");
       setMessage("");
     } catch (error) {
@@ -176,6 +178,7 @@ export default function OffersPage() {
     <main className="account offer-page">
       <h1>Offers</h1>
       <p><a href="/account">Account</a> · A private offer is one price for one copy.</p>
+      {shopMinimumNotice ? <p>{shopMinimumNotice}</p> : null}
       {!ready ? <p>Loading your offers.</p> : null}
       {ready && !token ? <p><a href="/login">Sign in</a> to see offers you sent or received.</p> : null}
       {message ? <p role="status">{message}</p> : null}

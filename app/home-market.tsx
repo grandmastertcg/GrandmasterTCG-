@@ -18,6 +18,7 @@ import {
   type MarketGroup,
   type MarketSort
 } from "@/lib/market-query";
+import { minimumBeforePurchase } from "@/lib/loss-prevention";
 import { bundleSize, parcelQuote, type ParcelCard } from "@/lib/shipping";
 import { supabase } from "@/lib/supabase-browser";
 
@@ -51,7 +52,7 @@ function listingHref(group: MarketGroup) {
   return group.slug ? `/card/${group.slug}` : `/listing/${group.product.id}`;
 }
 
-export default function HomeMarket({ initial = null }: { initial?: HomeInitial | null }) {
+export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { initial?: HomeInitial | null; minimumCardPence?: number }) {
   const [filters, setFilters] = useState<MarketFilters>(initial?.filters ?? defaultMarketFilters);
   const [qInput, setQInput] = useState(initial?.filters.q ?? "");
   const [groups, setGroups] = useState<MarketGroup[]>(initial?.groups ?? []);
@@ -374,7 +375,8 @@ export default function HomeMarket({ initial = null }: { initial?: HomeInitial |
   }
   const postageGroups = [...basketItems.filter((product) => cart[product.id]).reduce((groups, product) => {
     const key = product.seller_id || "shop";
-    const current = groups.get(key) ?? { name: product.seller_name || "GrandmasterTCG", cards: [] as ParcelCard[] };
+    const current = groups.get(key) ?? { name: product.seller_name || "GrandmasterTCG", cards: [] as ParcelCard[], cardPence: 0 };
+    current.cardPence += product.price_pence * (cart[product.id] || 0);
     current.cards.push({
       postageSize: product.postage_size,
       quantity: cart[product.id] || 0,
@@ -384,10 +386,11 @@ export default function HomeMarket({ initial = null }: { initial?: HomeInitial |
     });
     groups.set(key, current);
     return groups;
-  }, new Map<string, { name: string; cards: ParcelCard[] }>()).values()].map((group) => {
+  }, new Map<string, { name: string; cards: ParcelCard[]; cardPence: number }>()).values()].map((group) => {
     const quote = parcelQuote(group.cards);
-    return { name: group.name, label: quote.label, pence: quote.pence };
+    return { name: group.name, label: quote.label, pence: quote.pence, cardPence: group.cardPence };
   });
+  const belowMinimum = minimumCardPence > 0 ? postageGroups.filter((group) => group.cardPence < minimumCardPence) : [];
   const postage = postageGroups.reduce((sum, group) => sum + group.pence, 0);
   const overCover = [...basketItems.filter((product) => cart[product.id]).reduce((groups, product) => {
     const key = product.seller_id || "shop";
@@ -1172,6 +1175,10 @@ export default function HomeMarket({ initial = null }: { initial?: HomeInitial |
                     <p>Your basket stays as it is until you use the new one. Checkout checks the listings again before payment. Nothing is reserved or bought here.</p>
                   </div>
                 )}
+                {minimumCardPence > 0 && <p className="mk-fine">{minimumBeforePurchase(minimumCardPence)}</p>}
+                {belowMinimum.map((group) => (
+                  <p className="mk-checkout-error" role="alert" key={group.name}>{group.name}&apos;s cards come to {gbp(group.cardPence)} before postage. Add more from {group.name}, or remove that seller, before checkout.</p>
+                ))}
                 <PostageRates />
                 <p className="mk-fine">Each seller is one parcel, charged once. Up to 7 raw cards stay a Large Letter. An 8th raw card, a 3rd graded card, or a thicker mix moves the parcel to a Small Parcel. Cards of £75 or under go by Royal Mail Tracked 48. Packaging is not included. A seller’s cards over £75 are sent Special Delivery by 1pm instead, with cover up to £750. GrandmasterTCG keeps {gbp(fee)} from the cards. That is 3.5% of the basket, once, and never more than £150. The seller also pays the card processing fee. The seller must add tracking within 5 days. Sellers are paid an hour after you confirm the tracked parcel arrived, or {DELIVERY_PAYOUT_DAYS} days after the courier shows it delivered, unless you dispute or request a refund. A member can be bought only after Stripe has confirmed their identity and bank account. A seller’s cards over £500 in one parcel also need the shop to approve that payout, and approval still waits for the same timer. One seller’s cards cannot add up to more than £2,500, because that is the most the postage cover pays. A missing delivery scan does not pay the seller. You can undo that confirmation for an hour.</p>
                 {(checkoutError || ownInBasket.length > 0) && (
@@ -1181,8 +1188,8 @@ export default function HomeMarket({ initial = null }: { initial?: HomeInitial |
                       : `You cannot buy these cards you listed: ${ownInBasket.map((product) => product.name).join("; ")}.`)}
                   </p>
                 )}
-                <button className="mk-checkout" disabled={busy || !sellersReady || overCover || ownInBasket.length > 0 || (plan !== null && !plan.payable)} onClick={checkout}>
-                  {busy ? "Starting checkout…" : overCover ? "Over the £2,500 cover" : ownInBasket.length > 0 ? "Remove your own listings" : plan !== null && !plan.payable ? "Current basket cannot be checked out" : sellersReady ? "Secure checkout" : "Loading seller details…"}
+                <button className="mk-checkout" disabled={busy || !sellersReady || overCover || ownInBasket.length > 0 || belowMinimum.length > 0 || (plan !== null && !plan.payable)} onClick={checkout}>
+                  {busy ? "Starting checkout…" : belowMinimum.length > 0 ? "Below the seller minimum" : overCover ? "Over the £2,500 cover" : ownInBasket.length > 0 ? "Remove your own listings" : plan !== null && !plan.payable ? "Current basket cannot be checked out" : sellersReady ? "Secure checkout" : "Loading seller details…"}
                 </button>
                 <p className="mk-fine">Sign in to check out. Stripe collects the UK shipping address. A business seller, including GrandmasterTCG, can be cancelled for 14 days after the parcel arrives. A private seller is not covered by that right. The card still has to match the listing. Paying the seller does not remove a legal right. Email orders@grandmastertcg.co.uk after a payout.</p>
               </>

@@ -9,7 +9,9 @@ import { saleCondition } from "@/lib/catalog";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { sellerPayoutsReady } from "@/lib/seller-payout";
 import { holdCount } from "@/lib/offer-store";
+import { minimumOrderMessage } from "@/lib/loss-prevention";
 import { acceptedCheckout, offerPaymentError, offerStorageMissing } from "@/lib/offers";
+import { readMinimumOrder } from "@/lib/shop-settings";
 
 export async function POST(req: NextRequest) {
   let releaseOffer: string | null = null;
@@ -144,10 +146,14 @@ export async function POST(req: NextRequest) {
       current.cards.push({ postageSize: item.postageSize, quantity: item.quantity, unitPricePence: item.price_data.unit_amount, graded: item.graded, cardsInListing: item.cardsInListing });
       postageGroups.set(item.sellerKey, current);
     }
+    const minimum = await readMinimumOrder();
     for (const group of postageGroups.values()) {
       const cards = group.cards.reduce((sum, card) => sum + card.unitPricePence * card.quantity, 0);
       if (cards > MAX_CARD_PENCE) {
         return NextResponse.json({ error: `${group.sellerName}: ${MAX_CARD_MESSAGE}` }, { status: 400 });
+      }
+      if (minimum.enabled && cards < minimum.minimumPence) {
+        return NextResponse.json({ error: minimumOrderMessage(group.sellerName, cards, minimum.minimumPence) }, { status: 400 });
       }
     }
     const postageItems = [...postageGroups.values()].map((group) => {

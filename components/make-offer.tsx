@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase-browser";
 
-export function MakeOffer({ listingId, askingLabel }: { listingId: string; askingLabel: string }) {
+export function MakeOffer({ listingId, askingLabel, minimumNotice = "" }: { listingId: string; askingLabel: string; minimumNotice?: string }) {
   const [enabled, setEnabled] = useState(false);
   const [own, setOwn] = useState(false);
   const [token, setToken] = useState("");
@@ -67,6 +67,7 @@ export function MakeOffer({ listingId, askingLabel }: { listingId: string; askin
     <form className="offer-box" onSubmit={submit}>
       <h2>Make an offer</h2>
       <p>The asking price is {askingLabel}. An offer is one price for one copy.</p>
+      {minimumNotice ? <p>{minimumNotice}</p> : null}
       <label>
         Your offer (£)
         <input value={amount} onChange={(event) => setAmount(event.target.value)} inputMode="decimal" autoComplete="off" required />

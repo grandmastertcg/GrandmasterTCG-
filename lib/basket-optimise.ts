@@ -18,6 +18,8 @@ export type BasketPreferences = {
   goal?: BasketGoal;
   minimumCondition?: string | null;
   preferredSellerIds?: string[];
+  /** Cards from one seller, excluding postage. Zero or missing leaves the basket unchanged. */
+  minimumCardPence?: number | null;
 };
 
 export type RequestedCard = {
@@ -286,8 +288,18 @@ function preferredUnits(lines: OptimiseOffer[], preferred: Set<string>) {
   return lines.reduce((sum, line) => sum + (preferred.has(line.sellerId) ? line.quantity : 0), 0);
 }
 
-function better(candidate: OptimiseOffer[], current: OptimiseOffer[] | null, goal: BasketGoal, preferred: Set<string>) {
-  if (!sellerCardsWithinCover(candidate)) return false;
+function meetsSellerMinimum(lines: OptimiseOffer[], minimumCardPence: number | null | undefined) {
+  if (minimumCardPence == null || minimumCardPence <= 0) return true;
+  const totals = new Map<string, number>();
+  for (const line of lines) {
+    const key = line.sellerId || "shop";
+    totals.set(key, (totals.get(key) ?? 0) + line.unitPricePence * line.quantity);
+  }
+  return [...totals.values()].every((pence) => pence >= minimumCardPence);
+}
+
+function better(candidate: OptimiseOffer[], current: OptimiseOffer[] | null, goal: BasketGoal, preferred: Set<string>, minimumCardPence: number | null | undefined) {
+  if (!sellerCardsWithinCover(candidate) || !meetsSellerMinimum(candidate, minimumCardPence)) return false;
   if (!current) return true;
   const nextQuote = quoteLines(candidate);
   const currentQuote = quoteLines(current);
@@ -363,6 +375,7 @@ function toItems(lines: OptimiseOffer[], demands: OptimiseDemand[], choice: numb
 export function optimiseDemands(demands: OptimiseDemand[], preferences: BasketPreferences = {}): OptimisePlan | null {
   if (demands.length === 0) return null;
   const goal = preferences.goal === "deliveries" ? "deliveries" : "cost";
+  const minimumCardPence = preferences.minimumCardPence ?? null;
   const preferred = new Set(preferences.preferredSellerIds ?? []);
   const currentSellerIds = new Set(demands.flatMap((demand) => {
     const current = demand.offers.find((offer) => offer.productId === demand.currentProductId);
@@ -385,7 +398,7 @@ export function optimiseDemands(demands: OptimiseDemand[], preferences: BasketPr
   let nodeCapHit = false;
 
   function consider(lines: OptimiseOffer[], choice: number[] | null) {
-    if (!better(lines, best.lines, goal, preferred)) return;
+    if (!better(lines, best.lines, goal, preferred, minimumCardPence)) return;
     best.lines = lines.map((line) => ({ ...line }));
     best.choice = choice ? choice.slice() : null;
   }
@@ -447,7 +460,7 @@ export function optimiseDemands(demands: OptimiseDemand[], preferences: BasketPr
           if (!lines) continue;
           for (const line of lines) line.replacesProductId = demand.currentProductId;
           const candidate = [...rest, ...lines];
-          if (better(candidate, working.length ? working : null, goal, preferred)) {
+          if (better(candidate, working.length ? working : null, goal, preferred, minimumCardPence)) {
             working = candidate;
             consider(candidate, null);
             moved = true;

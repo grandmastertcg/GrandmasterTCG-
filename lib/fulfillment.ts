@@ -1,6 +1,9 @@
 import { linkedAfterRestore, linkedAfterSale } from "@/lib/collection";
 import { DELIVERY_PAYOUT_DAYS, PAYOUT_REVIEW_PENCE, commissionOnBasket, splitCommission } from "@/lib/commission";
 import { ensureSellerBankDebit, sellerOwedPence, sellerPayoutsReady, setSellerOwedPence } from "@/lib/seller-payout";
+import { chargebackRepaidKey, disputeFeeDebtKey, payoutDeductionKey, reversalDebtKey, sellerDebtBalance } from "@/lib/seller-debt";
+import { commitSellerDebt } from "@/lib/seller-debt-store";
+import { recordedSellerDebt } from "@/lib/shop-settings";
 import { sendArrivalEmail, sendDeliveredEmail, sendPaidEmail, sendSaleEmails, sendUnpostedRefundEmail } from "@/lib/mail";
 import { gbp, saleCondition } from "@/lib/catalog";
 import { saleFacts } from "@/lib/price-history";
@@ -311,7 +314,7 @@ export async function paySeller(shipmentId: string) {
   const { data: order } = await db.from("orders").select("charge_id").eq("id", shipment.order_id).maybeSingle();
   if (!order?.charge_id) throw new Error("The card payment is not ready to transfer yet.");
 
-  const owed = await sellerOwedPence(account.stripe_account_id);
+  const owed = sellerDebtBalance(await sellerOwedPence(account.stripe_account_id), await recordedSellerDebt(current.seller_id));
   const { taken, payout } = debtDeduction(current.proceeds_pence, owed);
   if (payout <= 0) {
     const { data: covered } = await db.from("shipments").update({
@@ -320,7 +323,17 @@ export async function paySeller(shipmentId: string) {
       payout_error: "This payout repaid a refund or chargeback that Stripe could not take back."
     }).eq("id", current.id).is("transfer_id", null).select("id").maybeSingle();
     if (covered) {
-      await setSellerOwedPence(account.stripe_account_id, owed - taken);
+      if (taken > 0) {
+        await commitSellerDebt({
+          userId: current.seller_id,
+          stripeAccountId: account.stripe_account_id,
+          shipmentId: current.id,
+          kind: "payout_deduction",
+          amountPence: -taken,
+          eventKey: payoutDeductionKey(current.id, taken),
+          note: "Taken from a later payout."
+        });
+      }
       await sendPaidEmail(current.id, 0);
     }
     return;
@@ -340,7 +353,17 @@ export async function paySeller(shipmentId: string) {
     payout_error: taken > 0 ? `${gbp(taken)} of this payout repaid an earlier refund or chargeback.` : null
   }).eq("id", current.id).is("transfer_id", null).select("id").maybeSingle();
   if (!paid) return;
-  if (taken > 0) await setSellerOwedPence(account.stripe_account_id, owed - taken);
+  if (taken > 0) {
+    await commitSellerDebt({
+      userId: current.seller_id,
+      stripeAccountId: account.stripe_account_id,
+      shipmentId: current.id,
+      kind: "payout_deduction",
+      amountPence: -taken,
+      eventKey: payoutDeductionKey(current.id, taken),
+      note: "Taken from a later payout."
+    });
+  }
   await sendPaidEmail(current.id, payout);
 }
 
@@ -377,14 +400,25 @@ function replaceFeeNote(payoutError: string | null | undefined, shipmentId: stri
 
 async function rememberUncollected(transferId: string, shipmentId: string, amount: number) {
   const db = supabaseAdmin();
-  const { data: shipment } = await db.from("shipments").select("payout_error").eq("id", shipmentId).maybeSingle();
+  const { data: shipment } = await db.from("shipments").select("seller_id,payout_error").eq("id", shipmentId).maybeSingle();
   const marker = sellerDebtMarker(shipmentId, amount);
   if (shipment?.payout_error?.includes(marker)) return;
   const transfer = await stripeClient().transfers.retrieve(transferId);
   const accountId = typeof transfer.destination === "string" ? transfer.destination : transfer.destination?.id;
   if (!accountId) throw new Error("The seller payout account is missing.");
-  const owed = await sellerOwedPence(accountId);
-  await setSellerOwedPence(accountId, owed + amount);
+  if (shipment?.seller_id) {
+    await commitSellerDebt({
+      userId: shipment.seller_id,
+      stripeAccountId: accountId,
+      shipmentId,
+      kind: "reversal_failed",
+      amountPence: amount,
+      eventKey: reversalDebtKey(shipmentId, amount),
+      note: "Stripe could not reverse this transfer. It stays on the seller account."
+    });
+  } else {
+    await setSellerOwedPence(accountId, (await sellerOwedPence(accountId)) + amount);
+  }
   await db.from("shipments").update({
     payout_error: replaceFeeNote(`${marker} Stripe could not take this payout back. It comes off the next payout.`, shipmentId, recordedFee(shipment?.payout_error, shipmentId))
   }).eq("id", shipmentId);
@@ -417,9 +451,18 @@ async function setShipmentFeeDebt(shipment: { id: string; seller_id: string; pay
   const db = supabaseAdmin();
   const { data: account } = await db.from("seller_payout_accounts").select("stripe_account_id").eq("user_id", shipment.seller_id).maybeSingle();
   if (!account?.stripe_account_id) throw new Error("The seller payout account is missing.");
-  const owed = await sellerOwedPence(account.stripe_account_id);
   const delta = nextFee - previous;
-  await setSellerOwedPence(account.stripe_account_id, delta >= 0 ? owed + delta : Math.max(0, owed + delta));
+  if (delta !== 0) {
+    await commitSellerDebt({
+      userId: shipment.seller_id,
+      stripeAccountId: account.stripe_account_id,
+      shipmentId: shipment.id,
+      kind: "dispute_fee",
+      amountPence: delta,
+      eventKey: disputeFeeDebtKey(shipment.id, nextFee),
+      note: "Stripe's dispute fee stays on the seller account."
+    });
+  }
   const { error } = await db.from("shipments").update({
     payout_error: replaceFeeNote(shipment.payout_error, shipment.id, nextFee)
   }).eq("id", shipment.id);
@@ -477,8 +520,15 @@ export async function repayChargeback(chargeId: string, disputeId: string) {
     if (owedMatch && shipment.seller_id) {
       const { data: account } = await db.from("seller_payout_accounts").select("stripe_account_id").eq("user_id", shipment.seller_id).maybeSingle();
       if (account?.stripe_account_id) {
-        const owed = await sellerOwedPence(account.stripe_account_id);
-        await setSellerOwedPence(account.stripe_account_id, Math.max(0, owed - Number(owedMatch[1])));
+        await commitSellerDebt({
+          userId: shipment.seller_id,
+          stripeAccountId: account.stripe_account_id,
+          shipmentId: shipment.id,
+          kind: "chargeback_repaid",
+          amountPence: -Number(owedMatch[1]),
+          eventKey: chargebackRepaidKey(shipment.id, Number(owedMatch[1])),
+          note: "The chargeback repayment reduced the seller shortfall."
+        });
       }
       await db.from("shipments").update({ payout_error: feeKept }).eq("id", shipment.id);
     }
