@@ -5,6 +5,7 @@ export function ShopFrame({ children }: { children: React.ReactNode }) {
         <div className="mk-shell mk-nav">
           <a className="mk-logo" href="/"><span>G</span>Grandmaster<b>TCG</b></a>
           <a className="mk-account" href="/">Market</a>
+          <a className="mk-basket-btn" href="/?basket=open">Basket</a>
         </div>
       </header>
       <main className="mk-shell mk-main">{children}</main>

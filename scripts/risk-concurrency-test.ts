@@ -60,14 +60,15 @@ async function main() {
     assert(kept === 1 && refused === 1, `Simultaneous orders returned ${first} and ${second}.`);
     assert(await run(database, "select coalesce(sum(tail_pence), 0) from public.risk_reservations") === "15000", "Only one of the two orders uses the budget.");
 
-    assert(await run(database, reserve(seller, 2000, 2000, 4000, 5000, 0, 200000)) === "seller", "A second order cannot pass the seller’s open-card limit.");
-    const sellerCards = Number(await run(database, `select coalesce(sum(card_pence), 0) from public.risk_reservations where seller_id = '${seller}'`));
+    const winner = first === "ok" ? seller : other;
+    assert(await run(database, reserve(winner, 2000, 2000, 4000, 5000, 0, 200000)) === "seller", "A second order cannot pass the seller’s open-card limit.");
+    const sellerCards = Number(await run(database, `select coalesce(sum(card_pence), 0) from public.risk_reservations where seller_id = '${winner}'`));
     assert(sellerCards === 5000, "The refused order did not add another reservation.");
 
-    await run(database, `select public.apply_seller_debt('${seller}'::uuid, 'reversal_failed:parcel-1:2600', 'reversal_failed', 2600, null, null, 'test')`);
+    await run(database, `select public.apply_seller_debt('${winner}'::uuid, 'reversal_failed:parcel-1:2600', 'reversal_failed', 2600, null, null, 'test')`);
     await run(database, `${root}/supabase/risk-controls-rollback.sql`, true);
     assert(await run(database, "select risk_controls_enabled::text from public.shop_settings where id = 1") === "false", "Rollback turns the risk control off.");
-    assert(await run(database, `select owed_pence from public.seller_recovery where user_id = '${seller}'`) === "2600", "Rollback does not delete seller debt.");
+    assert(await run(database, `select owed_pence from public.seller_recovery where user_id = '${winner}'`) === "2600", "Rollback does not delete seller debt.");
     assert(await run(database, "select to_regclass('public.seller_debt_events')::text") === "seller_debt_events", "Rollback does not drop the debt history.");
     assert(await run(database, "select has_function_privilege('anon', 'public.risk_reserve(jsonb, integer, integer)', 'execute')") === "f", "Buyers cannot call the reservation function.");
     assert(await run(database, "select has_function_privilege('service_role', 'public.risk_reserve(jsonb, integer, integer)', 'execute')") === "t", "The shop service can call the reservation function.");

@@ -1,4 +1,6 @@
-import { groupListings, listingMatches, marketTokens, readMarketFilters, type MarketOffer } from "../lib/market-query";
+import { displayCardName } from "../lib/card-display";
+import { marketLanguages } from "../lib/catalog";
+import { groupListings, laneLabel, listingMatches, marketTokens, readMarketFilters, type MarketOffer } from "../lib/market-query";
 
 function assert(condition: unknown, message: string) {
   if (!condition) throw new Error(message);
@@ -34,4 +36,7 @@ assert(groups.length === 3, "The same catalogue card groups together, and a manu
 assert(groups.some((group) => group.listings === 2 && group.low === 120 && group.sellers === 2), "The grouped card uses the lowest price and both sellers.");
 assert(groups.some((group) => group.key.startsWith("listing:")), "A manually entered listing keeps its own result.");
 assert(!groups.some((group) => group.product.language === "Japanese" && group.listings > 1), "A different language is not folded into the English card.");
+assert(displayCardName({ name: "Ethan's Adventure 165/182 Uncommon Destined Rivals Pokemon Near Mint", set_name: "Destined Rivals", card_number: "165/182", rarity: "Uncommon", game: "Pokémon", condition: "Near Mint" }) === "Ethan's Adventure", "A displayed title drops the set, number, rarity, game and condition without changing the stored name.");
+assert(laneLabel("sports") === "Sports cards" && laneLabel("sealed") === "Sealed products", "Filter chips use the names buyers see.");
+assert(marketLanguages("All games").includes("English") && marketLanguages("All games").includes("Japanese"), "A language can be chosen before a game.");
 console.log("market query checks passed");

@@ -136,6 +136,15 @@ export function languagesFor(game: string) {
   return GAME_LANGUAGES[game as keyof typeof GAME_LANGUAGES] ?? [];
 }
 
+/** Languages a buyer can filter, including when no game is selected. */
+export function marketLanguages(game: string) {
+  const specific = languagesFor(game);
+  if (specific.length > 0) return specific;
+  const values = new Set<string>();
+  for (const list of Object.values(GAME_LANGUAGES)) for (const language of list) values.add(language);
+  return [...values].sort((a, b) => (a === "English" ? -1 : b === "English" ? 1 : a.localeCompare(b, "en")));
+}
+
 export function setMatchesLanguage(name: string, language: string, languages: readonly string[]) {
   if (!language || language === "Any language" || languages.length <= 1) return true;
   const marked = languages.find((item) => item !== "English" && name.includes(` (${item})`));

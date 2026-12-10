@@ -69,6 +69,14 @@ export type MarketGroup = {
 const SORTS = new Set<MarketSort>(["relevance", "price-asc", "price-desc", "newest", "name", "stock"]);
 const LANES = new Set<MarketLane>(["all", "singles", "graded", "sealed", "sports"]);
 
+export function laneLabel(lane: MarketLane) {
+  if (lane === "singles") return "Singles";
+  if (lane === "graded") return "Graded cards";
+  if (lane === "sealed") return "Sealed products";
+  if (lane === "sports") return "Sports cards";
+  return "All listings";
+}
+
 export function defaultMarketFilters(): MarketFilters {
   return {
     q: "",

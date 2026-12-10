@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CONDITIONS, GAMES, POKEMON_NOTES, SALE_CONDITIONS, cardLanguage, gameHue, gameLabel, gbp, languagesFor, saleCondition, setMatchesLanguage, type Product } from "@/lib/catalog";
+import { CONDITIONS, GAMES, POKEMON_NOTES, SALE_CONDITIONS, cardLanguage, gameHue, gameLabel, gbp, languagesFor, marketLanguages, saleCondition, setMatchesLanguage, type Product } from "@/lib/catalog";
+import { displayCardName } from "@/lib/card-display";
 import { COMPANY_STATEMENT, REGISTERED_OFFICE_NOTE } from "@/lib/company";
 import { RarityBadge } from "@/components/rarity-control";
+import { PhotoZoom } from "@/components/photo-zoom";
 import { RARITY_LIMIT, rarityOptions } from "@/lib/rarities";
 import { DELIVERY_PAYOUT_DAYS, commissionOnBasket, MAX_CARD_PENCE } from "@/lib/commission";
 import { PostageRates } from "@/components/postage-rates";
@@ -12,6 +14,7 @@ import {
   SPORTS_GAMES,
   defaultMarketFilters,
   filtersAreHome,
+  laneLabel,
   readMarketFilters,
   writeMarketFilters,
   type MarketFilters,
@@ -72,6 +75,8 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
   const [gamesOpen, setGamesOpen] = useState(false);
   const [view, setView] = useState<"list" | "grid">("list");
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [rarityOpen, setRarityOpen] = useState(false);
+  const [rarityQuery, setRarityQuery] = useState("");
   const [cart, setCart] = useState<Record<string, number>>({});
   const [cartReady, setCartReady] = useState(false);
   const [basketOpen, setBasketOpen] = useState(false);
@@ -252,6 +257,10 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
   }, [cart, cartReady]);
 
   useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("basket") === "open") setBasketOpen(true);
+  }, []);
+
+  useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") {
         setSelectedId(null);
@@ -338,7 +347,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
   }, [selectedId]);
 
   const sets = useMemo(() => {
-    const languages = languagesFor(game);
+    const languages = marketLanguages(game);
     const known = (setsReady ? knownSets : []).filter((name) => setMatchesLanguage(name, language, languages));
     const values = new Set([...known, ...facetSets].filter((value): value is string => Boolean(value)));
     return ["Any set", ...Array.from(values).sort((a, b) => a.localeCompare(b, "en"))];
@@ -654,135 +663,158 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
         {notice && <p className="mk-notice" role="status">{notice}</p>}
 
         <section className="mk-hero">
-          <p className="mk-kicker">UK trading card marketplace</p>
-          <h1>Collect More. Sell Smarter.</h1>
-          <p>GrandmasterTCG is a UK marketplace for Pokémon, Magic: The Gathering, Yu-Gi-Oh!, One Piece, Disney Lorcana, sports cards, graded cards and sealed products. Compare a real listing’s condition, price and seller, then check out in pounds. A free account is enough to buy or list a card.</p>
+          <div className="mk-hero-grid">
+            <div>
+              <p className="mk-kicker">UK trading card marketplace</p>
+              <h1>Collect More. Sell Smarter.</h1>
+              <p>Compare a real listing’s condition, price and seller, then check out in pounds.</p>
+              <label className="mk-search mk-search-hero">
+                <span className="sr">Search cards, sets or collector numbers</span>
+                <svg className="mk-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M16 16l5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+                <input
+                  value={qInput}
+                  onChange={(event) => setQInput(event.target.value)}
+                  placeholder="Search cards, sets or collector numbers"
+                  aria-controls={suggestions.length > 0 && qInput.trim().length >= 2 ? "search-suggestions" : undefined}
+                  aria-autocomplete="list"
+                />
+              </label>
+              {suggestions.length > 0 && qInput.trim().length >= 2 && (
+                <ul id="search-suggestions" className="mk-suggest" role="listbox" aria-label="Search suggestions">
+                  {suggestions.map((name) => (
+                    <li key={name} role="option">
+                      <button type="button" onClick={() => { setQInput(name); setFilters((current) => ({ ...current, q: name, page: 1 })); }}>{name}</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="mk-hero-actions">
+                <a className="mk-cta" href="#market">Buy cards</a>
+                <a className="mk-cta mk-cta-gold" href={userId ? "/account" : "/signup"}>Start selling</a>
+              </div>
+            </div>
+            <HeroStage photo={recent[0]} onOpen={recent[0] ? () => openListing(recent[0].id) : undefined} />
+          </div>
+          {homeBrowse && (
+            <nav className="mk-categories" aria-label="Card games">
+              {FEATURED_GAMES.map((item) => (
+                <button key={item} type="button" onClick={() => chooseGame(item)}>
+                  <i className={`mk-cat-mark is-${gameHue(item)}`} aria-hidden="true" />
+                  <strong>{gameLabel(item)}</strong>
+                  <span>Browse listings</span>
+                </button>
+              ))}
+              <button type="button" onClick={() => chooseLane("sports")}>
+                <i className="mk-cat-mark" aria-hidden="true" />
+                <strong>Sports cards</strong>
+                <span>Browse listings</span>
+              </button>
+              <button type="button" onClick={() => chooseLane("graded")}>
+                <i className="mk-cat-mark" aria-hidden="true" />
+                <strong>Graded cards</strong>
+                <span>Browse listings</span>
+              </button>
+              {sealedListings.length > 0 && (
+                <button type="button" onClick={() => chooseLane("sealed")}>
+                  <i className="mk-cat-mark" aria-hidden="true" />
+                  <strong>Sealed products</strong>
+                  <span>{sealedListings.length === 1 ? "1 listing" : `${sealedListings.length} listings`}</span>
+                </button>
+              )}
+            </nav>
+          )}
+          <ul className="mk-trust">
+            <li>
+              <strong>Buyer protection</strong>
+              <span>Tracking within 5 days, or you are refunded. A business sale can be cancelled for 14 days after the parcel arrives.</span>
+            </li>
+            <li>
+              <strong>UK marketplace</strong>
+              <span>Prices in pounds. Postage is charged once for each seller.</span>
+            </li>
+            <li>
+              <strong>3.5% commission</strong>
+              <span>3.5% of the card price, capped at £150. It is not added on top.</span>
+            </li>
+          </ul>
           {initial?.browse.length ? (
             <nav className="mk-browse" aria-label="Games in stock">
               {initial.browse.map((game) => <a key={game.href} href={game.href}>{game.name}</a>)}
               {initial.browse.flatMap((game) => game.sets.map((set) => <a key={set.href} href={set.href}>{set.name}</a>))}
             </nav>
           ) : null}
-          <label className="mk-search mk-search-hero">
-            <span className="sr">Search cards, sets or collector numbers</span>
-            <input
-              value={qInput}
-              onChange={(event) => setQInput(event.target.value)}
-              placeholder="Search cards, sets or collector numbers"
-              aria-controls={suggestions.length > 0 && qInput.trim().length >= 2 ? "search-suggestions" : undefined}
-              aria-autocomplete="list"
-            />
-          </label>
-          {suggestions.length > 0 && qInput.trim().length >= 2 && (
-            <ul id="search-suggestions" className="mk-suggest" role="listbox" aria-label="Search suggestions">
-              {suggestions.map((name) => (
-                <li key={name} role="option">
-                  <button type="button" onClick={() => { setQInput(name); setFilters((current) => ({ ...current, q: name, page: 1 })); }}>{name}</button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <div className="mk-hero-actions">
-            <a className="mk-cta" href="#market">Buy cards</a>
-            <a className="mk-cta mk-cta-gold" href={userId ? "/account" : "/signup"}>Start selling</a>
-          </div>
-          <ul className="mk-trust">
-            <li>
-              <strong>Buyer protection</strong>
-              <span>The seller has 5 days to add tracking, or you are refunded. A business sale can be cancelled for 14 days after the parcel arrives. A private sale still has to match the listing.</span>
-            </li>
-            <li>
-              <strong>UK marketplace</strong>
-              <span>Prices are in pounds. Checkout collects a UK shipping address, and postage is charged once for each seller.</span>
-            </li>
-            <li>
-              <strong>3.5% seller fee</strong>
-              <span>The shop keeps 3.5% of the card prices, and never more than £150. That fee is not added on top of the price you pay.</span>
-            </li>
-          </ul>
         </section>
 
         {homeBrowse && recent.length > 0 && (
-          <section className="mk-rail" aria-label="Recently listed">
-            <h2>Recently listed</h2>
-            <div className="mk-rail-row">
-              {recent.map((product) => (
-                <button key={product.id} type="button" onClick={() => openListing(product.id)}>
-                  <CardFace product={product} />
-                  <strong>{product.name}</strong>
-                  <span>{[product.set_name, gameLabel(product.game)].filter(Boolean).join(" · ")}</span>
-                  <b>{gbp(product.price_pence)}</b>
-                </button>
-              ))}
-            </div>
-          </section>
+          <Rail title="Recently listed">
+            {recent.map((product) => (
+              <button key={product.id} type="button" onClick={() => openListing(product.id)}>
+                <CardFace product={product} />
+                <strong>{product.name}</strong>
+                <span>{[product.set_name, gameLabel(product.game)].filter(Boolean).join(" · ")}</span>
+                <b>{gbp(product.price_pence)}</b>
+              </button>
+            ))}
+          </Rail>
         )}
 
         {homeBrowse && popularSets.length > 0 && (
-          <section className="mk-rail" aria-label="Popular sets">
-            <h2>Popular sets</h2>
-            <div className="mk-rail-row">
-              {popularSets.map((item) => (
-                <button key={`${item.game}-${item.name}`} type="button" onClick={() => patchFilters({ game: item.game, setName: item.name, lane: "all" })}>
-                  <strong>{item.name}</strong>
-                  <span>{gameLabel(item.game)}</span>
-                  <b>{item.count === 1 ? "1 listing" : `${item.count} listings`}</b>
-                </button>
-              ))}
-            </div>
-          </section>
+          <Rail title="Popular sets">
+            {popularSets.map((item) => (
+              <button key={`${item.game}-${item.name}`} type="button" onClick={() => patchFilters({ game: item.game, setName: item.name, lane: "all" })}>
+                <strong>{item.name}</strong>
+                <span>{gameLabel(item.game)}</span>
+                <b>{item.count === 1 ? "1 listing" : `${item.count} listings`}</b>
+              </button>
+            ))}
+          </Rail>
         )}
 
         {homeBrowse && underFive.length > 0 && (
-          <section className="mk-rail" aria-label="Cards under five pounds">
-            <h2>Under £5</h2>
-            <div className="mk-rail-row">
-              {underFive.map((product) => (
-                <button key={product.id} type="button" onClick={() => openListing(product.id)}>
-                  <CardFace product={product} />
-                  <strong>{product.name}</strong>
-                  <span>{product.condition}</span>
-                  <b>{gbp(product.price_pence)}</b>
-                </button>
-              ))}
-            </div>
-          </section>
+          <Rail title="Under £5">
+            {underFive.map((product) => (
+              <button key={product.id} type="button" onClick={() => openListing(product.id)}>
+                <CardFace product={product} />
+                <strong>{product.name}</strong>
+                <span>{product.condition}</span>
+                <b>{gbp(product.price_pence)}</b>
+              </button>
+            ))}
+          </Rail>
         )}
 
         {homeBrowse && sealedListings.length > 0 && (
-          <section className="mk-rail" aria-label="Sealed products">
-            <h2>Sealed products</h2>
-            <div className="mk-rail-row">
-              {sealedListings.slice(0, 8).map((product) => (
-                <button key={product.id} type="button" onClick={() => openListing(product.id)}>
-                  <CardFace product={product} />
-                  <strong>{product.name}</strong>
-                  <span>{[product.set_name, gameLabel(product.game)].filter(Boolean).join(" · ")}</span>
-                  <b>{gbp(product.price_pence)}</b>
-                </button>
-              ))}
-            </div>
-          </section>
+          <Rail title="Sealed products">
+            {sealedListings.slice(0, 8).map((product) => (
+              <button key={product.id} type="button" onClick={() => openListing(product.id)}>
+                <CardFace product={product} />
+                <strong>{product.name}</strong>
+                <span>{[product.set_name, gameLabel(product.game)].filter(Boolean).join(" · ")}</span>
+                <b>{gbp(product.price_pence)}</b>
+              </button>
+            ))}
+          </Rail>
         )}
 
         <div className="mk-layout">
+          {filtersOpen ? <button type="button" className="mk-filter-scrim" aria-label="Close filters" onClick={() => setFiltersOpen(false)} /> : null}
           <aside className={filtersOpen ? "mk-filters is-open" : "mk-filters"}>
             <div className="mk-filter-head">
               <h2>Filters</h2>
               <button onClick={resetFilters}>Reset</button>
             </div>
-            {languagesFor(game).length > 1 && (
+            {marketLanguages(game).length > 0 && (
               <label>
                 Language
                 <select value={language} onChange={(event) => {
                   const next = event.target.value;
                   patchFilters({
                     language: next,
-                    setName: setName !== "Any set" && !setMatchesLanguage(setName, next, languagesFor(game)) ? "Any set" : setName
+                    setName: setName !== "Any set" && !setMatchesLanguage(setName, next, marketLanguages(game)) ? "Any set" : setName
                   });
                 }}>
                   <option>Any language</option>
-                  {languagesFor(game).map((item) => <option key={item}>{item}</option>)}
+                  {marketLanguages(game).map((item) => <option key={item}>{item}</option>)}
                 </select>
               </label>
             )}
@@ -798,24 +830,36 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
                 {sets.map((item) => <option key={item}>{item}</option>)}
               </select>
             </label>
-            <fieldset className="rarity-filter">
-              <legend>Rarity</legend>
-              <div>
-                {rarityChoices.map((item) => (
-                  <label key={item}>
-                    <input
-                      type="checkbox"
-                      checked={chosenRarities.includes(item)}
-                      onChange={() => {
-                        const next = chosenRarities.includes(item) ? chosenRarities.filter((value) => value !== item) : [...chosenRarities, item].slice(0, RARITY_LIMIT);
-                        patchFilters({ rarity: next.length ? next.join("|") : "Any rarity" });
-                      }}
-                    />
-                    <span>{item}</span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
+            <div className="rarity-picker rarity-filter">
+              <button type="button" aria-expanded={rarityOpen} onClick={() => setRarityOpen((open) => !open)}>
+                Rarity{chosenRarities.length ? ` (${chosenRarities.length})` : ""}
+              </button>
+              {rarityOpen ? (
+                <>
+                  <input type="search" value={rarityQuery} placeholder="Search rarities" aria-label="Search rarities" onChange={(event) => setRarityQuery(event.target.value)} />
+                  <div className="rarity-options">
+                    {(() => {
+                      const query = rarityQuery.trim().toLowerCase();
+                      const matched = rarityChoices.filter((item) => item.toLowerCase().includes(query));
+                      return [...matched.filter((item) => chosenRarities.includes(item)), ...matched.filter((item) => !chosenRarities.includes(item))].slice(0, 12);
+                    })().map((item) => (
+                      <label key={item}>
+                        <input
+                          type="checkbox"
+                          checked={chosenRarities.includes(item)}
+                          onChange={() => {
+                            const next = chosenRarities.includes(item) ? chosenRarities.filter((value) => value !== item) : [...chosenRarities, item].slice(0, RARITY_LIMIT);
+                            patchFilters({ rarity: next.length ? next.join("|") : "Any rarity" });
+                          }}
+                        />
+                        <span>{item}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <p className="mk-fine">Choose up to {RARITY_LIMIT}. {rarityChoices.length} rarities match this game.</p>
+                </>
+              ) : null}
+            </div>
             <label>
               Product type
               <select value={productType} onChange={(event) => patchFilters({ productType: event.target.value })}>
@@ -893,12 +937,19 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
             </div>
             {!filtersAreHome(filters) && (
               <div className="mk-suggest" aria-label="Active filters">
-                {filters.q ? <button type="button" onClick={() => { setQInput(""); patchFilters({ q: "" }); }}>{filters.q} ×</button> : null}
+                {filters.q ? <button type="button" onClick={() => { setQInput(""); patchFilters({ q: "" }); }}>Search: {filters.q} ×</button> : null}
                 {filters.game !== "All games" ? <button type="button" onClick={() => patchFilters({ game: "All games" })}>{filters.game} ×</button> : null}
-                {filters.lane !== "all" ? <button type="button" onClick={() => patchFilters({ lane: "all" })}>{filters.lane} ×</button> : null}
+                {filters.lane !== "all" ? <button type="button" onClick={() => patchFilters({ lane: "all" })}>{laneLabel(filters.lane)} ×</button> : null}
+                {filters.productType !== "Any type" ? <button type="button" onClick={() => patchFilters({ productType: "Any type" })}>{filters.productType} ×</button> : null}
                 {filters.language !== "Any language" ? <button type="button" onClick={() => patchFilters({ language: "Any language" })}>{filters.language} ×</button> : null}
                 {filters.condition !== "Any condition" ? <button type="button" onClick={() => patchFilters({ condition: "Any condition" })}>{filters.condition} ×</button> : null}
                 {filters.setName !== "Any set" ? <button type="button" onClick={() => patchFilters({ setName: "Any set" })}>{filters.setName} ×</button> : null}
+                {filters.finish ? <button type="button" onClick={() => patchFilters({ finish: "" })}>Finish: {filters.finish} ×</button> : null}
+                {filters.edition ? <button type="button" onClick={() => patchFilters({ edition: "" })}>Edition: {filters.edition} ×</button> : null}
+                {filters.grader ? <button type="button" onClick={() => patchFilters({ grader: "" })}>Grading company: {filters.grader} ×</button> : null}
+                {filters.grade ? <button type="button" onClick={() => patchFilters({ grade: "" })}>Grade: {filters.grade} ×</button> : null}
+                {filters.minPounds ? <button type="button" onClick={() => patchFilters({ minPounds: "" })}>From £{filters.minPounds} ×</button> : null}
+                {filters.maxPounds ? <button type="button" onClick={() => patchFilters({ maxPounds: "" })}>Up to £{filters.maxPounds} ×</button> : null}
                 {chosenRarities.map((item) => <button type="button" key={item} onClick={() => { const next = chosenRarities.filter((value) => value !== item); patchFilters({ rarity: next.length ? next.join("|") : "Any rarity" }); }}>{item} ×</button>)}
                 <button type="button" onClick={resetFilters}>Clear filters</button>
               </div>
@@ -925,7 +976,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
                     <div className="mk-identity">
                       <CardFace product={group.product} />
                       <div>
-                        <strong><a href={listingHref(group)} onClick={(event) => event.stopPropagation()}>{group.product.name}</a></strong>
+                        <strong><a href={listingHref(group)} onClick={(event) => event.stopPropagation()}>{displayCardName(group.product)}</a></strong>
                         <small className="mk-sub"><RarityBadge game={group.product.game} rarity={group.product.rarity} /> {[group.product.finish, group.product.edition].filter(Boolean).join(" · ") || (!group.product.rarity ? group.product.game : "")}</small>
                         <small>{group.sellers} seller{group.sellers === 1 ? "" : "s"}</small>
                       </div>
@@ -935,7 +986,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
                       <small>{[group.product.set_code, group.product.card_number].filter(Boolean).join(" · ") || group.product.game}</small>
                     </div>
                     <div>{group.sellers}</div>
-                    <div>{group.stock}</div>
+                    <div className={group.stock === 1 ? "mk-stock-low" : "mk-stock-ok"}>{group.stock === 1 ? "Only 1" : group.stock}</div>
                     <div className="mk-price">{gbp(group.low)}</div>
                     <button
                       className="mk-add"
@@ -957,10 +1008,11 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
                   <article key={group.key} className="mk-card" tabIndex={0} onClick={() => openGroup(group)} onKeyDown={(event) => { if (event.key === "Enter") openGroup(group); }}>
                     <CardFace product={group.product} large />
                     <p className="mk-game">{group.product.game}</p>
-                    <h3><a href={listingHref(group)} onClick={(event) => event.stopPropagation()}>{group.product.name}</a></h3>
-                    <p>{group.product.set_name || "Set not listed"}{group.product.card_number ? ` · ${group.product.card_number}` : ""} · {group.sellers} seller{group.sellers === 1 ? "" : "s"}</p>
+                    <h3><a href={listingHref(group)} onClick={(event) => event.stopPropagation()}>{displayCardName(group.product)}</a></h3>
+                    <ListingFacts product={group.product} />
+                    <p>{group.sellers} seller{group.sellers === 1 ? "" : "s"}</p>
                     <div>
-                      <strong>{gbp(group.low)}</strong>
+                      <strong className="mk-price">{gbp(group.low)}</strong>
                       <button className="mk-add" aria-label={group.sellers === 1 && !group.slug ? `Add ${group.product.name} to the basket` : `View ${group.product.name}`} onClick={(event) => { event.stopPropagation(); if (group.sellers === 1 && !group.slug) add(group.product); else openGroup(group); }}>{group.sellers === 1 && !group.slug ? "Add" : "View"}</button>
                     </div>
                   </article>
@@ -1021,7 +1073,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
             <button className="mk-close" onClick={() => setSelectedId(null)}>Close</button>
             <CardSides product={selected} />
             <p className="mk-game">{selected.game}</p>
-            <h2>{selected.name}</h2>
+            <h2>{displayCardName(selected)}</h2>
             <p className="mk-meta">
               {[selected.set_name, selected.card_number, selected.finish].filter(Boolean).join(" · ")} <RarityBadge game={selected.game} rarity={selected.rarity} />
             </p>
@@ -1336,20 +1388,67 @@ function accountLabelFor(user?: { email?: string | null; user_metadata?: { displ
   return "Sign in";
 }
 
+function Rail({ title, children }: { title: string; children: React.ReactNode }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  function move(direction: number) {
+    const node = scroller.current;
+    if (!node) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    node.scrollBy({ left: direction * Math.max(220, node.clientWidth * 0.8), behavior: reduce ? "auto" : "smooth" });
+  }
+  return (
+    <section className="mk-rail" aria-label={title}>
+      <div className="mk-rail-head">
+        <h2>{title}</h2>
+        <div className="mk-rail-nav">
+          <button type="button" aria-label={`Show earlier ${title}`} onClick={() => move(-1)}><span aria-hidden="true">‹</span></button>
+          <button type="button" aria-label={`Show later ${title}`} onClick={() => move(1)}><span aria-hidden="true">›</span></button>
+        </div>
+      </div>
+      <div className="mk-rail-row" ref={scroller}>{children}</div>
+    </section>
+  );
+}
+
+function ListingFacts({ product }: { product: Product }) {
+  const language = cardLanguage(product.game, product.language);
+  return (
+    <dl className="mk-facts">
+      <div><dt>Set</dt><dd>{product.set_name || "Not listed"}</dd></div>
+      <div><dt>Number</dt><dd>{product.card_number || "Not listed"}</dd></div>
+      <div><dt>Rarity</dt><dd>{product.rarity ? <RarityBadge game={product.game} rarity={product.rarity} /> : "Not listed"}</dd></div>
+      <div><dt>Finish</dt><dd>{product.finish || "Not listed"}</dd></div>
+      <div><dt>Language</dt><dd>{language || "Not listed"}</dd></div>
+      <div><dt>Condition</dt><dd>{product.condition || "Not listed"}</dd></div>
+    </dl>
+  );
+}
+
+function HeroStage({ photo, onOpen }: { photo?: Product; onOpen?: () => void }) {
+  return (
+    <aside className="mk-hero-stage">
+      <svg viewBox="0 0 360 280" aria-hidden="true">
+        <rect x="28" y="36" width="120" height="168" rx="12" fill="none" stroke="#D4AF37" strokeWidth="1.5" />
+        <rect x="168" y="58" width="120" height="168" rx="12" fill="none" stroke="#F5F5F5" strokeOpacity="0.35" strokeWidth="1.5" />
+        <path d="M48 210h280" stroke="#D4AF37" strokeOpacity="0.45" />
+        <circle cx="250" cy="48" r="18" fill="none" stroke="#22C55E" strokeWidth="1.5" />
+      </svg>
+      {photo?.image_url && onOpen ? (
+        <button type="button" className="mk-hero-photo" onClick={onOpen}>
+          <img src={photo.image_url} alt={`${photo.name}, photographed by the seller`} />
+          <span>Latest seller photograph</span>
+        </button>
+      ) : null}
+    </aside>
+  );
+}
+
 function CardSides({ product }: { product: Product }) {
   if (!product.image_url && !product.back_image_url) return <CardFace product={product} large />;
   return (
     <div className="mk-sides">
-      <figure>
-        {product.image_url ? <img className="mk-face is-large" src={product.image_url} alt={`${product.name} front`} /> : <CardFace product={product} large />}
-        <figcaption>Front</figcaption>
-      </figure>
-      {product.back_image_url && (
-        <figure>
-          <img className="mk-face is-large" src={product.back_image_url} alt={`${product.name} back`} />
-          <figcaption>Back</figcaption>
-        </figure>
-      )}
+      {product.image_url ? <PhotoZoom src={product.image_url} alt={`${product.name} front`} caption="Front" /> : <CardFace product={product} large />}
+      {product.back_image_url ? <PhotoZoom src={product.back_image_url} alt={`${product.name} back`} caption="Back" /> : null}
     </div>
   );
 }

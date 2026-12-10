@@ -2,10 +2,14 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Breadcrumbs, ShopFrame } from "@/components/shop-frame";
 import { JsonLd } from "@/components/json-ld";
-import { conditionLabel, gbp } from "@/lib/catalog";
+import { conditionLabel, gbp, saleCondition } from "@/lib/catalog";
+import { displayCardName } from "@/lib/card-display";
+import { bundleSize, parcelQuote } from "@/lib/shipping";
+import { ListingPurchase } from "@/components/listing-purchase";
 import { RarityBadge } from "@/components/rarity-control";
 import { loadListing } from "@/lib/public-market";
 import { MakeOffer } from "@/components/make-offer";
+import { PhotoZoom } from "@/components/photo-zoom";
 import { ContactSeller } from "@/components/contact-seller";
 import { minimumBeforePurchase } from "@/lib/loss-prevention";
 import { absoluteUrl, breadcrumbJsonLd, gamePath, listingCanonicalPath, listingDescription, listingPath, listingTitle, productJsonLd, setPath, socialMetadata } from "@/lib/seo";
@@ -43,11 +47,12 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
   const forSale = listing.forSale !== false && listing.stock > 0;
   const canonical = listingCanonicalPath(listing);
   const card = canonical === path ? null : canonical;
+  const shownName = displayCardName(listing);
   const crumbs = [
     { name: "Home", href: "/" },
     { name: listing.game, href: gamePath(listing.game) },
     ...(listing.set_name ? [{ name: listing.set_name, href: setPath(listing.game, listing.set_name) }] : []),
-    { name: listing.name }
+    { name: shownName }
   ];
   let minimumNotice = "";
   try {
@@ -57,7 +62,13 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
     minimumNotice = "";
   }
   const seller = listing.seller_name?.trim() || "";
-  const facts = [listing.game, listing.set_name, listing.card_number, listing.language, listing.finish, listing.edition, conditionLabel(listing.condition), listing.grader && listing.grade ? `${listing.grader} ${listing.grade}` : null].filter(Boolean);
+  const postage = parcelQuote([{
+    postageSize: listing.postage_size,
+    quantity: 1,
+    unitPricePence: listing.price_pence,
+    graded: saleCondition(listing.condition) == null,
+    cardsInListing: bundleSize(listing.bundle_size)
+  }]);
   return (
     <ShopFrame>
       <JsonLd data={breadcrumbJsonLd(crumbs.map((item) => ({ name: item.name, path: item.href ?? canonical })))} />
@@ -72,21 +83,42 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
         offers: forSale ? [{ pricePence: listing.price_pence, stock: listing.stock, url: absoluteUrl(path), sellerName: listing.seller_name }] : []
       })} />
       <Breadcrumbs items={crumbs} />
-      <article className="mk-hero">
-        {listing.image_url ? <img className="mk-face is-large" src={listing.image_url} alt={`${listing.name}${listing.set_name ? ` from ${listing.set_name}` : ""}${listing.card_number ? `, ${listing.card_number}` : ""}`} /> : null}
+      <article className="mk-listing">
+        <div className="mk-gallery">
+          {listing.image_url ? <PhotoZoom src={listing.image_url} alt={`${listing.name}${listing.set_name ? ` from ${listing.set_name}` : ""}${listing.card_number ? `, ${listing.card_number}` : ""}`} caption="Front" /> : null}
+          {listing.back_image_url ? <PhotoZoom src={listing.back_image_url} alt={`${listing.name} back`} caption="Back" /> : null}
+        </div>
         <div>
           <p className="mk-kicker">{listing.game}</p>
-          <h1>{listing.name}</h1>
-          <p>{facts.join(" · ")} <RarityBadge game={listing.game} rarity={listing.rarity} /></p>
+          <h1>{shownName}</h1>
+          <dl className="mk-facts">
+            <div><dt>Set</dt><dd>{listing.set_name || "Not listed"}</dd></div>
+            <div><dt>Number</dt><dd>{listing.card_number || "Not listed"}</dd></div>
+            <div><dt>Rarity</dt><dd><RarityBadge game={listing.game} rarity={listing.rarity} /></dd></div>
+            <div><dt>Edition</dt><dd>{listing.edition || "Not listed"}</dd></div>
+            <div><dt>Finish</dt><dd>{listing.finish || "Not listed"}</dd></div>
+            <div><dt>Language</dt><dd>{listing.language || "Not listed"}</dd></div>
+            <div><dt>Condition</dt><dd>{conditionLabel(listing.condition)}</dd></div>
+            <div><dt>Stock</dt><dd className={forSale ? (listing.stock === 1 ? "mk-stock-low" : "mk-stock-ok") : "mk-stock-off"}>{forSale ? (listing.stock === 1 ? "Only 1 in stock" : `${listing.stock} available`) : "None for sale"}</dd></div>
+          </dl>
+          <p className="mk-price">{forSale ? gbp(listing.price_pence) : listing.saleNote || "This listing is no longer in stock."}</p>
           <p>{seller ? `Sold by ${seller}${listing.seller_business ? ", a business seller" : ", a private seller"}.` : "This listing does not name its seller."} GrandmasterTCG runs the marketplace{seller === "GrandmasterTCG" ? " and is the seller named here." : " and is not the seller of this card."}</p>
-          <p>{forSale ? `${gbp(listing.price_pence)} · ${listing.stock} in stock` : listing.saleNote || "This listing is no longer in stock."}</p>
+          <ListingPurchase
+            id={listing.id}
+            name={shownName}
+            stock={listing.stock}
+            forSale={forSale}
+            saleNote={listing.saleNote || ""}
+            sellerId={listing.sellerId ?? null}
+            postageLabel={postage.label}
+            postagePence={postage.pence}
+          />
           {forSale ? <MakeOffer listingId={listing.id} askingLabel={gbp(listing.price_pence)} minimumNotice={minimumNotice} /> : null}
           <ContactSeller listingId={listing.id} />
           <p><a href="/">Back to the market</a></p>
           {card ? <p>This listing is also grouped on its <a href={card}>catalogue card</a>.</p> : null}
           {listing.description ? <p>{listing.description}</p> : null}
           {listing.cert_number ? <p>Certificate {listing.cert_number}</p> : null}
-          {listing.back_image_url ? <img className="mk-face" src={listing.back_image_url} alt={`${listing.name} back`} loading="lazy" /> : null}
         </div>
       </article>
       <section className="mk-steps">

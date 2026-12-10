@@ -44,6 +44,7 @@ export type PublicListing = {
   sales: { pricePence: number; quantity: number; paidAt: string }[];
   forSale?: boolean;
   saleNote?: string;
+  sellerId?: string | null;
 };
 
 type Db = ReturnType<typeof supabaseAdmin>;
@@ -177,6 +178,7 @@ export const loadListing = cache(async function loadListing(id: string): Promise
       catalogue_language: card?.language ?? null,
       forSale,
       saleNote: forSale ? "" : paused ? "The seller has paused this listing." : vacation ? "This seller is not taking new orders." : reservedNote ? "This copy is reserved." : "This listing is no longer in stock.",
+      sellerId: typeof sellerId === "string" ? sellerId : null,
       sales
     } as PublicListing;
   } catch {
