@@ -327,7 +327,14 @@ begin
       and (payload->>'minPence' is null or p.price_pence >= (payload->>'minPence')::integer)
       and (payload->>'maxPence' is null or p.price_pence <= (payload->>'maxPence')::integer)
       and (nullif(payload->>'setName', '') is null or p.set_name = payload->>'setName')
-      and (nullif(payload->>'rarity', '') is null or coalesce(p.rarity, 'Unspecified') = payload->>'rarity')
+      and (
+        nullif(payload->>'rarity', '') is null
+        or lower(btrim(coalesce(p.rarity, ''))) = any (select lower(btrim(item)) from unnest(string_to_array(payload->>'rarity', '|')) as item)
+        or (
+          position('|unknown|' in '|' || lower(payload->>'rarity') || '|') > 0
+          and coalesce(btrim(p.rarity), '') in ('', 'Unspecified', 'Unknown')
+        )
+      )
       and (nullif(payload->>'finish', '') is null or public.market_fold(c.finish) = public.market_fold(payload->>'finish'))
       and (nullif(payload->>'edition', '') is null or public.market_fold(c.edition) = public.market_fold(payload->>'edition'))
       and (nullif(payload->>'grader', '') is null or public.market_fold(p.grader) = public.market_fold(payload->>'grader'))

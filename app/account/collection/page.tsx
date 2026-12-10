@@ -3,6 +3,8 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { SALE_CONDITIONS, SALE_GAMES, gbp, languagesFor } from "@/lib/catalog";
+import { RarityBadge, RaritySelect } from "@/components/rarity-control";
+import { rarityOptions } from "@/lib/rarities";
 import { supabase } from "@/lib/supabase-browser";
 
 const BASKET_KEY = "gmtcg-basket";
@@ -18,6 +20,7 @@ type Card = {
   language: string;
   edition: string;
   finish: string;
+  rarity?: string;
   condition: string;
   grader: string | null;
   grade: string | null;
@@ -34,7 +37,7 @@ type Card = {
 type Offer = { productId: string; sellerName: string; pricePence: number; stock: number; condition: string; language: string; edition: string; finish: string };
 type Preview = { current?: { cardPence: number; postagePence: number; totalPence: number; sellerCount: number }; reason?: string; same?: boolean; items?: { productId: string; quantity: number }[]; error?: string };
 
-const blank = { catalogueId: "", game: "Pokémon", name: "", setName: "", cardNumber: "", language: "English", edition: "", finish: "", condition: "Near Mint (NM)", grader: "", grade: "", quantity: "1", purchasePence: "", purchaseDate: "", notes: "" };
+const blank = { catalogueId: "", game: "Pokémon", name: "", setName: "", cardNumber: "", language: "English", edition: "", finish: "", rarity: "", condition: "Near Mint (NM)", grader: "", grade: "", quantity: "1", purchasePence: "", purchaseDate: "", notes: "" };
 
 export default function CollectionPage() {
   const router = useRouter();
@@ -44,7 +47,9 @@ export default function CollectionPage() {
   const [message, setMessage] = useState("");
   const [storageReady, setStorageReady] = useState(true);
   const [form, setForm] = useState(blank);
-  const [matches, setMatches] = useState<{ id: string; name: string; set_name: string; card_number: string; language: string; edition: string; finish: string }[]>([]);
+  const [matches, setMatches] = useState<{ id: string; name: string; set_name: string; card_number: string; language: string; edition: string; finish: string; rarity?: string | null }[]>([]);
+  const [wishGame, setWishGame] = useState("Pokémon");
+  const [wishRarity, setWishRarity] = useState("");
   const [cards, setCards] = useState<Card[]>([]);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
@@ -57,7 +62,7 @@ export default function CollectionPage() {
   const [offers, setOffers] = useState<{ slot: string; cardNumber: string; sellers: Offer[] }[]>([]);
   const [picked, setPicked] = useState<string[]>([]);
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [wishes, setWishes] = useState<{ id: string; name: string; set_name: string; condition: string; quantity: number; target_pence: number | null; sellers: Offer[] }[]>([]);
+  const [wishes, setWishes] = useState<{ id: string; name: string; game?: string; set_name: string; rarity?: string | null; condition: string; quantity: number; target_pence: number | null; sellers: Offer[] }[]>([]);
   const [wishPick, setWishPick] = useState<string[]>([]);
   const [alerts, setAlerts] = useState<{ id: string; title: string; body: string; read_at: string | null }[]>([]);
   const [settings, setSettings] = useState({ alertsEnabled: true, emailOptIn: false, emailNote: "" });
@@ -312,7 +317,7 @@ export default function CollectionPage() {
             <tbody>
               {cards.map((card) => <tr key={card.id}>
                 <td><span className="collection-label">Card</span>{card.name}<br />{card.game}</td>
-                <td><span className="collection-label">Printing</span>{card.setName} {card.cardNumber}<br />{card.language} {card.edition} {card.finish}<br />{card.condition}</td>
+                <td><span className="collection-label">Printing</span>{card.setName} {card.cardNumber}<br />{card.language} {card.edition} {card.finish} <RarityBadge game={card.game} rarity={card.rarity} /><br />{card.condition}</td>
                 <td><span className="collection-label">Owned</span>
                   <input aria-label={`Quantity for ${card.name}`} type="number" min={1} max={9999} defaultValue={card.quantity} onBlur={(event) => changeQuantity(card, Number(event.target.value))} />
                   {card.linkedQuantity > 0 && <span> {card.linkedQuantity} linked to a listing</span>}
@@ -372,13 +377,14 @@ export default function CollectionPage() {
         <h2>Add a card</h2>
         <form className="collection-form" onSubmit={addCard}>
           <label>Catalogue match<input value={form.name} onChange={(event) => searchCatalogue(event.target.value)} placeholder="Search the shop catalogue" /></label>
-          {matches.map((match) => <button type="button" key={match.id} onClick={() => { setForm({ ...form, catalogueId: match.id, name: match.name, setName: match.set_name, cardNumber: match.card_number, language: match.language, edition: match.edition, finish: match.finish }); setMatches([]); }}>Use {match.name} {match.set_name} {match.card_number} {match.language} {match.finish}</button>)}
+          {matches.map((match) => <button type="button" key={match.id} onClick={() => { setForm({ ...form, catalogueId: match.id, name: match.name, setName: match.set_name, cardNumber: match.card_number, language: match.language, edition: match.edition, finish: match.finish, rarity: match.rarity ?? "" }); setMatches([]); }}>Use {match.name} {match.set_name} {match.card_number} {match.language} {match.finish}</button>)}
           <label>Game<select value={form.game} onChange={(event) => setForm({ ...form, game: event.target.value })}>{SALE_GAMES.map((game) => <option key={game}>{game}</option>)}</select></label>
           <label>Set<input value={form.setName} onChange={(event) => setForm({ ...form, setName: event.target.value, catalogueId: "" })} /></label>
           <label>Number<input value={form.cardNumber} onChange={(event) => setForm({ ...form, cardNumber: event.target.value, catalogueId: "" })} /></label>
           <label>Language{languagesFor(form.game).length > 1 ? <select value={form.language} onChange={(event) => setForm({ ...form, language: event.target.value, catalogueId: "" })}>{languagesFor(form.game).map((language) => <option key={language}>{language}</option>)}</select> : <input value={form.language} onChange={(event) => setForm({ ...form, language: event.target.value, catalogueId: "" })} />}</label>
           <label>Edition<input value={form.edition} onChange={(event) => setForm({ ...form, edition: event.target.value, catalogueId: "" })} /></label>
           <label>Finish<input value={form.finish} onChange={(event) => setForm({ ...form, finish: event.target.value, catalogueId: "" })} /></label>
+          <RaritySelect game={form.game} value={form.rarity} onChange={(rarity) => setForm({ ...form, rarity })} />
           <label>Condition<select value={form.condition} onChange={(event) => setForm({ ...form, condition: event.target.value })}>{SALE_CONDITIONS.map((condition) => <option key={condition}>{condition}</option>)}</select></label>
           <label>Grader<input value={form.grader} onChange={(event) => setForm({ ...form, grader: event.target.value })} /></label>
           <label>Grade<input value={form.grade} onChange={(event) => setForm({ ...form, grade: event.target.value })} /></label>
@@ -431,20 +437,21 @@ export default function CollectionPage() {
           event.preventDefault();
           const data = new FormData(event.currentTarget);
           try {
-            await call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "wishlist", game: data.get("game"), name: data.get("name"), setName: data.get("set"), cardNumber: data.get("number"), language: data.get("language"), edition: data.get("edition"), finish: data.get("finish"), condition: data.get("condition"), quantity: Number(data.get("quantity") || 1), targetPence: data.get("target") === "" ? null : Number(data.get("target")) }) });
+            await call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "wishlist", game: wishGame, name: data.get("name"), setName: data.get("set"), cardNumber: data.get("number"), language: data.get("language"), edition: data.get("edition"), finish: data.get("finish"), rarity: wishRarity, condition: data.get("condition"), quantity: Number(data.get("quantity") || 1), targetPence: data.get("target") === "" ? null : Number(data.get("target")) }) });
             setWishes((await call("/api/account/collection?view=wishlist")).items ?? []);
             setMessage("Saved to your wishlist. It is not in the basket.");
           } catch (error) {
             setMessage(error instanceof Error ? error.message : "The wishlist card could not be saved.");
           }
         }}>
-          <label>Game<select name="game" defaultValue="Pokémon">{SALE_GAMES.map((game) => <option key={game}>{game}</option>)}</select></label>
+          <label>Game<select value={wishGame} onChange={(event) => { setWishGame(event.target.value); setWishRarity(""); }}>{SALE_GAMES.map((game) => <option key={game}>{game}</option>)}</select></label>
           <label>Name<input name="name" required /></label>
           <label>Set<input name="set" required /></label>
           <label>Number<input name="number" required /></label>
           <label>Language<input name="language" defaultValue="English" required /></label>
           <label>Edition<input name="edition" required /></label>
           <label>Finish<input name="finish" required /></label>
+          <label>Rarity<select value={wishRarity} onChange={(event) => setWishRarity(event.target.value)}><option value="">Choose a rarity</option>{rarityOptions(wishGame).map((item) => <option key={item}>{item}</option>)}</select></label>
           <label>Condition<select name="condition">{SALE_CONDITIONS.map((condition) => <option key={condition}>{condition}</option>)}</select></label>
           <label>Quantity<input name="quantity" type="number" min={1} defaultValue={1} /></label>
           <label>Target price in pence<input name="target" /></label>
@@ -452,7 +459,7 @@ export default function CollectionPage() {
         </form>
         {wishes.map((wish) => <article key={wish.id}>
           <h2>{wish.name}</h2>
-          <p>{wish.set_name}. Wanted {wish.condition}, quantity {wish.quantity}{wish.target_pence ? `, target ${gbp(wish.target_pence)}` : ""}.</p>
+          <p>{wish.set_name}. <RarityBadge game={wish.game ?? wishGame} rarity={wish.rarity} /> Wanted {wish.condition}, quantity {wish.quantity}{wish.target_pence ? `, target ${gbp(wish.target_pence)}` : ""}.</p>
           {wish.sellers.length === 0 ? <p>No matching listing is available.</p> : wish.sellers.map((seller) => <label key={seller.productId} className="collection-line">
             <input type="checkbox" checked={wishPick.includes(seller.productId)} onChange={(event) => setWishPick(event.target.checked ? [...wishPick, seller.productId] : wishPick.filter((id) => id !== seller.productId))} />
             {seller.sellerName} {gbp(seller.pricePence)} {seller.condition} stock {seller.stock}

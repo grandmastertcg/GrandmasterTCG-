@@ -22,6 +22,7 @@ export type CollectionCard = {
   language: string;
   edition: string;
   finish: string;
+  rarity: string;
   condition: string;
   grader: string | null;
   grade: string | null;
@@ -216,9 +217,9 @@ export function safeCsvCell(value: string | number | null) {
 }
 
 export function collectionCsv(cards: CollectionCard[]) {
-  const header = ["game", "name", "set", "number", "language", "edition", "finish", "condition", "grader", "grade", "quantity", "purchase_pence", "purchase_date", "notes"];
+  const header = ["game", "name", "set", "number", "language", "edition", "finish", "rarity", "condition", "grader", "grade", "quantity", "purchase_pence", "purchase_date", "notes"];
   const lines = cards.map((card) => [
-    card.game, card.name, card.setName, card.cardNumber, card.language, card.edition, card.finish, card.condition,
+    card.game, card.name, card.setName, card.cardNumber, card.language, card.edition, card.finish, card.rarity, card.condition,
     card.grader, card.grade, card.quantity, card.purchasePence, card.purchaseDate, card.notes
   ].map(safeCsvCell).join(","));
   return [header.join(","), ...lines].join("\n");
@@ -233,6 +234,7 @@ export type ImportRow = {
   language: string;
   edition: string;
   finish: string;
+  rarity: string;
   condition: string;
   grader: string;
   grade: string;
@@ -257,7 +259,7 @@ export function parseCollectionCsv(text: string) {
   for (let line = 1; line < limit; line += 1) {
     const cells = splitCsv(rows[line]);
     const read = (name: string) => cells[index(name)]?.trim() ?? "";
-    const fields = ["game", "name", "set", "number", "language", "edition", "finish", "condition", "grader", "grade", "quantity", "purchase_pence", "purchase_date", "notes"].map(read);
+    const fields = ["game", "name", "set", "number", "language", "edition", "finish", "rarity", "condition", "grader", "grade", "quantity", "purchase_pence", "purchase_date", "notes"].map(read);
     if (fields.some(spreadsheetFormula)) {
       issues.push({ line: line + 1, message: "A cell starts with a spreadsheet formula, so that row was left out." });
       continue;
@@ -295,6 +297,7 @@ export function parseCollectionCsv(text: string) {
       language: read("language"),
       edition: read("edition"),
       finish: read("finish"),
+      rarity: read("rarity").slice(0, 80),
       condition: read("condition"),
       grader: read("grader"),
       grade: read("grade"),

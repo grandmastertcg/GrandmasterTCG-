@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase-browser";
+import { canonicalRarity, rarityChoices } from "@/lib/rarities";
 
 type RequestRow = { id: string; game: string; name: string; set_name: string; card_number: string; finish: string; edition: string; product_type: string; note: string | null };
 type ReviewRow = { id: string; reason: string; chosen_finish?: string | null; products: { name: string; game: string; set_name: string | null; card_number: string | null } | { name: string; game: string; set_name: string | null; card_number: string | null }[] | null };
@@ -311,7 +312,10 @@ export default function CatalogueAdminPage() {
                 <input value={draft.name} onChange={(event) => setDrafts({ ...drafts, [card.id]: { ...draft, name: event.target.value } })} />
                 <input value={draft.set_name} onChange={(event) => setDrafts({ ...drafts, [card.id]: { ...draft, set_name: event.target.value } })} />
                 <input value={draft.card_number} onChange={(event) => setDrafts({ ...drafts, [card.id]: { ...draft, card_number: event.target.value } })} />
-                <input value={draft.rarity ?? ""} onChange={(event) => setDrafts({ ...drafts, [card.id]: { ...draft, rarity: event.target.value } })} />
+                <select aria-label={`Rarity for ${card.name}`} value={canonicalRarity(card.game, draft.rarity) ?? draft.rarity ?? ""} onChange={(event) => setDrafts({ ...drafts, [card.id]: { ...draft, rarity: event.target.value } })}>
+                  <option value="">Choose a rarity</option>
+                  {rarityChoices(card.game, card.rarity).map((item) => <option key={item}>{item}</option>)}
+                </select>
                 <input value={draft.finish} onChange={(event) => setDrafts({ ...drafts, [card.id]: { ...draft, finish: event.target.value } })} />
                 <input value={draft.edition} onChange={(event) => setDrafts({ ...drafts, [card.id]: { ...draft, edition: event.target.value } })} />
                 <input value={draft.language ?? ""} placeholder="Language" onChange={(event) => setDrafts({ ...drafts, [card.id]: { ...draft, language: event.target.value } })} />

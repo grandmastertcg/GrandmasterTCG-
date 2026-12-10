@@ -1,4 +1,5 @@
 import type { InventoryFilter } from "@/lib/seller-tools";
+import { raritySearchTokens } from "@/lib/rarities";
 
 type Chain = {
   eq: (column: string, value: unknown) => Chain;
@@ -15,6 +16,12 @@ export function applyInventoryFilter<T>(query: T, sellerId: string, filter: Inve
   if (filter.set) next = next.ilike("set_name", `%${filter.set.replace(/[%_]/g, "")}%`);
   if (filter.language) next = next.eq("language", filter.language);
   if (filter.condition) next = next.eq("condition", filter.condition);
+  if (filter.rarity) {
+    const tokens = raritySearchTokens(filter.game, [filter.rarity]).map((token) => token.replace(/["%,]/g, "")).filter(Boolean);
+    const unknown = filter.rarity === "Unknown";
+    if (unknown) next = next.or("rarity.is.null,rarity.eq.,rarity.ilike.Unknown,rarity.ilike.Unspecified");
+    else if (tokens.length) next = next.or(tokens.map((token) => `rarity.ilike."${token}"`).join(","));
+  }
   if (filter.minPence) next = next.gte("price_pence", filter.minPence);
   if (filter.maxPence) next = next.lte("price_pence", filter.maxPence);
   if (filter.status === "active") next = next.eq("active", true).eq("paused", false).gt("stock", 0);

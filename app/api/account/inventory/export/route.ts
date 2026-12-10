@@ -5,7 +5,7 @@ import { enforceRateLimit } from "@/lib/rate-limit";
 import { applyInventoryFilter } from "@/lib/seller-inventory";
 import { INVENTORY_CSV_HEADER, csvLine, inventoryCsvRow, parseInventoryFilter } from "@/lib/seller-tools";
 
-const columns = "id,name,game,set_name,card_number,language,condition,grader,grade,price_pence,stock,sku,active,paused,image_url,back_image_url,catalogue_cards(finish,edition)";
+const columns = "id,name,game,set_name,card_number,rarity,language,condition,grader,grade,price_pence,stock,sku,active,paused,image_url,back_image_url,catalogue_cards(finish,edition)";
 
 export async function GET(request: NextRequest) {
   const user = await userFromRequest(request);

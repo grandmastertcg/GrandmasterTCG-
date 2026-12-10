@@ -111,7 +111,7 @@ export async function POST(request: NextRequest) {
     if (!imageUrl || !backImageUrl || !ownCardPhoto(imageUrl) || !ownCardPhoto(backImageUrl)) {
       return NextResponse.json({ error: "Add a photo of the front and the back." }, { status: 400 });
     }
-    if (cardNumber.length > 40 || rarity.length > 40) {
+    if (cardNumber.length > 40 || rarity.length > 80) {
       return NextResponse.json({ error: "Card number or rarity is too long." }, { status: 400 });
     }
     if (!/^\d{1,7}(\.\d{1,2})?$/.test(price)) {

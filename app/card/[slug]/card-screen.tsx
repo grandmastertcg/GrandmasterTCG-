@@ -5,6 +5,7 @@ import { gbp, saleCondition, type Product } from "@/lib/catalog";
 import { chartableBuckets, type CompletedSale } from "@/lib/price-history";
 import { bundleSize, parcelQuote } from "@/lib/shipping";
 import { PostageRates } from "@/components/postage-rates";
+import { RarityBadge } from "@/components/rarity-control";
 import { displayableImage, tcgdexImage } from "@/lib/tcgdex";
 
 type Offer = Product & { completed_parcels?: number };
@@ -143,7 +144,7 @@ export function CardScreen({ slug, initial = null }: { slug: string; initial?: {
               <div>
                 <p className="mk-kicker">{card.game} · {card.product_type}</p>
                 <h1>{card.name}</h1>
-                <p>{[card.set_name, card.set_code, card.card_number, card.rarity, card.language, card.finish, card.edition].filter(Boolean).join(" · ")}</p>
+                <p>{[card.set_name, card.set_code, card.card_number, card.language, card.finish, card.edition].filter(Boolean).join(" · ")} <RarityBadge game={card.game} rarity={card.rarity} /></p>
                 {card.release_date && <p>Released {card.release_date}</p>}
                 {(card.pictureWithheld || card.image_url?.includes("assets.tcgdex.net")) && <p className="mk-fine">Card text: <a href="https://tcgdex.dev">TCGdex</a>, MIT Licence. Copyright (c) 2021 TCGdex. The picture is not shown. The MIT licence does not cover Pokémon artwork, and a hotlink is not permission to display it. Not affiliated with Nintendo or The Pokémon Company.</p>}
                 <p>{low == null ? "No copies are for sale." : `From ${gbp(low)} · ${sellers} seller${sellers === 1 ? "" : "s"} · ${stock} in stock`}</p>

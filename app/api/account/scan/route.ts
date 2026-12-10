@@ -9,7 +9,7 @@ import { supabaseAdmin } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
 
-const columns = "id,game,name,set_name,card_number,language,edition,finish";
+const columns = "id,game,name,set_name,card_number,language,edition,finish,rarity";
 
 function json(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: { "X-Robots-Tag": "noindex, nofollow", "Cache-Control": "private, no-store" } });
@@ -53,7 +53,8 @@ async function localMatches(query: { game: string; name: string; setName: string
     cardNumber: String(row.card_number ?? ""),
     language: String(row.language ?? ""),
     edition: String(row.edition ?? ""),
-    finish: String(row.finish ?? "")
+    finish: String(row.finish ?? ""),
+    rarity: String(row.rarity ?? "")
   }));
   return { matches, error: "", status: 200 };
 }
@@ -70,7 +71,8 @@ async function providerMatches(query: { game: string; name: string; setName: str
       cardNumber: card.card_number,
       language: card.language ?? "",
       edition: card.edition ?? "",
-      finish: card.finish ?? ""
+      finish: card.finish ?? "",
+      rarity: card.rarity ?? ""
     }));
   } catch {
     return [];

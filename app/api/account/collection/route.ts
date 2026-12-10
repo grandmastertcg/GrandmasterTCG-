@@ -33,7 +33,7 @@ import { supabaseAdmin } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
 
-const ITEM_COLUMNS = "id,owner_id,catalogue_id,catalogue_verified,game,name,set_name,card_number,language,edition,finish,condition,grader,grade,quantity,purchase_pence,purchase_date,notes,intent,listing_id,linked_quantity,created_at";
+const ITEM_COLUMNS = "id,owner_id,catalogue_id,catalogue_verified,game,name,set_name,card_number,language,edition,finish,rarity,condition,grader,grade,quantity,purchase_pence,purchase_date,notes,intent,listing_id,linked_quantity,created_at";
 
 function notReady(message: string) {
   return /collection_items|collection_goals|wishlist_items|collection_alerts|collection_settings/.test(message);
@@ -68,6 +68,7 @@ function asCard(row: Record<string, unknown>): CollectionCard {
     language: String(row.language ?? ""),
     edition: String(row.edition ?? ""),
     finish: String(row.finish ?? ""),
+    rarity: String(row.rarity ?? ""),
     condition: String(row.condition ?? ""),
     grader: row.grader ? String(row.grader) : null,
     grade: row.grade ? String(row.grade) : null,
@@ -109,7 +110,7 @@ async function loadAll(ownerId: string) {
 }
 
 async function catalogueIdentity(catalogueId: string) {
-  const loaded = await supabaseAdmin().from("catalogue_cards").select("id,game,name,set_name,card_number,language,edition,finish,product_type").eq("id", catalogueId).maybeSingle();
+  const loaded = await supabaseAdmin().from("catalogue_cards").select("id,game,name,set_name,card_number,language,edition,finish,rarity,product_type").eq("id", catalogueId).maybeSingle();
   if (loaded.error && /language|edition|finish|product_type/.test(loaded.error.message)) return { error: "That catalogue printing could not be verified." };
   if (loaded.error) return { error: /catalogue_cards/.test(loaded.error.message) ? "The catalogue is not available." : "That catalogue printing could not be verified." };
   const row = loaded.data;
@@ -126,7 +127,8 @@ async function catalogueIdentity(catalogueId: string) {
       card_number: row.card_number,
       language,
       edition: row.edition ?? "",
-      finish: row.finish ?? ""
+      finish: row.finish ?? "",
+      rarity: row.rarity ?? ""
     }
   };
 }
@@ -174,7 +176,8 @@ function copyDetails(body: Record<string, unknown>) {
       quantity,
       purchase_pence: purchase,
       purchase_date: date || null,
-      notes: text(body.notes, 500)
+      notes: text(body.notes, 500),
+      rarity: text(body.rarity, 80)
     }
   };
 }
@@ -379,7 +382,7 @@ async function findOffers(wanted: OfferIdentity, filters: { minimumCondition?: s
 }
 
 async function wishlist(ownerId: string) {
-  const loaded = await supabaseAdmin().from("wishlist_items").select("id,catalogue_id,catalogue_verified,game,name,set_name,card_number,language,edition,finish,condition,quantity,target_pence,created_at").eq("owner_id", ownerId).order("created_at", { ascending: false }).limit(200);
+  const loaded = await supabaseAdmin().from("wishlist_items").select("id,catalogue_id,catalogue_verified,game,name,set_name,card_number,language,edition,finish,rarity,condition,quantity,target_pence,created_at").eq("owner_id", ownerId).order("created_at", { ascending: false }).limit(200);
   if (loaded.error) return readyError(loaded.error);
   const items = [];
   for (const row of loaded.data ?? []) {
@@ -526,7 +529,7 @@ async function roomFor(rows: number) {
 async function catalogue(request: NextRequest) {
   const q = marketplaceQuery(request.nextUrl.searchParams.get("q") ?? "");
   if (q.length < 2) return privateJson({ cards: [] });
-  const loaded = await supabaseAdmin().from("catalogue_cards").select("id,game,name,set_name,card_number,language,edition,finish").is("retired_at", null).or(`name.ilike.%${q}%,set_name.ilike.%${q}%,card_number.ilike.%${q}%`).order("name").limit(8);
+  const loaded = await supabaseAdmin().from("catalogue_cards").select("id,game,name,set_name,card_number,language,edition,finish,rarity").is("retired_at", null).or(`name.ilike.%${q}%,set_name.ilike.%${q}%,card_number.ilike.%${q}%`).order("name").limit(8);
   if (loaded.error) return privateJson({ cards: [] });
   return privateJson({ cards: loaded.data ?? [] });
 }
@@ -587,7 +590,12 @@ async function createItem(body: Record<string, unknown>, ownerId: string) {
   if ("error" in identity) return privateJson({ error: identity.error }, { status: 400 });
   const details = copyDetails(body);
   if ("error" in details) return privateJson({ error: details.error }, { status: 400 });
-  const saved = await supabaseAdmin().from("collection_items").insert({ owner_id: ownerId, ...identity.card, ...details.details }).select("id").single();
+  const saved = await supabaseAdmin().from("collection_items").insert({
+    owner_id: ownerId,
+    ...identity.card,
+    ...details.details,
+    rarity: details.details.rarity || ("rarity" in identity.card ? identity.card.rarity : "")
+  }).select("id").single();
   if (saved.error) return readyError(saved.error);
   return privateJson({ id: saved.data.id }, { status: 201 });
 }
@@ -653,6 +661,7 @@ async function saveWish(body: Record<string, unknown>, ownerId: string) {
     owner_id: ownerId,
     ...identity.card,
     condition,
+    rarity: text(body.rarity, 80) || ("rarity" in identity.card ? String(identity.card.rarity ?? "") : ""),
     quantity,
     target_pence: target
   }).select("id").single();
@@ -773,6 +782,7 @@ async function commitImport(body: Record<string, unknown>, ownerId: string) {
         language: row.language,
         edition: row.edition,
         finish: row.finish,
+        rarity: row.rarity,
         condition: row.condition,
         grader: row.grader || null,
         grade: row.grade || null,

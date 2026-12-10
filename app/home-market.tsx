@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CONDITIONS, GAMES, POKEMON_NOTES, SALE_CONDITIONS, cardLanguage, gameHue, gameLabel, gbp, languagesFor, saleCondition, setMatchesLanguage, type Product } from "@/lib/catalog";
 import { COMPANY_STATEMENT, REGISTERED_OFFICE_NOTE } from "@/lib/company";
+import { RarityBadge } from "@/components/rarity-control";
+import { RARITY_LIMIT, rarityOptions } from "@/lib/rarities";
 import { DELIVERY_PAYOUT_DAYS, commissionOnBasket, MAX_CARD_PENCE } from "@/lib/commission";
 import { PostageRates } from "@/components/postage-rates";
 import {
@@ -95,7 +97,6 @@ export default function HomeMarket({ initial = null }: { initial?: HomeInitial |
   const productType = filters.productType;
   const language = filters.language;
   const condition = filters.condition;
-  const rarity = filters.rarity;
   const setName = filters.setName;
   const maxPounds = filters.maxPounds;
   const minPounds = filters.minPounds;
@@ -342,7 +343,12 @@ export default function HomeMarket({ initial = null }: { initial?: HomeInitial |
     return ["Any set", ...Array.from(values).sort((a, b) => a.localeCompare(b, "en"))];
   }, [game, language, setsReady, knownSets, facetSets]);
 
-  const rarities = useMemo(() => ["Any rarity", ...facetRarities], [facetRarities]);
+  const rarityChoices = useMemo(() => {
+    const official = game === "All games" ? [] : rarityOptions(game);
+    const extras = facetRarities.filter((item) => item && !official.includes(item));
+    return [...official, ...extras];
+  }, [game, facetRarities]);
+  const chosenRarities = filters.rarity === "Any rarity" ? [] : filters.rarity.split("|");
 
   function openGroup(group: { slug: string | null; product: Product }) {
     if (group.slug) {
@@ -429,7 +435,8 @@ export default function HomeMarket({ initial = null }: { initial?: HomeInitial |
       setName: "Any set",
       lane: item === "All games" ? lane : "all",
       language: language !== "Any language" && !languagesFor(item).includes(language) ? "Any language" : language,
-      condition: (POKEMON_NOTES as readonly string[]).includes(condition) && item !== "Pokémon" && item !== "All games" ? "Any condition" : condition
+      condition: (POKEMON_NOTES as readonly string[]).includes(condition) && item !== "Pokémon" && item !== "All games" ? "Any condition" : condition,
+      rarity: "Any rarity"
     });
     setGamesOpen(false);
     setNavOpen(false);
@@ -788,12 +795,24 @@ export default function HomeMarket({ initial = null }: { initial?: HomeInitial |
                 {sets.map((item) => <option key={item}>{item}</option>)}
               </select>
             </label>
-            <label>
-              Rarity
-              <select value={rarity} onChange={(event) => patchFilters({ rarity: event.target.value })}>
-                {rarities.map((item) => <option key={item}>{item}</option>)}
-              </select>
-            </label>
+            <fieldset className="rarity-filter">
+              <legend>Rarity</legend>
+              <div>
+                {rarityChoices.map((item) => (
+                  <label key={item}>
+                    <input
+                      type="checkbox"
+                      checked={chosenRarities.includes(item)}
+                      onChange={() => {
+                        const next = chosenRarities.includes(item) ? chosenRarities.filter((value) => value !== item) : [...chosenRarities, item].slice(0, RARITY_LIMIT);
+                        patchFilters({ rarity: next.length ? next.join("|") : "Any rarity" });
+                      }}
+                    />
+                    <span>{item}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <label>
               Product type
               <select value={productType} onChange={(event) => patchFilters({ productType: event.target.value })}>
@@ -877,7 +896,7 @@ export default function HomeMarket({ initial = null }: { initial?: HomeInitial |
                 {filters.language !== "Any language" ? <button type="button" onClick={() => patchFilters({ language: "Any language" })}>{filters.language} ×</button> : null}
                 {filters.condition !== "Any condition" ? <button type="button" onClick={() => patchFilters({ condition: "Any condition" })}>{filters.condition} ×</button> : null}
                 {filters.setName !== "Any set" ? <button type="button" onClick={() => patchFilters({ setName: "Any set" })}>{filters.setName} ×</button> : null}
-                {filters.rarity !== "Any rarity" ? <button type="button" onClick={() => patchFilters({ rarity: "Any rarity" })}>{filters.rarity} ×</button> : null}
+                {chosenRarities.map((item) => <button type="button" key={item} onClick={() => { const next = chosenRarities.filter((value) => value !== item); patchFilters({ rarity: next.length ? next.join("|") : "Any rarity" }); }}>{item} ×</button>)}
                 <button type="button" onClick={resetFilters}>Clear filters</button>
               </div>
             )}
@@ -904,7 +923,7 @@ export default function HomeMarket({ initial = null }: { initial?: HomeInitial |
                       <CardFace product={group.product} />
                       <div>
                         <strong><a href={listingHref(group)} onClick={(event) => event.stopPropagation()}>{group.product.name}</a></strong>
-                        <small className="mk-sub">{[group.product.rarity, group.product.finish, group.product.edition].filter(Boolean).join(" · ") || group.product.game}</small>
+                        <small className="mk-sub"><RarityBadge game={group.product.game} rarity={group.product.rarity} /> {[group.product.finish, group.product.edition].filter(Boolean).join(" · ") || (!group.product.rarity ? group.product.game : "")}</small>
                         <small>{group.sellers} seller{group.sellers === 1 ? "" : "s"}</small>
                       </div>
                     </div>
@@ -1001,7 +1020,7 @@ export default function HomeMarket({ initial = null }: { initial?: HomeInitial |
             <p className="mk-game">{selected.game}</p>
             <h2>{selected.name}</h2>
             <p className="mk-meta">
-              {[selected.set_name, selected.card_number, selected.rarity, selected.finish].filter(Boolean).join(" · ")}
+              {[selected.set_name, selected.card_number, selected.finish].filter(Boolean).join(" · ")} <RarityBadge game={selected.game} rarity={selected.rarity} />
             </p>
             <p className="mk-meta">Sold by {selected.seller_name || "GrandmasterTCG"} · {!selected.seller_name || selected.seller_business ? "Business seller" : "Private seller"}{sellerRecord(selected.completed_parcels)}{languagesFor(selected.game).length > 1 ? ` · ${cardLanguage(selected.game, selected.language) ?? "Language not recorded"}` : ""}{bundleSize(selected.bundle_size) > 1 ? ` · bundle of ${bundleSize(selected.bundle_size)} cards` : ""}</p>
             {sellerLine(selected) && <p className="mk-meta">{sellerLine(selected)}</p>}

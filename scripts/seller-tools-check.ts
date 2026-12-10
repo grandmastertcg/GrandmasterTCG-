@@ -67,7 +67,7 @@ const parsed = parseBatchCsv(`${inventoryCsvRow({
     image_url: "https://example.com/front.jpg",
     back_image_url: "https://example.com/back.jpg"
   }
-}).split(",").length ? `Name,Game,Set,Card Number,Language,Condition,Edition,Finish,Grader,Grade,Price,Quantity,SKU,Listing Status,Listing ID,Front Image,Back Image\r\n${row}` : ""}`, "Pokémon");
+}).split(",").length ? `Name,Game,Set,Card Number,Language,Condition,Edition,Finish,Rarity,Grader,Grade,Price,Quantity,SKU,Listing Status,Listing ID,Front Image,Back Image\r\n${row}` : ""}`, "Pokémon");
 assert(parsed.cards.length === 1 && parsed.cards[0].price_pence === 99 && parsed.cards[0].stock === 2, "An inventory export can be read by the existing CSV import.");
 assert(parsed.cards[0].name === "Pikachu" && parsed.cards[0].set_name === "Base", "The export keeps the card name and set.");
 

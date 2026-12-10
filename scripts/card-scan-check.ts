@@ -21,6 +21,7 @@ function card(partial: Partial<ConfirmedScan> = {}): ConfirmedScan {
     language: "English",
     edition: "Unlimited",
     finish: "Holofoil",
+    rarity: "",
     quantity: 1,
     condition: "Near Mint (NM)",
     purchasePence: null,

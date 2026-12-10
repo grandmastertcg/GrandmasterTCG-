@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Breadcrumbs, ShopFrame } from "@/components/shop-frame";
 import { JsonLd } from "@/components/json-ld";
 import { conditionLabel, gbp } from "@/lib/catalog";
+import { RarityBadge } from "@/components/rarity-control";
 import { loadListing } from "@/lib/public-market";
 import { MakeOffer } from "@/components/make-offer";
 import { ContactSeller } from "@/components/contact-seller";
@@ -47,7 +48,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
     { name: listing.name }
   ];
   const seller = listing.seller_name?.trim() || "";
-  const facts = [listing.game, listing.set_name, listing.card_number, listing.language, listing.finish, listing.edition, listing.rarity, conditionLabel(listing.condition), listing.grader && listing.grade ? `${listing.grader} ${listing.grade}` : null].filter(Boolean);
+  const facts = [listing.game, listing.set_name, listing.card_number, listing.language, listing.finish, listing.edition, conditionLabel(listing.condition), listing.grader && listing.grade ? `${listing.grader} ${listing.grade}` : null].filter(Boolean);
   return (
     <ShopFrame>
       <JsonLd data={breadcrumbJsonLd(crumbs.map((item) => ({ name: item.name, path: item.href ?? canonical })))} />
@@ -67,7 +68,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
         <div>
           <p className="mk-kicker">{listing.game}</p>
           <h1>{listing.name}</h1>
-          <p>{facts.join(" · ")}</p>
+          <p>{facts.join(" · ")} <RarityBadge game={listing.game} rarity={listing.rarity} /></p>
           <p>{seller ? `Sold by ${seller}${listing.seller_business ? ", a business seller" : ", a private seller"}.` : "This listing does not name its seller."} GrandmasterTCG runs the marketplace{seller === "GrandmasterTCG" ? " and is the seller named here." : " and is not the seller of this card."}</p>
           <p>{forSale ? `${gbp(listing.price_pence)} · ${listing.stock} in stock` : listing.saleNote || "This listing is no longer in stock."}</p>
           {forSale ? <MakeOffer listingId={listing.id} askingLabel={gbp(listing.price_pence)} /> : null}

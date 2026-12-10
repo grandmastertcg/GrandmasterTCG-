@@ -35,6 +35,7 @@ export type ScanMatch = {
   language: string;
   edition: string;
   finish: string;
+  rarity?: string;
 };
 
 export type ConfirmedScan = {
@@ -46,6 +47,7 @@ export type ConfirmedScan = {
   language: string;
   edition: string;
   finish: string;
+  rarity: string;
   quantity: number;
   condition: string;
   purchasePence: number | null;
@@ -168,6 +170,7 @@ export function collectionPayload(card: ConfirmedScan): { error: string } | { bo
       language: ready.language,
       edition: ready.edition,
       finish: ready.finish,
+      rarity: ready.rarity,
       quantity: ready.quantity,
       condition: ready.condition,
       purchasePence: ready.purchasePence,
@@ -191,6 +194,7 @@ export function listingDraft(card: ConfirmedScan): { error: string } | { draft: 
       language: ready.language,
       edition: ready.edition,
       finish: ready.finish,
+      rarity: ready.rarity,
       quantity: ready.quantity
     }
   };

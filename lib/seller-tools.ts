@@ -133,6 +133,7 @@ export const INVENTORY_CSV_HEADER = [
   "Condition",
   "Edition",
   "Finish",
+  "Rarity",
   "Grader",
   "Grade",
   "Price",
@@ -157,6 +158,7 @@ export function inventoryCsvRow(row: {
   condition: string;
   edition: string | null;
   finish: string | null;
+  rarity?: string | null;
   grader: string | null;
   grade: string | null;
   price_pence: number;
@@ -177,6 +179,7 @@ export function inventoryCsvRow(row: {
     row.condition,
     row.edition ?? "",
     row.finish ?? "",
+    row.rarity ?? "",
     row.grader ?? "",
     row.grade ?? "",
     poundsText(row.price_pence),
@@ -200,6 +203,7 @@ export type InventoryFilter = {
   set: string;
   language: string;
   condition: string;
+  rarity: string;
   minPence: number | null;
   maxPence: number | null;
   status: "any" | ListingAvailability;
@@ -217,6 +221,7 @@ export function parseInventoryFilter(params: URLSearchParams): InventoryFilter {
     set: (params.get("set") ?? "").trim().slice(0, 80),
     language: (params.get("language") ?? "").trim().slice(0, 40),
     condition: (params.get("condition") ?? "").trim().slice(0, 40),
+    rarity: (params.get("rarity") ?? "").trim().slice(0, 80),
     minPence: min ? parsePounds(min) : null,
     maxPence: max ? parsePounds(max) : null,
     status: status === "active" || status === "paused" || status === "out" || status === "removed" ? status : "any",

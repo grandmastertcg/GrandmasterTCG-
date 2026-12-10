@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { SALE_CONDITIONS, SALE_GAMES, languagesFor } from "@/lib/catalog";
+import { RaritySelect } from "@/components/rarity-control";
 import { CAMERA_CONSTRAINTS, CAMERA_FALLBACK, LISTING_DRAFT_KEY, OCR_TEXT_FLOOR, SCAN_BATCH_CAP, cameraFailure, collectionPayload, duplicateOf, listingDraft, rankMatches, readCardText, scanKey, type ConfirmedScan, type ScanMatch } from "@/lib/card-scan";
 import { SCAN_MAX_EDGE, scanImageError } from "@/lib/scan-image";
 
@@ -16,6 +17,7 @@ const emptyCard = (): ConfirmedScan => ({
   language: "English",
   edition: "",
   finish: "",
+  rarity: "",
   quantity: 1,
   condition: "",
   purchasePence: null,
@@ -158,6 +160,7 @@ export default function Scanner({ token }: { token: string }) {
         setName: "",
         edition: "",
         finish: "",
+        rarity: "",
         condition: "",
         catalogueId: null,
         confirmed: false
@@ -216,6 +219,7 @@ export default function Scanner({ token }: { token: string }) {
       language: match.language,
       edition: match.edition,
       finish: match.finish,
+      rarity: match.rarity ?? "",
       confirmed: false
     } : { ...current, catalogueId: null, confirmed: false });
   }
@@ -340,6 +344,7 @@ export default function Scanner({ token }: { token: string }) {
           <label>Language<select value={card.language} onChange={(event) => setCard({ ...card, language: event.target.value, confirmed: false, catalogueId: null })}><option value="">Choose</option>{languagesFor(card.game).map((language) => <option key={language}>{language}</option>)}</select></label>
           <label>Edition<input value={card.edition} onChange={(event) => setCard({ ...card, edition: event.target.value, confirmed: false })} /></label>
           <label>Finish<input value={card.finish} onChange={(event) => setCard({ ...card, finish: event.target.value, confirmed: false })} /></label>
+          <RaritySelect game={card.game} value={card.rarity} onChange={(rarity) => setCard({ ...card, rarity })} />
           <label>Condition<select value={card.condition} onChange={(event) => setCard({ ...card, condition: event.target.value })}><option value="">Choose a condition</option>{SALE_CONDITIONS.map((condition) => <option key={condition}>{condition}</option>)}</select></label>
           <label>Quantity<input type="number" min={1} max={9999} value={card.quantity} onChange={(event) => setCard({ ...card, quantity: Number(event.target.value) })} /></label>
           <label>Purchase price in pence<input value={card.purchasePence ?? ""} onChange={(event) => setCard({ ...card, purchasePence: event.target.value === "" ? null : Number(event.target.value) })} /></label>

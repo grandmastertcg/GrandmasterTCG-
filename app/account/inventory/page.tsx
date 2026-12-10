@@ -4,6 +4,8 @@ import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase-browser";
 import { SALE_GAMES, gbp } from "@/lib/catalog";
+import { RarityBadge } from "@/components/rarity-control";
+import { rarityOptions } from "@/lib/rarities";
 import { parseBasisPoints, parsePounds } from "@/lib/seller-tools";
 
 type Row = {
@@ -12,6 +14,7 @@ type Row = {
   game: string;
   setName: string | null;
   number: string | null;
+  rarity?: string | null;
   language: string | null;
   condition: string;
   pricePence: number;
@@ -31,7 +34,7 @@ export default function InventoryPage() {
   const [ready, setReady] = useState(false);
   const [message, setMessage] = useState("");
   const [shop, setShop] = useState(emptyShop);
-  const [filters, setFilters] = useState({ q: "", game: "", set: "", language: "", condition: "", min: "", max: "", status: "any" });
+  const [filters, setFilters] = useState({ q: "", game: "", set: "", language: "", condition: "", rarity: "", min: "", max: "", status: "any" });
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [rows, setRows] = useState<Row[]>([]);
@@ -232,6 +235,7 @@ export default function InventoryPage() {
           <label>Set<input value={filters.set} onChange={(event) => setFilters({ ...filters, set: event.target.value })} /></label>
           <label>Language<input value={filters.language} onChange={(event) => setFilters({ ...filters, language: event.target.value })} /></label>
           <label>Condition<input value={filters.condition} onChange={(event) => setFilters({ ...filters, condition: event.target.value })} /></label>
+          <label>Rarity<select value={filters.rarity} onChange={(event) => setFilters({ ...filters, rarity: event.target.value })}><option value="">Any rarity</option>{(filters.game ? rarityOptions(filters.game) : ["Other", "Unknown"]).map((item) => <option key={item}>{item}</option>)}</select></label>
           <label>Min price (£)<input value={filters.min} onChange={(event) => setFilters({ ...filters, min: event.target.value })} inputMode="decimal" /></label>
           <label>Max price (£)<input value={filters.max} onChange={(event) => setFilters({ ...filters, max: event.target.value })} inputMode="decimal" /></label>
           <label>Status<select value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value })}><option value="any">Any status</option><option value="active">Active</option><option value="paused">Paused</option><option value="out">Out of stock</option><option value="removed">Removed</option></select></label>
@@ -266,7 +270,7 @@ export default function InventoryPage() {
               setAllMatching(false);
               setPicked(event.target.checked ? [...picked, row.id] : picked.filter((id) => id !== row.id));
             }} />
-            <span><strong>{row.name}</strong>{row.setName ? ` · ${row.setName}` : ""}{row.number ? ` · ${row.number}` : ""}{row.language ? ` · ${row.language}` : ""} · {row.condition} · {row.status}{row.sku ? ` · SKU ${row.sku}` : ""} · stock {row.stock} · fee {gbp(row.feePence)}</span>
+            <span><strong>{row.name}</strong>{row.setName ? ` · ${row.setName}` : ""}{row.number ? ` · ${row.number}` : ""}{row.language ? ` · ${row.language}` : ""} · {row.condition} <RarityBadge game={row.game} rarity={row.rarity} /> · {row.status}{row.sku ? ` · SKU ${row.sku}` : ""} · stock {row.stock} · fee {gbp(row.feePence)}</span>
             <b>{gbp(row.pricePence)}</b>
           </label>
         ))}

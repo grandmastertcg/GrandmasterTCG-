@@ -4,6 +4,7 @@ import { userFromRequest } from "@/lib/require-user";
 import { conditionNote, languagesFor, saleCondition, withConditionNote } from "@/lib/catalog";
 import { normaliseLanguage } from "@/lib/language-normalise";
 import { MAX_CARD_MESSAGE, MAX_CARD_PENCE } from "@/lib/commission";
+import { preservedRarity } from "@/lib/rarities";
 import { enforceRateLimit } from "@/lib/rate-limit";
 
 function pricePence(price: string) {
@@ -44,7 +45,8 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
     if (!existing.active) return NextResponse.json({ error: "This listing has been removed." }, { status: 400 });
 
     const graded = Boolean(existing.grader) || !saleCondition(existing.condition);
-    const update: { price_pence: number; stock?: number; condition?: string; seller_business?: boolean; language?: string; business_legal_name?: string | null; business_address?: string | null; business_contact?: string | null } = { price_pence: pence };
+    const update: { price_pence: number; stock?: number; condition?: string; seller_business?: boolean; language?: string; rarity?: string | null; business_legal_name?: string | null; business_address?: string | null; business_contact?: string | null } = { price_pence: pence };
+    if (body.rarity !== undefined) update.rarity = preservedRarity(body.rarity) || null;
     const legalName = String(body.business_legal_name ?? "").trim();
     const businessAddress = String(body.business_address ?? "").trim();
     const businessContact = String(body.business_contact ?? "").trim();

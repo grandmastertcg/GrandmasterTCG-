@@ -7,6 +7,8 @@ import { POKEMON_NOTES, SALE_GAMES, cardLanguage, conditionLabel, conditionNote,
 import { languageLabel } from "@/lib/language-normalise";
 import { DELIVERY_PAYOUT_DAYS, MAX_CARD_MESSAGE, MAX_CARD_PENCE, PAYOUT_REVIEW_PENCE, commissionOnSale } from "@/lib/commission";
 import { PostageRates } from "@/components/postage-rates";
+import { RaritySelect } from "@/components/rarity-control";
+import { canonicalRarity, rarityChoices } from "@/lib/rarities";
 import { LISTING_DRAFT_KEY } from "@/lib/card-scan";
 import { CARRIERS } from "@/lib/shipping";
 import { confirmedPrintingLabel } from "@/lib/tcgdex";
@@ -48,6 +50,7 @@ type Listing = {
   business_address?: string | null;
   business_contact?: string | null;
   language?: string | null;
+  rarity?: string | null;
   postage_size?: string | null;
   bundle_size?: number | null;
   sku?: string | null;
@@ -83,7 +86,7 @@ export default function AccountPage() {
   const [backPhoto, setBackPhoto] = useState<File | null>(null);
   const [frontPreview, setFrontPreview] = useState("");
   const [backPreview, setBackPreview] = useState("");
-  const [edits, setEdits] = useState<Record<string, { price: string; stock: string; condition: string; condition_note: string; selling: string; language: string; business_legal_name: string; business_address: string; business_contact: string }>>({});
+  const [edits, setEdits] = useState<Record<string, { price: string; stock: string; condition: string; condition_note: string; selling: string; language: string; rarity: string; business_legal_name: string; business_address: string; business_contact: string }>>({});
   const [form, setForm] = useState({
     name: "",
     game: "Pokémon",
@@ -117,7 +120,7 @@ export default function AccountPage() {
     if (!raw) return;
     sessionStorage.removeItem(LISTING_DRAFT_KEY);
     try {
-      const draft = JSON.parse(raw) as { purpose?: string; catalogueId?: string; game?: string; name?: string; setName?: string; cardNumber?: string; language?: string; edition?: string; finish?: string; quantity?: number };
+      const draft = JSON.parse(raw) as { purpose?: string; catalogueId?: string; game?: string; name?: string; setName?: string; cardNumber?: string; language?: string; edition?: string; finish?: string; rarity?: string; quantity?: number };
       if (draft.purpose !== "listing") return;
       setForm((current) => ({
         ...current,
@@ -126,6 +129,7 @@ export default function AccountPage() {
         name: draft.name || "",
         set_name: draft.setName || "",
         card_number: draft.cardNumber || "",
+        rarity: draft.rarity || "",
         language: draft.language || current.language,
         condition: "",
         price: "",
@@ -393,7 +397,8 @@ export default function AccountPage() {
       language: languageLabel(listing.language) ?? "",
       business_legal_name: listing.business_legal_name ?? "",
       business_address: listing.business_address ?? "",
-      business_contact: listing.business_contact ?? ""
+      business_contact: listing.business_contact ?? "",
+      rarity: listing.rarity ?? ""
     };
   }
 
@@ -409,7 +414,7 @@ export default function AccountPage() {
       const response = await fetch(`/api/account/listings/${listing.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ price: draft.price, stock: Number(draft.stock), condition: draft.condition, condition_note: draft.condition_note, seller_business: draft.selling, language: draft.language, business_legal_name: draft.business_legal_name, business_address: draft.business_address, business_contact: draft.business_contact })
+        body: JSON.stringify({ price: draft.price, stock: Number(draft.stock), condition: draft.condition, condition_note: draft.condition_note, seller_business: draft.selling, language: draft.language, business_legal_name: draft.business_legal_name, business_address: draft.business_address, business_contact: draft.business_contact, rarity: draft.rarity })
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "Listing could not be updated.");
@@ -789,7 +794,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
             <SetField game={form.game} language={form.language} value={form.set_name} onChange={(set_name) => setForm({ ...form, set_name, catalogue_id: "" })} />
             <label>Number<input value={form.card_number} onChange={(event) => setForm({ ...form, card_number: event.target.value, catalogue_id: "" })} /></label>
             <button type="button" onClick={requestCatalogue}>Request this card for the catalogue</button>
-            <label>Rarity<input value={form.rarity} onChange={(event) => setForm({ ...form, rarity: event.target.value })} /></label>
+            <RaritySelect game={form.game} value={form.rarity} onChange={(rarity) => setForm({ ...form, rarity })} />
             <label className="check-row"><input type="checkbox" checked={form.graded} onChange={(event) => setForm({ ...form, graded: event.target.checked, stock: event.target.checked ? "1" : form.stock })} /> This card is graded</label>
             {form.graded ? (
               <>
@@ -944,6 +949,10 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
                         <input type="email" aria-label={`Contact email for ${listing.name}`} placeholder="Contact email" value={listingDraft(listing).business_contact} onChange={(event) => setEdits({ ...edits, [listing.id]: { ...listingDraft(listing), business_contact: event.target.value } })} required />
                       </>
                     )}
+                    <select aria-label={`Rarity for ${listing.name}`} value={canonicalRarity(listing.game, listingDraft(listing).rarity) ?? listingDraft(listing).rarity} onChange={(event) => setEdits({ ...edits, [listing.id]: { ...listingDraft(listing), rarity: event.target.value } })}>
+                      <option value="">Choose a rarity</option>
+                      {rarityChoices(listing.game, listing.rarity).map((item) => <option key={item}>{item}</option>)}
+                    </select>
                     <input inputMode="decimal" aria-label={`Price for ${listing.name}`} value={listingDraft(listing).price} onChange={(event) => setEdits({ ...edits, [listing.id]: { ...listingDraft(listing), price: event.target.value } })} />
                     {rawListing(listing) && (
                       <>

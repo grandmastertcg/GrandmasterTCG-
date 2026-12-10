@@ -43,6 +43,7 @@ function card(patch: Partial<CollectionCard> = {}): CollectionCard {
     language: patch.language ?? "English",
     edition: patch.edition ?? "Unlimited",
     finish: patch.finish ?? "Normal",
+    rarity: patch.rarity ?? "",
     condition: patch.condition ?? "Near Mint (NM)",
     grader: patch.grader ?? null,
     grade: patch.grade ?? null,
@@ -121,6 +122,9 @@ assert(csv.includes(`"'=cmd()"`), "A formula in a note is prefixed before export
 const bad = parseCollectionCsv("game,name,set,number,language,edition,finish,condition,quantity\nPokémon,Pikachu,Base,58,English,Unlimited,Normal,Near Mint (NM),=1");
 assert(bad.rows.length === 0 && bad.issues.some((issue) => issue.message.includes("formula")), "A formula cell is rejected.");
 const good = parseCollectionCsv("game,name,set,number,language,edition,finish,condition,grader,grade,quantity,purchase_pence,purchase_date,notes\nPokémon,Pikachu,Base Set,58,English,Unlimited,Normal,Near Mint (NM),,,2,150,2026-02-01,Mine");
+assert(good.rows[0]?.rarity === "", "A collection file without a rarity column keeps the rarity blank.");
+const marked = parseCollectionCsv("game,name,set,number,language,edition,finish,rarity,condition,quantity\nPokémon,Pikachu,Base Set,58,English,Unlimited,Reverse Holofoil,Common,Near Mint (NM),1");
+assert(marked.rows[0]?.rarity === "Common" && marked.rows[0]?.finish === "Reverse Holofoil", "A collection import keeps Common rarity separate from a Reverse Holofoil finish.");
 assert(good.rows.length === 1 && good.issues.length === 0, "A valid collection row is accepted.");
 const plan = importPlan(good.rows, [english]);
 assert(plan[0].action === "review", "An existing printing and condition is shown before it can be merged.");

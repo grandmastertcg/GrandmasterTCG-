@@ -6,7 +6,7 @@ import { applyInventoryFilter } from "@/lib/seller-inventory";
 import { commissionOnSale } from "@/lib/commission";
 import { INVENTORY_PAGE_SIZE, listingAvailability, parseInventoryFilter } from "@/lib/seller-tools";
 
-const columns = "id,name,game,set_name,card_number,language,condition,grader,grade,price_pence,stock,sku,active,paused,image_url,back_image_url,catalogue_id,created_at,catalogue_cards(finish,edition)";
+const columns = "id,name,game,set_name,card_number,rarity,language,condition,grader,grade,price_pence,stock,sku,active,paused,image_url,back_image_url,catalogue_id,created_at,catalogue_cards(finish,edition)";
 
 export async function GET(request: NextRequest) {
   const user = await userFromRequest(request);
@@ -35,6 +35,7 @@ export async function GET(request: NextRequest) {
       game: row.game,
       setName: row.set_name,
       number: row.card_number,
+      rarity: row.rarity,
       language: row.language,
       condition: row.condition,
       edition: card?.edition ?? null,

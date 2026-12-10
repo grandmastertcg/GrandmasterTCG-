@@ -1,5 +1,6 @@
 import { normaliseLanguage } from "@/lib/language-normalise";
 import { conditionNote, saleCondition, type Product } from "@/lib/catalog";
+import { rarityMatches, rarityQueryValue } from "@/lib/rarities";
 
 export const PAGE_SIZES = [24, 48, 96] as const;
 export const DEFAULT_PAGE_SIZE = 24;
@@ -148,7 +149,7 @@ export function listingMatches(product: MarketOffer, filters: MarketFilters) {
   if (filters.language !== "Any language" && normaliseLanguage(product.language) !== normaliseLanguage(filters.language)) return false;
   if (filters.condition === "Graded" && !product.grader) return false;
   if (filters.condition !== "Any condition" && filters.condition !== "Graded" && product.condition !== filters.condition && conditionNote(product.condition) !== filters.condition && !product.condition.endsWith(` · ${filters.condition}`) && !product.condition.startsWith(`${filters.condition} · `)) return false;
-  if (filters.rarity !== "Any rarity" && (product.rarity || "Unspecified") !== filters.rarity) return false;
+  if (filters.rarity !== "Any rarity" && !filters.rarity.split("|").some((item) => rarityMatches(product.game, product.rarity, item))) return false;
   if (filters.setName !== "Any set" && product.set_name !== filters.setName) return false;
   if (filters.finish && marketFold(product.finish) !== marketFold(filters.finish)) return false;
   if (filters.edition && marketFold(product.edition) !== marketFold(filters.edition)) return false;
@@ -217,8 +218,8 @@ export function readMarketFilters(params: URLSearchParams): MarketFilters {
   if (language) filters.language = language.slice(0, 40);
   const condition = params.get("cond");
   if (condition) filters.condition = condition.slice(0, 80);
-  const rarity = params.get("rarity");
-  if (rarity) filters.rarity = rarity.slice(0, 80);
+  const rarity = params.getAll("rarity").flatMap((item) => item.split("|")).map((item) => item.trim().slice(0, 80)).filter((item) => item && item !== "Any rarity").slice(0, 8);
+  if (rarity.length) filters.rarity = rarity.join("|");
   const setName = params.get("set");
   if (setName) filters.setName = setName.slice(0, 120);
   filters.finish = (params.get("finish") ?? "").slice(0, 40);
@@ -246,7 +247,7 @@ export function writeMarketFilters(filters: MarketFilters, keep?: URLSearchParam
   if (filters.productType !== base.productType) params.set("type", filters.productType);
   if (filters.language !== base.language) params.set("lang", filters.language);
   if (filters.condition !== base.condition) params.set("cond", filters.condition);
-  if (filters.rarity !== base.rarity) params.set("rarity", filters.rarity);
+  if (filters.rarity !== base.rarity) for (const item of filters.rarity.split("|")) params.append("rarity", item);
   if (filters.setName !== base.setName) params.set("set", filters.setName);
   if (filters.finish) params.set("finish", filters.finish);
   if (filters.edition) params.set("edition", filters.edition);
@@ -283,7 +284,7 @@ export function marketPayload(filters: MarketFilters, extras?: { rails?: boolean
     productType: filters.productType,
     language: filters.language === "Any language" ? null : filters.language,
     condition: filters.condition === "Any condition" ? null : filters.condition,
-    rarity: filters.rarity === "Any rarity" ? null : filters.rarity,
+    rarity: rarityQueryValue(filters.game, filters.rarity),
     setName: filters.setName === "Any set" ? null : filters.setName,
     finish: filters.finish || null,
     edition: filters.edition || null,

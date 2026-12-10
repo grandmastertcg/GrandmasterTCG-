@@ -360,7 +360,7 @@ export function parseBatchCsv(text: string, fallbackGame: string, fallbackLangua
       game,
       set_name: (firstFilled(row, setAt) || "Unknown set").slice(0, 120),
       card_number: firstFilled(row, numberAt).slice(0, 40),
-      rarity: firstFilled(row, rarityAt).slice(0, 40),
+      rarity: firstFilled(row, rarityAt).slice(0, 80),
       condition,
       grader: graded?.grader ?? null,
       grade: graded?.grade ?? null,
