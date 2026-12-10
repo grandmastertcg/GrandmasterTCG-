@@ -1233,3 +1233,13 @@ The 00:15 UTC run also returned HTTP 200, took 28 seconds and used 243 MB. No er
 Vercel remains on the existing Pro plan. For 9–10 December the infrastructure estimate is $0.24, almost all of it build time from the deployments, and the balance due is $0.00. The catalogue runs are inside the existing allowance. No subscription was added.
 
 Each run has about 25 seconds and shares the 30-request minute, so about 12 cards can be fetched each quarter hour. At that rate the remaining 21,092 cards take about 18 days, which points to 28 December 2026. The first two runs stored 36 printings and finished 3 small sets, which fits that limit. The date will move if later runs fetch more or fewer cards. The 15-minute schedule stays until all 206 sets are complete and the import pauses itself. The daily 08:00 schedule is not restored yet. Sandbox payout tests stay pending until 16 December 2026.
+
+## Company identification, 10 December 2026
+
+The Companies House record for company 17621175 was read the same day. It shows GRANDMASTERTCG LTD, a private limited company, incorporated on 6 December 2026, with its registered office at 66 Paul Street, London, England, EC2A 4NA, and nature of business 47910 and 63120. The record is https://find-and-update.company-information.service.gov.uk/company/17621175.
+
+That identification is now on the footer, the terms (including the seller rules and the cancellation section), the privacy notice, https://grandmastertcg.co.uk/contact, the shop’s own seller line, the homepage Organization details, and the footer of every email the shop sends. There is no separate about page. Stripe’s own card receipt was not changed. Commission stays 3.5% and never more than £150. Postage, refunds, seller payouts and Stripe settings were not changed. The catalogue import and the marketplace records were not changed.
+
+The sentence was read on the live footer, the terms, the privacy notice and the contact page. At 402 pixels the footer is one column and does not overflow. At 1280 pixels it stays four columns and does not overflow. Deployment `dpl_EqZH5WcaSNyfDDMQD3Xmb5ViAbkK`, commit `3f45fe2`, is Ready and aliased to https://grandmastertcg.co.uk.
+
+No VAT number, ICO registration number, telephone number, or returns address is published. A confirmed inbox for customer replies has not been supplied. The solicitor’s review of the disclosure, the accountant’s review of VAT and the unreturned card fee, and the data-protection review of retention, deletion and processor terms all remain outstanding.
