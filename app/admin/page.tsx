@@ -443,7 +443,7 @@ function TransactionsScreen({
           const enabled = preset !== "0" && form.get("enabled") === "on";
           void onSaveMinimum(enabled, Math.round(pounds * 100));
         }}>
-          <p>{minimumText} Postage is not counted. A cheaper card can still be listed. The minimum stays off until it is turned on. Saving does nothing until the setting is approved in the database.</p>
+          <p>{minimumText} Postage is not counted. A cheaper card can still be listed. The minimum stays off until it is turned on and saved. Leaving the box unticked keeps checkout unchanged.</p>
           <label>Minimum card order
             <select name="preset" defaultValue="5">
               <option value="0">£0, no minimum</option>
