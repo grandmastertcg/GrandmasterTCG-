@@ -4,6 +4,7 @@ import { sellerName, userFromRequest } from "@/lib/require-user";
 import { explicitLanguage, sameCatalogueText } from "@/lib/catalogue";
 import { SALE_GAMES, conditionLabel, conditionNote, languagesFor, saleCondition, withConditionNote } from "@/lib/catalog";
 import { MAX_CARD_MESSAGE, MAX_CARD_PENCE } from "@/lib/commission";
+import { listingLimitMessage } from "@/lib/risk-store";
 import { SELLER_READY_MESSAGE, sellerPayoutsReady, sellerStillOwes } from "@/lib/seller-payout";
 import { GRADERS, GRADES, gradeLabel } from "@/lib/grades";
 import { ownCardPhoto } from "@/lib/photos";
@@ -125,6 +126,8 @@ export async function POST(request: NextRequest) {
     if (pricePence > MAX_CARD_PENCE) {
       return NextResponse.json({ error: MAX_CARD_MESSAGE }, { status: 400 });
     }
+    const sellerLimit = await listingLimitMessage(user.id, pricePence);
+    if (sellerLimit) return NextResponse.json({ error: sellerLimit }, { status: 400 });
     if (!Number.isInteger(stock) || stock < 1 || stock > 99) {
       return NextResponse.json({ error: "Stock must be between 1 and 99." }, { status: 400 });
     }

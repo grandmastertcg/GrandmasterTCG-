@@ -4,6 +4,7 @@ import { supabaseAdmin } from "@/lib/supabase";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { applyInventoryFilter } from "@/lib/seller-inventory";
 import { commissionOnSale } from "@/lib/commission";
+import { listingLimitMessage, readRiskControls } from "@/lib/risk-store";
 import { BULK_LIMIT, parseInventoryFilter, proposedPrice, proposedStock, type PriceChange, type StockChange } from "@/lib/seller-tools";
 
 type Owned = { id: string; name: string; price_pence: number; stock: number; active: boolean; paused: boolean; grader: string | null };
@@ -85,6 +86,7 @@ export async function POST(request: NextRequest) {
   if (kind === "stock" && !quantity) return NextResponse.json({ error: "Enter the quantity change." }, { status: 400 });
 
   const results = [];
+  const risk = kind === "price" ? await readRiskControls() : null;
   for (const chosen of selected.rows) {
     const row = mine.get(chosen.id);
     if (!row) {
@@ -95,6 +97,11 @@ export async function POST(request: NextRequest) {
       const next = proposedPrice(row.price_pence, change);
       if (!next.pence) {
         results.push({ id: row.id, name: row.name, ok: false, pricePence: row.price_pence, nextPricePence: null, feePence: commissionOnSale(row.price_pence), nextFeePence: null, error: next.error });
+        continue;
+      }
+      const sellerLimit = risk?.enabled ? await listingLimitMessage(user.id, next.pence) : null;
+      if (sellerLimit) {
+        results.push({ id: row.id, name: row.name, ok: false, pricePence: row.price_pence, nextPricePence: next.pence, feePence: commissionOnSale(row.price_pence), nextFeePence: commissionOnSale(next.pence), error: sellerLimit });
         continue;
       }
       if (action === "preview") {

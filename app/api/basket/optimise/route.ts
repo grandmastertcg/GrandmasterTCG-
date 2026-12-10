@@ -15,6 +15,7 @@ import {
   type SeenListing
 } from "@/lib/basket-optimise";
 import { minimumOrderMessage, sellersBelowMinimum } from "@/lib/loss-prevention";
+import { sellerCardLimits } from "@/lib/risk-store";
 import { readMinimumOrder } from "@/lib/shop-settings";
 import { bundleSize } from "@/lib/shipping";
 import { sameCatalogueLanguage } from "@/lib/market-query";
@@ -241,8 +242,23 @@ async function planBasket(quantities: Map<string, number>, buyerId: string | nul
   const currentLines = basket.map((row) => offerFrom(row, quantities.get(row.id) ?? 0));
   const current = quoteLines(currentLines);
   const minimum = await readMinimumOrder();
-  const plan = optimiseDemands(demands, { ...preferences, minimumCardPence: minimum.enabled ? minimum.minimumPence : null });
+  const sellerLimits = await sellerCardLimits([...candidates.values()].flatMap((row) => row.seller_id ? [row.seller_id] : []));
+  const plan = optimiseDemands(demands, {
+    ...preferences,
+    minimumCardPence: minimum.enabled ? minimum.minimumPence : null,
+    sellerCardLimits: sellerLimits
+  });
   if (!plan) {
+    if (sellerLimits) {
+      for (const line of currentLines) {
+        if (!line.sellerId) continue;
+        const room = sellerLimits.get(line.sellerId);
+        const cards = currentLines.filter((item) => item.sellerId === line.sellerId).reduce((sum, item) => sum + item.unitPricePence * item.quantity, 0);
+        if (room != null && cards > room) {
+          return NextResponse.json({ error: `${line.sellerName} can take £${(room / 100).toFixed(2)} more in open card orders. This basket is £${(cards / 100).toFixed(2)}.` }, { status: 400 });
+        }
+      }
+    }
     const short = minimum.enabled ? sellersBelowMinimum(currentLines, minimum.minimumPence) : [];
     if (short[0]) return NextResponse.json({ error: minimumOrderMessage(short[0].sellerName, short[0].cardPence, minimum.minimumPence) }, { status: 400 });
     return unavailable();

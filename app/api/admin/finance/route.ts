@@ -3,6 +3,8 @@ import { shopFinance } from "@/lib/finance-report";
 import { combinedFeeScenario, dashboardLines, DEFAULT_MODEL, feeScenarios, HOSTING_ASSUMPTION, minimumComparison, pounds, PROPOSED_MINIMUM_ORDER_PENCE, recordedMoney, reserveStress, sensitivityModel, volumeModel } from "@/lib/loss-prevention";
 import { userFromRequest } from "@/lib/require-user";
 import { debtKindLabel } from "@/lib/seller-debt";
+import { budgetMark, normaliseSchedule, riskStress, STRIPE_PRICING_FINDING } from "@/lib/risk-controls";
+import { decideRiskReview, pendingRiskReviews, readRiskControls, riskSnapshot, writeRiskControls, writeSellerApproval } from "@/lib/risk-store";
 import { readMinimumOrder, sellerDebtReport, writeMinimumOrder } from "@/lib/shop-settings";
 import { stripeClient } from "@/lib/stripe";
 import { supabaseAdmin } from "@/lib/supabase";
@@ -91,6 +93,31 @@ export async function GET(request: NextRequest) {
       netIfDisputesStay: pounds(row.estimatedNetIfDisputeFeeStaysPence),
       reserve: pounds(row.recommendedReservePence)
     })),
+    risk: await (async () => {
+      const snapshot = await riskSnapshot();
+      const known = snapshot.exposurePence != null;
+      const mark = budgetMark(snapshot.exposurePence ?? 0, snapshot.schedule);
+      return {
+        enabled: snapshot.enabled,
+        stored: snapshot.stored,
+        budget: pounds(snapshot.schedule.budgetPence),
+        exposure: known ? pounds(snapshot.exposurePence ?? 0) : "Not available",
+        debt: snapshot.debtPence == null ? "Not available" : pounds(snapshot.debtPence),
+        parcelTails: snapshot.parcelTailsPence == null ? "Not available" : pounds(snapshot.parcelTailsPence),
+        window: snapshot.windowPence == null ? "Not available" : pounds(snapshot.windowPence),
+        older: snapshot.olderPence == null ? "Not available" : pounds(snapshot.olderPence),
+        reservations: snapshot.reservationPence == null ? "Not available" : pounds(snapshot.reservationPence),
+        acceptedOffers: snapshot.acceptedOfferPence == null ? "Not available" : pounds(snapshot.acceptedOfferPence),
+        reviewLine: pounds(mark.reviewPence),
+        warning: known ? (mark.warning ? "At or above the warning line." : "Below the warning line.") : "Exposure could not be calculated.",
+        review: known ? (mark.review ? "At or above the manual-review line. A new order waits for approval and the buyer is not charged." : "Below the manual-review line.") : "Exposure could not be calculated.",
+        reviews: await pendingRiskReviews(),
+        tiers: snapshot.schedule.tiers.map((tier) => tier.successfulOrders === 0 ? `New seller: ${pounds(tier.limitPence)}` : `${tier.successfulOrders} completed orders: ${pounds(tier.limitPence)}`),
+        approved: pounds(snapshot.schedule.approvedLimitPence),
+        stress: riskStress(snapshot.schedule).map((row) => `${row.name}: ${pounds(row.exposurePence)}. ${row.covered ? "Inside the risk budget." : "Outside the risk budget."}`),
+        stripe: `${STRIPE_PRICING_FINDING.handlesPricing} ${STRIPE_PRICING_FINDING.youHandlePricing} ${STRIPE_PRICING_FINDING.directCharges} ${STRIPE_PRICING_FINDING.currentShape} ${STRIPE_PRICING_FINDING.compatibility} ${STRIPE_PRICING_FINDING.decision}`
+      };
+    })(),
     assumptions: {
       averageOrder: pounds(DEFAULT_MODEL.averageCardPence),
       postage: pounds(DEFAULT_MODEL.postagePence),
@@ -105,7 +132,58 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   if (!(await requireAdmin(request))) return NextResponse.json({ error: "Please sign in as the shop." }, { status: 401 });
-  const body = await request.json().catch(() => null) as { enabled?: unknown; minimumPence?: unknown } | null;
+  const body = await request.json().catch(() => null) as {
+    enabled?: unknown;
+    minimumPence?: unknown;
+    riskEnabled?: unknown;
+    budgetPence?: unknown;
+    approveSellerId?: unknown;
+    approved?: unknown;
+    approvalNote?: unknown;
+    reviewId?: unknown;
+    reviewDecision?: unknown;
+  } | null;
+  if (body && body.reviewId != null) {
+    const reviewId = Number(body.reviewId);
+    if (!Number.isInteger(reviewId) || reviewId < 1) {
+      return NextResponse.json({ error: "That review could not be found." }, { status: 400 });
+    }
+    const decision = body.reviewDecision === "approve";
+    if (body.reviewDecision !== "approve" && body.reviewDecision !== "decline") {
+      return NextResponse.json({ error: "Choose approve or decline." }, { status: 400 });
+    }
+    const saved = await decideRiskReview(reviewId, decision);
+    if (!saved.stored) {
+      return NextResponse.json({ error: "Risk reviews are not in the database yet." }, { status: 409 });
+    }
+    return NextResponse.json({ ok: true, updated: saved.updated });
+  }
+  if (body && (Object.prototype.hasOwnProperty.call(body, "riskEnabled") || typeof body.approveSellerId === "string")) {
+    if (typeof body.approveSellerId === "string" && body.approveSellerId) {
+      if (!/^[0-9a-f-]{36}$/i.test(body.approveSellerId)) {
+        return NextResponse.json({ error: "Enter the seller’s account id." }, { status: 400 });
+      }
+      const approval = await writeSellerApproval(body.approveSellerId, body.approved === true, String(body.approvalNote ?? ""));
+      if (!approval.stored) {
+        return NextResponse.json({ error: "Seller approval is waiting for the database change. Nothing was saved, and no debt was cleared." }, { status: 409 });
+      }
+    }
+    if (Object.prototype.hasOwnProperty.call(body, "riskEnabled")) {
+      const current = await readRiskControls();
+      const schedule = normaliseSchedule({
+        ...current.schedule,
+        budgetPence: body.budgetPence == null ? current.schedule.budgetPence : Number(body.budgetPence)
+      });
+      if (body.riskEnabled === true && schedule.budgetPence < 1) {
+        return NextResponse.json({ error: "Enter a risk budget before turning the control on." }, { status: 400 });
+      }
+      const saved = await writeRiskControls(body.riskEnabled === true, schedule);
+      if (!saved.stored) {
+        return NextResponse.json({ error: "The risk control is waiting for approval and is not in the database yet. Checkout is unchanged." }, { status: 409 });
+      }
+    }
+    return NextResponse.json({ ok: true, risk: await readRiskControls() });
+  }
   const minimumPence = Number(body?.minimumPence);
   if (!Number.isInteger(minimumPence) || minimumPence < 0 || minimumPence > 250000) {
     return NextResponse.json({ error: "Enter a minimum between £0 and £2,500." }, { status: 400 });

@@ -11,6 +11,7 @@ import { sellerPayoutsReady } from "@/lib/seller-payout";
 import { holdCount } from "@/lib/offer-store";
 import { minimumOrderMessage } from "@/lib/loss-prevention";
 import { acceptedCheckout, offerPaymentError, offerStorageMissing } from "@/lib/offers";
+import { reserveCheckout } from "@/lib/risk-store";
 import { readMinimumOrder } from "@/lib/shop-settings";
 
 export async function POST(req: NextRequest) {
@@ -138,11 +139,11 @@ export async function POST(req: NextRequest) {
       const free = p ? p.stock - (reserved.get(p.id) ?? 0) : 0;
       if (!p || !p.active || p.paused || (p.seller_id && awayIds.has(p.seller_id)) || qty > free) throw new Error("A card is no longer available in that quantity.");
       const title = p.bundle_size > 1 ? `${p.name} (${p.bundle_size} cards)` : p.name;
-      return { price_data: { currency: "gbp", product_data: { name: `${title} (${p.condition})` }, unit_amount: p.price_pence }, quantity: qty, sellerKey: sellerKey(p.seller_id), sellerName: p.seller_name || "GrandmasterTCG", postageSize: postageSize(p.postage_size).id, graded: saleCondition(p.condition) == null, cardsInListing: p.bundle_size };
+      return { price_data: { currency: "gbp", product_data: { name: `${title} (${p.condition})` }, unit_amount: p.price_pence }, quantity: qty, sellerId: p.seller_id, sellerKey: sellerKey(p.seller_id), sellerName: p.seller_name || "GrandmasterTCG", postageSize: postageSize(p.postage_size).id, graded: saleCondition(p.condition) == null, cardsInListing: p.bundle_size };
     });
-    const postageGroups = new Map<string, { sellerName: string; cards: ParcelCard[] }>();
+    const postageGroups = new Map<string, { sellerId: string | null; sellerName: string; cards: ParcelCard[] }>();
     for (const item of cardItems) {
-      const current = postageGroups.get(item.sellerKey) ?? { sellerName: item.sellerName, cards: [] as ParcelCard[] };
+      const current = postageGroups.get(item.sellerKey) ?? { sellerId: item.sellerId, sellerName: item.sellerName, cards: [] as ParcelCard[] };
       current.cards.push({ postageSize: item.postageSize, quantity: item.quantity, unitPricePence: item.price_data.unit_amount, graded: item.graded, cardsInListing: item.cardsInListing });
       postageGroups.set(item.sellerKey, current);
     }
@@ -156,6 +157,14 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: minimumOrderMessage(group.sellerName, cards, minimum.minimumPence) }, { status: 400 });
       }
     }
+    const risk = await reserveCheckout([...postageGroups.values()].map((group) => ({
+      sellerId: group.sellerId,
+      sellerName: group.sellerName,
+      cardPence: group.cards.reduce((sum, card) => sum + card.unitPricePence * card.quantity, 0),
+      postagePence: parcelQuote(group.cards).pence,
+      offerId: offerId && postageGroups.size === 1 ? offerId : null
+    })), buyer.id);
+    if (!risk.ok) return NextResponse.json({ error: risk.error }, { status: 400 });
     const postageItems = [...postageGroups.values()].map((group) => {
       const quote = parcelQuote(group.cards);
       const service = quote.insured ? "Special Delivery" : "Royal Mail Tracked 48";

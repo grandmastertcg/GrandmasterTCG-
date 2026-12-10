@@ -4,6 +4,7 @@ import { userFromRequest } from "@/lib/require-user";
 import { conditionNote, languagesFor, saleCondition, withConditionNote } from "@/lib/catalog";
 import { normaliseLanguage } from "@/lib/language-normalise";
 import { MAX_CARD_MESSAGE, MAX_CARD_PENCE } from "@/lib/commission";
+import { listingLimitMessage } from "@/lib/risk-store";
 import { preservedRarity } from "@/lib/rarities";
 import { enforceRateLimit } from "@/lib/rate-limit";
 
@@ -30,6 +31,8 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
     const pence = pricePence(String(body.price ?? "").trim());
     if (pence == null) return NextResponse.json({ error: "Enter a valid price in pounds." }, { status: 400 });
     if (pence > MAX_CARD_PENCE) return NextResponse.json({ error: MAX_CARD_MESSAGE }, { status: 400 });
+    const sellerLimit = await listingLimitMessage(user.id, pence);
+    if (sellerLimit) return NextResponse.json({ error: sellerLimit }, { status: 400 });
 
     const db = supabaseAdmin();
     const loaded = await db.from("products").select("id,active,condition,grader,stock,game").eq("id", id).eq("seller_id", user.id).maybeSingle();

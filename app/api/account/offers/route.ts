@@ -17,6 +17,8 @@ import {
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { minimumBeforePurchase, offerMinimumMessage } from "@/lib/loss-prevention";
 import { userFromRequest } from "@/lib/require-user";
+import { offerLimitMessage } from "@/lib/risk-store";
+import { parcelQuote } from "@/lib/shipping";
 import { readMinimumOrder } from "@/lib/shop-settings";
 import { supabaseAdmin } from "@/lib/supabase";
 
@@ -24,6 +26,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 
 function json(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: { "X-Robots-Tag": "noindex, nofollow", "Cache-Control": "private, no-store" } });
+}
+
+function offerPostage(postageSize: string | null | undefined, cardPence: number) {
+  return parcelQuote([{ postageSize, quantity: 1, unitPricePence: cardPence, graded: false, cardsInListing: 1 }]).pence;
 }
 
 function notReady() {
@@ -157,10 +163,12 @@ async function submitOffer(userId: string, body: { listingId?: unknown; amount?:
   const minimum = await readMinimumOrder();
   if (minimum.enabled && amount.pence < minimum.minimumPence) return json({ error: offerMinimumMessage(amount.pence, minimum.minimumPence) }, 400);
   const db = supabaseAdmin();
-  const loaded = await db.from("products").select("id,name,seller_id,price_pence,stock,active,paused").eq("id", listingId).maybeSingle();
+  const loaded = await db.from("products").select("id,name,seller_id,seller_name,price_pence,stock,active,paused,postage_size").eq("id", listingId).maybeSingle();
   if (loaded.error) throw new Error(loaded.error.message);
   const listing = loaded.data;
   if (!listing || !listing.seller_id) return json({ error: "This listing cannot take an offer." }, 400);
+  const overSellerLimit = await offerLimitMessage(listing.seller_id, listing.seller_name || "This seller", amount.pence, offerPostage(listing.postage_size, amount.pence));
+  if (overSellerLimit) return json({ error: overSellerLimit }, 400);
   const settings = await db.from("listing_offer_settings").select("enabled,minimum_pence,auto_accept_pence,expiry_hours").eq("listing_id", listingId).eq("seller_id", listing.seller_id).maybeSingle();
   if (storageUnavailable(settings.error)) return notReady();
   if (settings.error) throw new Error(settings.error.message);
@@ -262,6 +270,8 @@ async function changeOffer(userId: string, body: { action?: unknown; offerId?: u
     if ("error" in amount) return json({ error: amount.error }, 400);
     const minimum = await readMinimumOrder();
     if (minimum.enabled && amount.pence < minimum.minimumPence) return json({ error: offerMinimumMessage(amount.pence, minimum.minimumPence) }, 400);
+    const overSellerLimit = await offerLimitMessage(offer.seller_id, "This seller", amount.pence, offerPostage(null, amount.pence));
+    if (overSellerLimit) return json({ error: overSellerLimit }, 400);
     const saved = await db.from("offers").update({
       status: "countered",
       turn: "buyer",
@@ -291,6 +301,8 @@ async function changeOffer(userId: string, body: { action?: unknown; offerId?: u
   if (!card || card.active === false || card.paused === true) return json({ error: "This listing is not available." }, 400);
   const minimum = await readMinimumOrder();
   if (minimum.enabled && offer.amount_pence < minimum.minimumPence) return json({ error: offerMinimumMessage(offer.amount_pence, minimum.minimumPence) }, 400);
+  const overSellerLimit = await offerLimitMessage(offer.seller_id, "This seller", offer.amount_pence, offerPostage(null, offer.amount_pence));
+  if (overSellerLimit) return json({ error: overSellerLimit }, 400);
   const reserved = await db.rpc("offer_try_accept", { p_offer: offer.id, p_hours: hours });
   if (reserved.error) {
     if (storageUnavailable(reserved.error)) return notReady();

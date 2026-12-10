@@ -74,6 +74,8 @@ export default function AdminPage() {
   const [debtEvents, setDebtEvents] = useState<string[]>([]);
   const [debtStored, setDebtStored] = useState(false);
   const [minimumText, setMinimumText] = useState("The minimum order is off until its setting is saved.");
+  const [riskLines, setRiskLines] = useState<string[]>([]);
+  const [riskReviews, setRiskReviews] = useState<{ id: number; summary: string; cardPence: number }[]>([]);
   const [stripeBalance, setStripeBalance] = useState<{ livemode: boolean; availablePence: number | null; pendingPence: number | null } | null>(null);
   const [token, setToken] = useState("");
   const [notice, setNotice] = useState("");
@@ -177,6 +179,40 @@ export default function AdminPage() {
         setLossStress(Array.isArray(financeBody.stress) ? financeBody.stress : []);
         setDebtEvents(Array.isArray(financeBody.debtEvents) ? financeBody.debtEvents : []);
         setDebtStored(financeBody.debtStored === true);
+        if (financeBody.risk) {
+          const risk = financeBody.risk as {
+            enabled?: boolean;
+            stored?: boolean;
+            budget?: string;
+            exposure?: string;
+            debt?: string;
+            parcelTails?: string;
+            window?: string;
+            older?: string;
+            reservations?: string;
+            acceptedOffers?: string;
+            reviewLine?: string;
+            warning?: string;
+            review?: string;
+            reviews?: { id: number; summary: string; cardPence: number }[];
+            tiers?: string[];
+            approved?: string;
+            stress?: string[];
+            stripe?: string;
+          };
+          setRiskLines([
+            risk.stored
+              ? `Saved control: ${risk.enabled ? "on" : "off"}. Budget ${risk.budget}. Exposure ${risk.exposure}.`
+              : "The risk control is not in the database yet, so checkout, refunds, and payouts are unchanged.",
+            `Exposure is added once: parcels inside 120 days ${risk.window}, older parcels ${risk.older}, seller debt ${risk.debt}, checkout reservations ${risk.reservations}, accepted offers ${risk.acceptedOffers}. Total ${risk.exposure}. ${risk.warning} ${risk.review}`,
+            `The review line is ${risk.reviewLine}. Reaching it holds the order for a decision on this page. The buyer is not charged. 120 days is a planning window and does not end chargeback liability.`,
+            ...(Array.isArray(risk.tiers) ? risk.tiers : []),
+            `Administrator-approved sellers: ${risk.approved}. Cards over £500 still wait for payout approval. Tracked delivery and the postage cover are unchanged.`,
+            ...(Array.isArray(risk.stress) ? risk.stress : []),
+            String(risk.stripe ?? "")
+          ]);
+          setRiskReviews(Array.isArray(risk.reviews) ? risk.reviews : []);
+        }
         if (financeBody.minimum) {
           const amount = (Number(financeBody.minimum.minimumPence) / 100).toFixed(2);
           setMinimumText(financeBody.minimum.stored
@@ -217,6 +253,8 @@ export default function AdminPage() {
       debtEvents={debtEvents}
       debtStored={debtStored}
       minimumText={minimumText}
+      riskLines={riskLines}
+      riskReviews={riskReviews}
       onSaveMinimum={async (enabled, minimumPence) => {
         const response = await fetch("/api/admin/finance", {
           method: "POST",
@@ -229,6 +267,40 @@ export default function AdminPage() {
           return;
         }
         setNotice(body.minimum?.enabled ? "The minimum card order is on." : "The minimum card order is off.");
+        setError("");
+        await loadTransactions(token);
+      }}
+      onDecideRisk={async (id, decision) => {
+        const response = await fetch("/api/admin/finance", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ reviewId: id, reviewDecision: decision })
+        });
+        const body = await response.json();
+        if (!response.ok) {
+          setError(body.error || "That review could not be saved.");
+          return;
+        }
+        setNotice(decision === "approve" ? "The order can be paid. The buyer has not been charged yet." : "The order was declined. The buyer has not been charged.");
+        setError("");
+        await loadTransactions(token);
+      }}
+      onSaveRisk={async (enabled, budgetPounds, sellerId, approved) => {
+        const response = await fetch("/api/admin/finance", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({
+            riskEnabled: enabled,
+            budgetPence: Math.round(budgetPounds * 100),
+            ...(sellerId ? { approveSellerId: sellerId, approved } : {})
+          })
+        });
+        const body = await response.json();
+        if (!response.ok) {
+          setError(body.error || "The risk control could not be saved.");
+          return;
+        }
+        setNotice(body.risk?.enabled ? "Seller limits and the risk budget are on." : "Seller limits and the risk budget are off.");
         setError("");
         await loadTransactions(token);
       }}
@@ -292,7 +364,11 @@ function TransactionsScreen({
   debtEvents,
   debtStored,
   minimumText,
+  riskLines,
+  riskReviews,
   onSaveMinimum,
+  onDecideRisk,
+  onSaveRisk,
   stripeBalance,
   notice,
   error,
@@ -319,7 +395,11 @@ function TransactionsScreen({
   debtEvents: string[];
   debtStored: boolean;
   minimumText: string;
+  riskLines: string[];
+  riskReviews: { id: number; summary: string; cardPence: number }[];
   onSaveMinimum: (enabled: boolean, minimumPence: number) => Promise<void>;
+  onDecideRisk: (id: number, decision: "approve" | "decline") => Promise<void>;
+  onSaveRisk: (enabled: boolean, budgetPounds: number, sellerId: string, approved: boolean) => Promise<void>;
   stripeBalance: { livemode: boolean; availablePence: number | null; pendingPence: number | null } | null;
   notice: string;
   error: string;
@@ -456,6 +536,38 @@ function TransactionsScreen({
           <label>Another amount in pounds <input name="custom" inputMode="decimal" placeholder="For example 7.50" /></label>
           <label><input type="checkbox" name="enabled" /> Turn the minimum on</label>
           <button type="submit">Save minimum</button>
+        </form>
+      </section>
+
+      <section className="desk-table">
+        <h2>Seller limits and risk budget</h2>
+        <p>Seller limits and the risk budget stay off until the box below is ticked. That needs a separate approval. Refunds, Stripe webhooks, and payouts that are already due are not blocked. A new Stripe account does not clear a seller’s debt or raise the limit. Commission stays 3.5%, capped at £150. Cards over £500 still wait for the existing payout approval.</p>
+        {riskLines.map((line) => <p key={line}>{line}</p>)}
+        {riskReviews.length === 0 ? <p>No order is waiting for a risk review.</p> : riskReviews.map((review) => (
+          <article key={review.id}>
+            <div>
+              <strong>Risk review</strong>
+              <span>{review.summary}</span>
+              <span>£{(review.cardPence / 100).toFixed(2)} of cards. The buyer has not been charged.</span>
+            </div>
+            <button type="button" onClick={() => onDecideRisk(review.id, "approve")}>Approve payment</button>
+            <button type="button" onClick={() => onDecideRisk(review.id, "decline")}>Decline</button>
+          </article>
+        ))}
+        <form onSubmit={(event) => {
+          event.preventDefault();
+          const form = new FormData(event.currentTarget);
+          const budget = Number(form.get("budget"));
+          if (!Number.isFinite(budget) || budget < 0) return;
+          const sellerId = String(form.get("seller") ?? "").trim();
+          void onSaveRisk(form.get("risk") === "on", budget, sellerId, form.get("approve") === "on");
+        }}>
+          <p>The proposed budget is £200. Warning starts at 75% and manual review starts at 90%. A new order is refused only when the seller’s open cards, or the shop’s open exposure, would pass the limit. Leaving the box unticked keeps checkout unchanged.</p>
+          <label>Risk budget in pounds <input name="budget" inputMode="decimal" defaultValue="200" /></label>
+          <label><input type="checkbox" name="risk" /> Turn seller limits and the risk budget on</label>
+          <label>Seller account id, only when approving one seller <input name="seller" autoComplete="off" /></label>
+          <label><input type="checkbox" name="approve" /> Approve this seller up to £2,500</label>
+          <button type="submit">Save risk control</button>
         </form>
       </section>
 
