@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { CompanyDetails } from "@/components/company-details";
 
 export const metadata: Metadata = {
   title: "Privacy notice | GrandmasterTCG",
@@ -11,7 +12,8 @@ export default function PrivacyPage() {
     <main className="terms">
       <a href="/">GrandmasterTCG</a>
       <h1>Privacy notice</h1>
-      <p>GrandmasterTCG runs the marketplace at grandmastertcg.co.uk. This notice says what the shop keeps, why, and how to ask about it. Last updated 9 December 2026. The <a href="/terms">terms and conditions</a> explain the buying and selling rules. Questions go to <a href="mailto:orders@grandmastertcg.co.uk">orders@grandmastertcg.co.uk</a>.</p>
+      <p>This notice says what the shop keeps, why, and how to ask about it. Last updated 10 December 2026. The <a href="/terms">terms and conditions</a> explain the buying and selling rules. Questions go to <a href="mailto:orders@grandmastertcg.co.uk">orders@grandmastertcg.co.uk</a>.</p>
+      <CompanyDetails />
 
       <h2>What the shop keeps</h2>
       <p>When you create an account, the shop keeps your email, password through the sign-in service, and the display name buyers see. When you buy a card, Stripe collects the card payment, a billing address, and a UK delivery name and address. The shop keeps the order, the cards in it, the delivery name and address, and the emails it sends about that order. The shop does not keep your card number.</p>

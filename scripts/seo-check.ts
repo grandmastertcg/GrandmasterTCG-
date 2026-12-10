@@ -89,6 +89,8 @@ const social = socialMetadata({ title: "Giovanni", description: "A card", path: 
 assert(!JSON.stringify(social).includes("0.99"), "Social metadata does not carry a price.");
 const graph = JSON.stringify(homeJsonLd());
 assert(graph.includes("Organization") && graph.includes("WebSite") && graph.includes("search_term_string"), "The homepage names the shop and its search box.");
+assert(graph.includes("GRANDMASTERTCG LTD") && graph.includes("17621175") && graph.includes("EC2A 4NA") && graph.includes("66 Paul Street"), "The homepage names the registered company and office.");
+assert(!graph.includes("vatID") && !/GB[0-9]{9}/.test(graph), "No VAT number is added to the business details.");
 
 const defaults = new RegExp(HTML_LIMITED_BOT_UA_RE_STRING, "i");
 for (const part of HTML_LIMITED_BOT_UA_RE_STRING.split("|")) assert(HTML_LIMITED_BOTS.source.includes(part), `Crawler pattern kept: ${part}`);

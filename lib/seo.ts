@@ -1,5 +1,6 @@
 import { SALE_GAMES } from "@/lib/catalog";
 import { SPORTS_GAMES, defaultMarketFilters, filtersAreHome, sameCatalogueLanguage, type MarketFilters } from "@/lib/market-query";
+import { COMPANY_LEGAL_NAME, COMPANY_NUMBER, COMPANY_SITE, COMPANY_STATEMENT } from "@/lib/company";
 import { siteOrigin } from "@/lib/indexing";
 
 export const HOME_TITLE = "GrandmasterTCG | UK Trading Card Market";
@@ -262,9 +263,21 @@ export function homeJsonLd() {
     "@graph": [
       {
         "@type": "Organization",
-        name: "GrandmasterTCG",
-        url: `${origin}/`,
-        email: "orders@grandmastertcg.co.uk"
+        name: COMPANY_LEGAL_NAME,
+        alternateName: "GrandmasterTCG",
+        legalName: COMPANY_LEGAL_NAME,
+        identifier: COMPANY_NUMBER,
+        url: COMPANY_SITE,
+        description: COMPANY_STATEMENT,
+        foundingDate: "2026-12-06",
+        address: {
+          "@type": "PostalAddress",
+          streetAddress: "66 Paul Street",
+          addressLocality: "London",
+          addressRegion: "England",
+          postalCode: "EC2A 4NA",
+          addressCountry: "GB"
+        }
       },
       {
         "@type": "WebSite",

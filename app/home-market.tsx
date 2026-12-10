@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CONDITIONS, GAMES, POKEMON_NOTES, SALE_CONDITIONS, cardLanguage, gameHue, gameLabel, gbp, languagesFor, saleCondition, setMatchesLanguage, type Product } from "@/lib/catalog";
+import { COMPANY_STATEMENT, REGISTERED_OFFICE_NOTE } from "@/lib/company";
 import { DELIVERY_PAYOUT_DAYS, commissionOnBasket, MAX_CARD_PENCE } from "@/lib/commission";
 import { PostageRates } from "@/components/postage-rates";
 import {
@@ -975,6 +976,8 @@ export default function HomeMarket({ initial = null }: { initial?: HomeInitial |
             <strong>GrandmasterTCG</strong>
             <span>UK trading-card marketplace. Game names and card names are trademarks of their owners.</span>
             <span>Pokémon card data is from <a href="https://tcgdex.dev">TCGdex</a> under the MIT Licence. Copyright (c) 2021 TCGdex. GrandmasterTCG is not produced, endorsed, or affiliated with Nintendo, The Pokémon Company, or TCGdex.</span>
+            <span>{COMPANY_STATEMENT}</span>
+            <span>{REGISTERED_OFFICE_NOTE}</span>
           </div>
           <nav aria-label="Shop">
             <a href="#market">Buy cards</a>
@@ -984,6 +987,7 @@ export default function HomeMarket({ initial = null }: { initial?: HomeInitial |
           <nav aria-label="Legal">
             <a href="/terms">Terms and conditions</a>
             <a href="/privacy">Privacy notice</a>
+            <a href="/contact">Contact</a>
           </nav>
           <span>© {new Date().getFullYear()}</span>
         </div>
@@ -1173,7 +1177,7 @@ export default function HomeMarket({ initial = null }: { initial?: HomeInitial |
 
 function describeSeller(product: Product, facts?: { legalName: string; address: string; contact: string } | null) {
   if (product.seller_name && !product.seller_business) return "";
-  if (!product.seller_name) return "GrandmasterTCG · orders@grandmastertcg.co.uk";
+  if (!product.seller_name) return `${COMPANY_STATEMENT} ${REGISTERED_OFFICE_NOTE}`;
   if (facts === undefined) return "";
   if (facts === null) return "The seller's legal details could not be loaded. Refresh the page before paying.";
   const line = [facts.legalName, facts.address, facts.contact].filter(Boolean).join(" · ");

@@ -1,3 +1,4 @@
+import { companyEmailFooter } from "@/lib/company";
 import { DELIVERY_PAYOUT_DAYS, PAYOUT_REVIEW_PENCE } from "@/lib/commission";
 import { deliveryResult, retryAllowed } from "@/lib/email-delivery";
 import { parcelRefundPence, postingStart } from "@/lib/payment-guards";
@@ -77,7 +78,7 @@ async function deliver(to: string, subject: string, text: string, kind: string, 
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
-      body: JSON.stringify({ from, to: [to], subject, text }),
+      body: JSON.stringify({ from, to: [to], subject, text: `${text}\n\n${companyEmailFooter()}` }),
       signal: AbortSignal.timeout(12000)
     });
     const payload = await response.json().catch(() => null);

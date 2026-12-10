@@ -5,7 +5,7 @@ export function siteOrigin() {
 
 export const PRIVATE_PATHS = ["/account", "/admin", "/login", "/signup", "/reset-password"] as const;
 
-export const PUBLIC_PATHS = ["/", "/terms", "/privacy"] as const;
+export const PUBLIC_PATHS = ["/", "/terms", "/privacy", "/contact"] as const;
 
 export function robotsPolicy(origin: string) {
   const site = origin.replace(/\/$/, "");
