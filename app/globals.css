@@ -295,10 +295,11 @@ img.mk-face { background: #edf1f5; max-width: 100%; }
 .join button:disabled, .sell-form button:disabled, .account-top button:disabled { opacity: 0.65; }
 .join .text-btn { background: transparent; color: var(--gold); padding: 0; }
 .join a, .account a { color: var(--gold); font-weight: 800; }
-.account { width: min(880px, calc(100% - 32px)); margin: 28px auto 64px; }
-.account-top { display: flex; justify-content: space-between; gap: 16px; align-items: center; }
+.account { width: min(880px, calc(100% - 32px)); margin: 28px auto 64px; min-width: 0; }
+.account-top { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.account-top > div:first-child { min-width: 0; flex: 1 1 16rem; }
 .account-top div:last-child { display: flex; gap: 16px; align-items: center; }
-.account h1 { margin: 0; font: 700 36px/1 "Space Grotesk", sans-serif; }
+.account h1 { margin: 0; max-width: 100%; font: 700 36px/1.15 "Space Grotesk", sans-serif; overflow-wrap: anywhere; }
 .account-grid { display: grid; grid-template-columns: 1fr; gap: 16px; margin-top: 18px; }
 .account-panel { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; padding: 18px; min-width: 0; max-width: 100%; }
 .collection-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
