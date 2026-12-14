@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Breadcrumbs, ShopFrame } from "@/components/shop-frame";
 import { JsonLd } from "@/components/json-ld";
 import { conditionLabel, gbp, saleCondition } from "@/lib/catalog";
-import { displayCardName } from "@/lib/card-display";
+import { displayCardName, shownCardNumber } from "@/lib/card-display";
 import { bundleSize, parcelQuote } from "@/lib/shipping";
 import { ListingPurchase } from "@/components/listing-purchase";
 import { RarityBadge } from "@/components/rarity-control";
@@ -24,8 +24,9 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   if (!UUID.test(id)) return { title: "Listing | GrandmasterTCG", robots: { index: false, follow: false } };
   const listing = await loadListing(id);
   if (!listing) return { title: "Listing | GrandmasterTCG", robots: { index: false, follow: false } };
-  const title = listingTitle(listing);
-  const description = listingDescription(listing);
+  const shown = { ...listing, name: displayCardName(listing), card_number: shownCardNumber(listing) };
+  const title = listingTitle(shown);
+  const description = listingDescription(shown);
   const path = listingCanonicalPath(listing);
   const forSale = listing.forSale !== false && listing.stock > 0;
   const index = forSale && path === listingPath(listing.id);
@@ -34,33 +35,31 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
     description,
     alternates: { canonical: path },
     robots: { index, follow: true },
-    ...socialMetadata({ title, description, path, image: listing.image_url, imageAlt: `${listing.name}${listing.set_name ? `, ${listing.set_name}` : ""}` })
+    ...socialMetadata({ title, description, path, image: listing.image_url, imageAlt: `${shown.name}${shown.set_name ? `, ${shown.set_name}` : ""}` })
   };
 }
 
 export default async function ListingPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!UUID.test(id)) notFound();
-  const listing = await loadListing(id);
+  const [listing, minimumSetting] = await Promise.all([
+    loadListing(id),
+    readMinimumOrder().catch(() => null)
+  ]);
   if (!listing) notFound();
   const path = listingPath(listing.id);
   const forSale = listing.forSale !== false && listing.stock > 0;
   const canonical = listingCanonicalPath(listing);
   const card = canonical === path ? null : canonical;
   const shownName = displayCardName(listing);
+  const shownNumber = shownCardNumber(listing);
   const crumbs = [
     { name: "Home", href: "/" },
     { name: listing.game, href: gamePath(listing.game) },
     ...(listing.set_name ? [{ name: listing.set_name, href: setPath(listing.game, listing.set_name) }] : []),
     { name: shownName }
   ];
-  let minimumNotice = "";
-  try {
-    const minimum = await readMinimumOrder();
-    minimumNotice = minimum.enabled ? minimumBeforePurchase(minimum.minimumPence) : "";
-  } catch {
-    minimumNotice = "";
-  }
+  const minimumNotice = minimumSetting?.enabled ? minimumBeforePurchase(minimumSetting.minimumPence) : "";
   const seller = listing.seller_name?.trim() || "";
   const postage = parcelQuote([{
     postageSize: listing.postage_size,
@@ -73,27 +72,27 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
     <ShopFrame>
       <JsonLd data={breadcrumbJsonLd(crumbs.map((item) => ({ name: item.name, path: item.href ?? canonical })))} />
       <JsonLd data={productJsonLd({
-        name: listing.name,
-        description: listingDescription(listing),
+        name: shownName,
+        description: listingDescription({ ...listing, name: shownName, card_number: shownNumber }),
         url: absoluteUrl(path),
         image: listing.image_url,
         game: listing.game,
         setName: listing.set_name,
-        number: listing.card_number,
+        number: shownNumber,
         offers: forSale ? [{ pricePence: listing.price_pence, stock: listing.stock, url: absoluteUrl(path), sellerName: listing.seller_name }] : []
       })} />
       <Breadcrumbs items={crumbs} />
       <article className="mk-listing">
         <div className="mk-gallery">
-          {listing.image_url ? <PhotoZoom src={listing.image_url} alt={`${listing.name}${listing.set_name ? ` from ${listing.set_name}` : ""}${listing.card_number ? `, ${listing.card_number}` : ""}`} caption="Front" /> : null}
-          {listing.back_image_url ? <PhotoZoom src={listing.back_image_url} alt={`${listing.name} back`} caption="Back" /> : null}
+          {listing.image_url ? <PhotoZoom src={listing.image_url} alt={`${shownName}${listing.set_name ? ` from ${listing.set_name}` : ""}${shownNumber ? `, ${shownNumber}` : ""}`} caption="Front" priority /> : null}
+          {listing.back_image_url ? <PhotoZoom src={listing.back_image_url} alt={`${shownName} back`} caption="Back" /> : null}
         </div>
         <div>
           <p className="mk-kicker">{listing.game}</p>
           <h1>{shownName}</h1>
           <dl className="mk-facts">
             <div><dt>Set</dt><dd>{listing.set_name || "Not listed"}</dd></div>
-            <div><dt>Number</dt><dd>{listing.card_number || "Not listed"}</dd></div>
+            <div><dt>Number</dt><dd>{shownNumber || "Not listed"}</dd></div>
             <div><dt>Rarity</dt><dd><RarityBadge game={listing.game} rarity={listing.rarity} /></dd></div>
             <div><dt>Edition</dt><dd>{listing.edition || "Not listed"}</dd></div>
             <div><dt>Finish</dt><dd>{listing.finish || "Not listed"}</dd></div>

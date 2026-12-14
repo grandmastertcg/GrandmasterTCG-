@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-export function PhotoZoom({ src, alt, caption, large = true }: { src: string; alt: string; caption: string; large?: boolean }) {
+export function PhotoZoom({ src, alt, caption, large = true, priority = false }: { src: string; alt: string; caption: string; large?: boolean; priority?: boolean }) {
   const [open, setOpen] = useState(false);
   const [missing, setMissing] = useState(false);
 
@@ -20,7 +20,7 @@ export function PhotoZoom({ src, alt, caption, large = true }: { src: string; al
   return (
     <figure className="mk-zoom-figure">
       <button type="button" className="mk-zoom-open" onClick={() => setOpen(true)} aria-label={`Enlarge the ${caption.toLowerCase()} photograph`}>
-        {missing ? <span className={large ? "mk-face is-large mk-photo-missing" : "mk-face mk-photo-missing"}>Photograph unavailable</span> : <img className={large ? "mk-face is-large" : "mk-face"} src={src} alt={alt} onError={() => setMissing(true)} />}
+        {missing ? <span className={large ? "mk-face is-large mk-photo-missing" : "mk-face mk-photo-missing"}>Photograph unavailable</span> : <img className={large ? "mk-face is-large" : "mk-face"} src={src} alt={alt} width={large ? 252 : 72} height={large ? 352 : 100} fetchPriority={priority ? "high" : "auto"} loading={priority ? "eager" : "lazy"} decoding={priority ? "sync" : "async"} onError={() => setMissing(true)} />}
       </button>
       <figcaption>{caption}</figcaption>
       {open ? (

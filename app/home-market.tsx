@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CONDITIONS, GAMES, POKEMON_NOTES, SALE_CONDITIONS, cardLanguage, gameHue, gameLabel, gbp, languagesFor, marketLanguages, saleCondition, setMatchesLanguage, type Product } from "@/lib/catalog";
-import { displayCardName } from "@/lib/card-display";
+import { displayCardName, shownCardNumber } from "@/lib/card-display";
 import { COMPANY_STATEMENT, REGISTERED_OFFICE_NOTE } from "@/lib/company";
 import { RarityBadge } from "@/components/rarity-control";
 import { PhotoZoom } from "@/components/photo-zoom";
@@ -171,6 +171,21 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
     if (!urlReady) return;
     const requestId = ++searchRequest.current;
     const controller = new AbortController();
+    let started = false;
+    const start = () => {
+      if (started || controller.signal.aborted) return;
+      started = true;
+      loadMarket(requestId, controller);
+    };
+    if (document.readyState === "complete") start();
+    else window.addEventListener("load", start, { once: true });
+    return () => {
+      controller.abort();
+      window.removeEventListener("load", start);
+    };
+  }, [filters, urlReady]);
+
+  function loadMarket(requestId: number, controller: AbortController) {
     setSearching(true);
     const params = writeMarketFilters(filters);
     if (filtersAreHome(filters)) params.set("rails", "1");
@@ -215,8 +230,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
         setSource("unavailable");
         setSearching(false);
       });
-    return () => controller.abort();
-  }, [filters, urlReady]);
+  }
 
   useEffect(() => {
     optimiseRequest.current += 1;
@@ -429,7 +443,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
       ...current,
       [product.id]: Math.min((current[product.id] || 0) + 1, product.stock)
     }));
-    setNotice(`${product.name} added to basket`);
+    setNotice(`${displayCardName(product)} added to basket`);
   }
 
   function setQty(product: Product, quantity: number) {
@@ -750,7 +764,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
             {recent.map((product) => (
               <button key={product.id} type="button" onClick={() => openListing(product.id)}>
                 <CardFace product={product} />
-                <strong>{product.name}</strong>
+                <strong>{displayCardName(product)}</strong>
                 <span>{[product.set_name, gameLabel(product.game)].filter(Boolean).join(" · ")}</span>
                 <b>{gbp(product.price_pence)}</b>
               </button>
@@ -775,7 +789,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
             {underFive.map((product) => (
               <button key={product.id} type="button" onClick={() => openListing(product.id)}>
                 <CardFace product={product} />
-                <strong>{product.name}</strong>
+                <strong>{displayCardName(product)}</strong>
                 <span>{product.condition}</span>
                 <b>{gbp(product.price_pence)}</b>
               </button>
@@ -788,7 +802,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
             {sealedListings.slice(0, 8).map((product) => (
               <button key={product.id} type="button" onClick={() => openListing(product.id)}>
                 <CardFace product={product} />
-                <strong>{product.name}</strong>
+                <strong>{displayCardName(product)}</strong>
                 <span>{[product.set_name, gameLabel(product.game)].filter(Boolean).join(" · ")}</span>
                 <b>{gbp(product.price_pence)}</b>
               </button>
@@ -906,7 +920,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
             <div className="mk-toolbar">
               <div>
                 <h2>{marketTitle}</h2>
-                <p>{searching || source === "loading" ? "Loading results." : source !== "live" ? "Results are unavailable." : `${totalGroups} card${totalGroups === 1 ? "" : "s"} · ${totalListings} listing${totalListings === 1 ? "" : "s"}`}</p>
+                <p>{source === "loading" || (searching && groups.length === 0) ? "Loading results." : source !== "live" ? "Results are unavailable." : `${totalGroups} card${totalGroups === 1 ? "" : "s"} · ${totalListings} listing${totalListings === 1 ? "" : "s"}`}</p>
               </div>
               <div className="mk-toolbar-actions">
                 <button className="mk-text-btn" onClick={() => setFiltersOpen((open) => !open)}>
@@ -983,14 +997,14 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
                     </div>
                     <div className="mk-set">
                       <span>{group.product.set_name || "Set not listed"}</span>
-                      <small>{[group.product.set_code, group.product.card_number].filter(Boolean).join(" · ") || group.product.game}</small>
+                      <small>{[group.product.set_code, shownCardNumber(group.product)].filter(Boolean).join(" · ") || group.product.game}</small>
                     </div>
                     <div>{group.sellers}</div>
                     <div className={group.stock === 1 ? "mk-stock-low" : "mk-stock-ok"}>{group.stock === 1 ? "Only 1" : group.stock}</div>
                     <div className="mk-price">{gbp(group.low)}</div>
                     <button
                       className="mk-add"
-                      aria-label={group.sellers === 1 && !group.slug ? `Add ${group.product.name} to the basket` : `View ${group.product.name}`}
+                      aria-label={group.sellers === 1 && !group.slug ? `Add ${displayCardName(group.product)} to the basket` : `View ${displayCardName(group.product)}`}
                       onClick={(event) => {
                         event.stopPropagation();
                         if (group.sellers === 1 && !group.slug) add(group.product);
@@ -1013,7 +1027,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
                     <p>{group.sellers} seller{group.sellers === 1 ? "" : "s"}</p>
                     <div>
                       <strong className="mk-price">{gbp(group.low)}</strong>
-                      <button className="mk-add" aria-label={group.sellers === 1 && !group.slug ? `Add ${group.product.name} to the basket` : `View ${group.product.name}`} onClick={(event) => { event.stopPropagation(); if (group.sellers === 1 && !group.slug) add(group.product); else openGroup(group); }}>{group.sellers === 1 && !group.slug ? "Add" : "View"}</button>
+                      <button className="mk-add" aria-label={group.sellers === 1 && !group.slug ? `Add ${displayCardName(group.product)} to the basket` : `View ${displayCardName(group.product)}`} onClick={(event) => { event.stopPropagation(); if (group.sellers === 1 && !group.slug) add(group.product); else openGroup(group); }}>{group.sellers === 1 && !group.slug ? "Add" : "View"}</button>
                     </div>
                   </article>
                 ))}
@@ -1075,7 +1089,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
             <p className="mk-game">{selected.game}</p>
             <h2>{displayCardName(selected)}</h2>
             <p className="mk-meta">
-              {[selected.set_name, selected.card_number, selected.finish].filter(Boolean).join(" · ")} <RarityBadge game={selected.game} rarity={selected.rarity} />
+              {[selected.set_name, shownCardNumber(selected), selected.finish].filter(Boolean).join(" · ")} <RarityBadge game={selected.game} rarity={selected.rarity} />
             </p>
             <p className="mk-meta">Sold by {selected.seller_name || "GrandmasterTCG"} · {!selected.seller_name || selected.seller_business ? "Business seller" : "Private seller"}{sellerRecord(selected.completed_parcels)}{languagesFor(selected.game).length > 1 ? ` · ${cardLanguage(selected.game, selected.language) ?? "Language not recorded"}` : ""}{bundleSize(selected.bundle_size) > 1 ? ` · bundle of ${bundleSize(selected.bundle_size)} cards` : ""}</p>
             {sellerLine(selected) && <p className="mk-meta">{sellerLine(selected)}</p>}
@@ -1088,7 +1102,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
                 <p className="mk-fine">Postage from {selected.seller_name || "GrandmasterTCG"} is {gbp(postageNote.now.pence)}, {postageNote.now.label}. {postageNote.another.pence === postageNote.now.pence ? "Another raw card from this seller does not change that postage." : `Another raw card from this seller changes it to ${gbp(postageNote.another.pence)}, ${postageNote.another.label}.`}</p>
                 {cheapMates.map((product) => (
                   <button key={product.id} onClick={() => add(product)}>
-                    <span>{product.name}{bundleSize(product.bundle_size) > 1 ? ` · ${bundleSize(product.bundle_size)} cards` : ""}</span>
+                    <span>{displayCardName(product)}{bundleSize(product.bundle_size) > 1 ? ` · ${bundleSize(product.bundle_size)} cards` : ""}</span>
                     <b>{gbp(product.price_pence)}</b>
                   </button>
                 ))}
@@ -1149,15 +1163,15 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
                   {basketItems.filter((product) => cart[product.id]).map((product) => (
                     <li key={product.id}>
                       <div>
-                        <strong>{product.name}{bundleSize(product.bundle_size) > 1 ? ` · ${bundleSize(product.bundle_size)} cards` : ""}</strong>
+                        <strong>{displayCardName(product)}{bundleSize(product.bundle_size) > 1 ? ` · ${bundleSize(product.bundle_size)} cards` : ""}</strong>
                         <small>{product.condition} · {gbp(product.price_pence)}</small>
                         {userId && product.seller_id === userId && <small className="mk-yours">Your listing</small>}
                         {sellerLine(product) && <small>{sellerLine(product)}</small>}
                       </div>
                       <div className="mk-qty">
-                        <button onClick={() => setQty(product, (cart[product.id] || 0) - 1)} aria-label={`Remove one ${product.name}`}>−</button>
+                        <button onClick={() => setQty(product, (cart[product.id] || 0) - 1)} aria-label={`Remove one ${displayCardName(product)}`}>−</button>
                         <span>{cart[product.id]}</span>
-                        <button onClick={() => setQty(product, (cart[product.id] || 0) + 1)} aria-label={`Add another ${product.name}`}>+</button>
+                        <button onClick={() => setQty(product, (cart[product.id] || 0) + 1)} aria-label={`Add another ${displayCardName(product)}`}>+</button>
                       </div>
                     </li>
                   ))}
@@ -1237,7 +1251,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
                   <p className="mk-checkout-error" role="alert">
                     {checkoutError || (ownInBasket.length === 1
                       ? `You cannot buy a card you listed: ${ownInBasket[0].name}.`
-                      : `You cannot buy these cards you listed: ${ownInBasket.map((product) => product.name).join("; ")}.`)}
+                      : `You cannot buy these cards you listed: ${ownInBasket.map((product) => displayCardName(product)).join("; ")}.`)}
                   </p>
                 )}
                 <button className="mk-checkout" disabled={busy || !sellersReady || overCover || ownInBasket.length > 0 || belowMinimum.length > 0 || (plan !== null && !plan.payable)} onClick={checkout}>
@@ -1415,7 +1429,7 @@ function ListingFacts({ product }: { product: Product }) {
   return (
     <dl className="mk-facts">
       <div><dt>Set</dt><dd>{product.set_name || "Not listed"}</dd></div>
-      <div><dt>Number</dt><dd>{product.card_number || "Not listed"}</dd></div>
+      <div><dt>Number</dt><dd>{shownCardNumber(product) || "Not listed"}</dd></div>
       <div><dt>Rarity</dt><dd>{product.rarity ? <RarityBadge game={product.game} rarity={product.rarity} /> : "Not listed"}</dd></div>
       <div><dt>Finish</dt><dd>{product.finish || "Not listed"}</dd></div>
       <div><dt>Language</dt><dd>{language || "Not listed"}</dd></div>
@@ -1435,7 +1449,7 @@ function HeroStage({ photo, onOpen }: { photo?: Product; onOpen?: () => void }) 
       </svg>
       {photo?.image_url && onOpen ? (
         <button type="button" className="mk-hero-photo" onClick={onOpen}>
-          <img src={photo.image_url} alt={`${photo.name}, photographed by the seller`} />
+          <img src={photo.image_url} alt={`${displayCardName(photo)}, photographed by the seller`} width={180} height={251} fetchPriority="high" decoding="sync" />
           <span>Latest seller photograph</span>
         </button>
       ) : null}
@@ -1447,20 +1461,21 @@ function CardSides({ product }: { product: Product }) {
   if (!product.image_url && !product.back_image_url) return <CardFace product={product} large />;
   return (
     <div className="mk-sides">
-      {product.image_url ? <PhotoZoom src={product.image_url} alt={`${product.name} front`} caption="Front" /> : <CardFace product={product} large />}
-      {product.back_image_url ? <PhotoZoom src={product.back_image_url} alt={`${product.name} back`} caption="Back" /> : null}
+      {product.image_url ? <PhotoZoom src={product.image_url} alt={`${displayCardName(product)} front`} caption="Front" /> : <CardFace product={product} large />}
+      {product.back_image_url ? <PhotoZoom src={product.back_image_url} alt={`${displayCardName(product)} back`} caption="Back" /> : null}
     </div>
   );
 }
 
 function CardFace({ product, large = false }: { product: Product; large?: boolean }) {
   if (product.image_url) {
-    return <img className={large ? "mk-face is-large" : "mk-face"} src={product.image_url} alt={`${product.name}${product.set_name ? `, ${product.set_name}` : ""}${product.card_number ? `, ${product.card_number}` : ""}`} loading={large ? "eager" : "lazy"} decoding="async" />;
+    const number = shownCardNumber(product);
+    return <img className={large ? "mk-face is-large" : "mk-face"} src={product.image_url} alt={`${displayCardName(product)}${product.set_name ? `, ${product.set_name}` : ""}${number ? `, ${number}` : ""}`} width={large ? 252 : 72} height={large ? 352 : 100} fetchPriority={large ? "auto" : "low"} loading={large ? "eager" : "lazy"} decoding="async" />;
   }
   return (
     <span className={`mk-face is-${gameHue(product.game)}${large ? " is-large" : ""}`} aria-hidden>
       <i>{product.game.slice(0, 2)}</i>
-      <b>{product.card_number || "Single"}</b>
+      <b>{shownCardNumber(product) || "Single"}</b>
     </span>
   );
 }

@@ -40,11 +40,16 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const params = searchParamsToQuery(await searchParams);
   const filters = readMarketFilters(params);
   let initial: HomeInitial | null = null;
+  let directory = null as Awaited<ReturnType<typeof loadDirectory>> | null;
+  let minimumCardPence = 0;
   try {
-    const [loaded, directory] = await Promise.all([
+    const [loaded, loadedDirectory, minimum] = await Promise.all([
       loadMarketPage(filters, { rails: filtersAreHome(filters) }),
-      loadDirectory()
+      loadDirectory(),
+      readMinimumOrder().catch(() => null)
     ]);
+    directory = loadedDirectory;
+    minimumCardPence = minimum?.enabled ? minimum.minimumPence : 0;
     if (loaded) {
       initial = {
         filters,
@@ -57,20 +62,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
           sealed: asProducts(loaded.rails?.sealed),
           popularSets: Array.isArray(loaded.rails?.popularSets) ? loaded.rails.popularSets : []
         },
-        browse: directory.games.map((game) => ({ name: game.name, href: game.href, sets: game.sets.map((set) => ({ name: set.name, href: set.href })) }))
+        browse: loadedDirectory.games.map((game) => ({ name: game.name, href: game.href, sets: game.sets.map((set) => ({ name: set.name, href: set.href })) }))
       };
     }
   } catch {
     initial = null;
   }
-  const canonicalPath = publishedCanonical(marketIndexDecision(filters, params).canonicalPath, await loadDirectory());
-  let minimumCardPence = 0;
-  try {
-    const minimum = await readMinimumOrder();
-    minimumCardPence = minimum.enabled ? minimum.minimumPence : 0;
-  } catch {
-    minimumCardPence = 0;
-  }
+  const canonicalPath = publishedCanonical(marketIndexDecision(filters, params).canonicalPath, directory ?? await loadDirectory());
   return (
     <>
       {needsOwnCanonicalLink(canonicalPath) && <link rel="canonical" href={absoluteUrl(canonicalPath)} />}

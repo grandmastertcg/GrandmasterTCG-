@@ -1,9 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "@fontsource/dm-sans/latin-400.css";
-import "@fontsource/dm-sans/latin-500.css";
 import "@fontsource/dm-sans/latin-700.css";
 import "@fontsource/dm-sans/latin-800.css";
-import "@fontsource/space-grotesk/latin-600.css";
 import "@fontsource/space-grotesk/latin-700.css";
 import "./globals.css";
 import { HOME_DESCRIPTION, HOME_TITLE } from "@/lib/seo";

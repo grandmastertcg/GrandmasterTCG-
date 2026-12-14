@@ -140,7 +140,7 @@ export function CardScreen({ slug, initial = null }: { slug: string; initial?: {
         {card && (
           <>
             <section className="mk-hero mk-card-hero">
-              {displayableImage(card.image_url) ? <img className="mk-face is-large" src={card.image_url?.includes("assets.tcgdex.net") ? tcgdexImage(card.image_url, "high") ?? card.image_url : card.image_url!} alt={`${card.name}${card.set_name ? `, ${card.set_name}` : ""}${card.card_number ? `, ${card.card_number}` : ""}`} fetchPriority="high" /> : <span className="mk-face is-large" aria-hidden>{card.game.slice(0, 2)}</span>}
+              {displayableImage(card.image_url) ? <img className="mk-face is-large" src={card.image_url?.includes("assets.tcgdex.net") ? tcgdexImage(card.image_url, "high") ?? card.image_url : card.image_url!} alt={`${card.name}${card.set_name ? `, ${card.set_name}` : ""}${card.card_number ? `, ${card.card_number}` : ""}`} width={252} height={352} fetchPriority="high" decoding="sync" /> : <span className="mk-face is-large" aria-hidden>{card.game.slice(0, 2)}</span>}
               <div>
                 <p className="mk-kicker">{card.game} · {card.product_type}</p>
                 <h1>{card.name}</h1>

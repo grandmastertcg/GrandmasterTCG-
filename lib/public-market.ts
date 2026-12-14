@@ -157,14 +157,16 @@ export const loadListing = cache(async function loadListing(id: string): Promise
     const card = Array.isArray(row.data.catalogue_cards) ? row.data.catalogue_cards[0] : row.data.catalogue_cards;
     const sellerId = "seller_id" in row.data ? row.data.seller_id : null;
     const paused = "paused" in row.data && row.data.paused === true;
-    const away = sellerId
-      ? await db.from("seller_profiles").select("vacation").eq("seller_id", sellerId).maybeSingle()
-      : { data: null, error: null };
+    const [away, reserved, sales] = await Promise.all([
+      sellerId
+        ? db.from("seller_profiles").select("vacation").eq("seller_id", sellerId).maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
+      holdCount(id, null),
+      completedSales(db, id)
+    ]);
     const vacation = !away.error && away.data?.vacation === true;
-    const reserved = await holdCount(id, null);
     const available = Math.max(0, row.data.stock - reserved);
     const forSale = available > 0 && !paused && !vacation;
-    const sales = await completedSales(db, id);
     const reservedNote = available === 0 && reserved > 0 && !paused && !vacation;
     return {
       ...row.data,
