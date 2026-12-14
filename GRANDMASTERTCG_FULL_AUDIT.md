@@ -266,3 +266,117 @@ Firefox and Safari are not installed. A second signed-in account was not created
 ### Rollback for this deployment
 
 Restore commit `d78f662` and push that commit to `main`, or promote deployment `dpl_6Gjs6ETKErURf1GNhiwgmFLzYVyT` in Vercel. Do not force-push. Nothing in the production database needs reversing. Commission, postage, refunds, payouts, risk controls, and the minimum order stay as they are. The earlier collector-number rollback remains commit `6fbcbc9` and deployment `dpl_3B3JTfucLbdM6Atv8HtWp3uF9xdt`. The redesign rollback remains commit `85a67bc` and deployment `dpl_BuNzBZBEAbdUaxTWac5QMnUUMuky`.
+
+## Light theme, dark theme, and registration, 14 December 2026
+
+This pass is live. Commit `0d3e0e74ea38306c51b51d3e8573fef8e622287b` is on `main`. Vercel deployment `dpl_xAQn6inwsU4BK5T1qCcjzpnUi8Dz` is Ready and aliased to https://grandmastertcg.co.uk. The Ready deployment immediately before it is `dpl_3P61Si6j2x9HpQPUAoEkTvXFoBqf`, which serves commit `64f706b`.
+
+Before the push, `npx tsc --noEmit` passed, `scripts/auth-feedback-check.ts` passed, and the check runner finished with `ALL_CHECKS_PASSED`. A clean `npx next build` completed on Next.js 15.5.29. The commit contains the theme and registration files only. Sandbox data, credentials, the Search Console hook, and unrelated local files were left out. Commission stayed 3.5% with the £150 cap. No production SQL was run. No payment was created. Email confirmation, rate limits, postage, refunds, payouts, risk controls, the minimum order, and the catalogue import were left as they were.
+
+### What was wrong
+
+Light mode only replaced a few colours, so many pages kept dark surfaces and light text, or the reverse. Typed text in the registration fields could sit on a white field while the text colour stayed near-white. Error text used the muted colour, so a failure was hard to read. The listing basket link was measured on the live site at contrast 1.41: the nav link colour `#d9d3c7` beat the dark text on the gold button. Gold used as text on the light paper was about 1.85, below WCAG AA.
+
+The registration button could stay disabled. A thrown network error on “Forgot password” had no `finally`, and a raw `Failed to fetch` was shown as the account error. An empty form could also look idle when the browser submitted it before the page script was ready.
+
+### What changed
+
+Colours now come from one set of variables on `:root`, with a light override on `html[data-theme="light"]`. Dark text is `#F5F5F5`, muted text `#D0D0D0`, and the page `#0B0D10`. Light text is `#161616`, muted text `#3f3a32`, and the page `#f4f0e6`. Gold buttons stay `#D4AF37` with `#0B0D10` text in both themes. Gold used as text becomes `#7a5a0c` in light mode. Errors use `#ffb4a8` on dark panels and `#8a2e24` on light panels. Success notes use `#22C55E` in the dark theme and `#0d6b32` in the light theme. Fields, placeholders, select options, the header, filters, the basket drawer, the admin desk, offers, the bottom bar, and the legal pages use those variables. The logo badge, the skip link, and the hero photograph well stay gold or dark on purpose.
+
+The theme is stored as `gmtcg-theme` in local storage. A small script in the page sets it before the first paint, and another tab hears the storage event. Signing in does not clear it. The same Light/Dark control is on the shop, the account chrome, registration, sign-in, password reset, terms, privacy, contact, and the admin pages.
+
+Registration checks the display name, email, and password before it contacts the account service. A name must be 2 to 40 characters, the email must contain a name and a domain, and the password must be at least 8 characters. Those messages are shown immediately and the button stays “Create account”. If the account service cannot be reached, times out, or returns an error, the page shows a readable message and the button is enabled again. “Forgot password” and password reset use the same recovery. Sign-out shows “Sign-out failed. Check your connection and try again.” when the call fails. Email confirmation, the password rules on the server, and the rate limits were not changed.
+
+`app/layout.tsx` also still contains the uncommitted Search Console hook from the earlier verification work. A later commit of the theme should leave that hook out unless verification is meant to go live with it.
+
+### Contrast that was measured
+
+On the local production registration page:
+
+| Text | Theme | Contrast |
+| --- | --- | --- |
+| Heading | Light | 17.80 |
+| Label | Light | 11.09 |
+| Field text | Light | 17.80 |
+| Gold link | Light | 6.27 |
+| Error | Light | 8.27 |
+| Gold button | Both | 9.25 |
+| Heading | Dark | 16.15 |
+| Label | Dark | 11.41 |
+| Field text | Dark | 17.85 |
+| Gold link | Dark | 8.37 |
+| Error | Dark | 10.35 |
+
+The listing basket link, which was 1.41 on the live site, measured 9.25 in both themes locally: `#0B0D10` on `#D4AF37`. Filter selects and their options measured 17.80 in the light theme. Every checked pair is above the WCAG AA 4.5:1 line for normal text.
+
+A headless Chrome pass opened the homepage, sign-in, registration, password reset, sell, account, collection, wishlist, messages, offers, admin, terms, privacy, and contact at 390, 768, and 1440 pixels, in both themes. Horizontal overflow was 0 on each. Two reported failures were the logo letter on its gold badge and the photograph caption on the dark hero stage. Both sit on a gradient or image, so the plain background colour the checker walked up to was the wrong surface. The caption is `#D0D0D0` inside the dark hero, and the logo letter is `#0B0D10` on the gold badge.
+
+### The “Failed to fetch” registration error
+
+The words “Failed to fetch” come from the browser when the account request does not complete. They are not a rejected password and they are not a disabled button.
+
+The local account service was up. A direct call, outside the browser, created an isolated `@example.com` account and received a session, rejected a wrong password with invalid login credentials, signed in, and accepted a password-reset request. The local mail catcher had a message titled “Reset your password”. The test account was then deleted. Local email confirmation is already off in the local stack, so that successful signup returned a session. That setting was not changed. When the API returns no session, the page still says to check email and then sign in. Production confirmation was not changed and was not tried with a live email.
+
+Chrome can open the local account health page when that address is in the address bar. A shop page on port 3000 cannot call the account service on port 54321, or the local mail catcher on its own port. The same page can call itself. Node and PowerShell can call the account service. The IDE browser and headless Chrome both stop at the cross-port call. A CORS preflight allows every origin and does not send `Access-Control-Allow-Private-Network`. Turning off the older private-network flags, and granting the `localNetworkAccess` permission, did not let the page through. This is a local browser restriction between loopback ports. It is not a validation bug, and it is not a reason to weaken confirmation, rate limits, or database rules. The live site calls the public account service, so this loopback block does not apply there.
+
+In the browser, an empty registration shows “Enter a display name between 2 and 40 characters.” and the button stays “Create account”. When Chrome blocks the account call, the page shows “The account service could not be reached. Check your connection and try again.” and the button returns to “Create account”. An empty sign-in shows “Enter your email and password.” and the button stays “Sign in”.
+
+The chosen theme survived navigation from registration to the homepage to a listing, and it survived a reload. A browser sign-in could not be finished because Chrome blocked the account call, so theme persistence through a completed browser sign-in was not seen. The sign-in code does not clear `gmtcg-theme`.
+
+### Checks
+
+`npx tsc --noEmit` passed. `scripts/auth-feedback-check.ts` passed. The shop check runner finished with `ALL_CHECKS_PASSED`. A clean production build completed on Next.js 15.5.29.
+
+Local Lighthouse against that production server, not the live site:
+
+| Page | Form | Performance | Accessibility | Best practices | SEO | Largest contentful paint |
+| --- | --- | --- | --- | --- | --- | --- |
+| Homepage | Desktop | 100 | 100 | 100 | 100 | 0.2s |
+| Homepage | Mobile | 100 | 100 | 100 | 100 | 0.8s |
+| Listing | Desktop | 100 | 100 | 100 | 100 | 0.2s |
+| Listing | Mobile | 100 | 100 | 100 | 100 | 0.7s |
+| Registration | Desktop | 100 | 100 | 100 | 63 | 0.2s |
+| Registration | Mobile | 100 | 100 | 100 | 63 | 0.8s |
+
+Registration scores 63 on SEO because the page is blocked from indexing. That is intentional. The listing accessibility score is 100 locally, so the 1.41 basket contrast is fixed in this build. The live listing remains 97 until this pass is deployed.
+
+### Screenshots
+
+Saved outside the repository, in the browser screenshot folder:
+
+- `signup-light-mobile.png` shows the light registration page at 390 pixels, including “Enter a display name between 2 and 40 characters.”
+- `signup-light-desktop.png` and `signup-light-tablet.png` show the same page at a desktop panel and at 768 pixels. The tablet capture is cropped by the panel. The page itself had no horizontal overflow.
+- `signup-dark-mobile.png` shows the dark registration page at 390 pixels with the same error.
+- `login-dark.png` shows “Enter your email and password.” under the gold Sign in button.
+- `filters-light.png` shows the light filter drawer, with labels and dropdowns readable.
+
+The dark desktop capture is only the page background. At 1440 pixels the card sits in the centre and the panel showed the margin. The layout width was 1425 pixels and overflow was 0.
+
+### Not exercised
+
+Firefox and Safari are not installed. The signed-in seller form, listing editor, collection, wishlist, messages, offers, and admin pages were scanned while signed out, so they showed their signed-out state. Checkout was not opened and no payment was created. The live camera and CSV import were not used. Production email confirmation was not sent. The five Stripe sandbox cases remain unverified. Commission stays 3.5% with the £150 cap. Postage, refunds, payouts, risk controls, the minimum order, production data, and the catalogue import were not changed.
+
+### Live verification, 14 December 2026
+
+https://grandmastertcg.co.uk loaded the existing signed-in account after the deploy. The account page showed Sign out, the basket count stayed 1, and the header showed the existing display name. The session was not signed out. A fresh password sign-in for that existing account was not repeated, because the password was not entered and signing out would have ended the session that had just loaded.
+
+The light theme set the page to `rgb(244, 240, 230)` and the text to `rgb(22, 22, 22)`. On the account page the heading measured 15.90, a navigation link 5.60, and the basket link 9.25. Dark mode kept the basket link at 9.25. The light choice survived navigation from the account page to the homepage and then to registration. Dark, chosen next, survived navigation to sign-in and a later return to the account page. The homepage filter select measured 17.80 in the light theme. Sort options were readable. The homepage still says “3.5% of the card price, capped at £150.” It showed 44 cards.
+
+An empty registration shows “Enter a display name between 2 and 40 characters.” and the button stays “Create account”. An empty sign-in shows “Enter your email and password.” and the button stays “Sign in”. Captures saved outside the repository: `live-signup-light.png` and `live-signup-dark.png`.
+
+A separate browser, not the signed-in session, submitted a new registration to an isolated address on the existing mailbox. The account service answered “Signups not allowed for this instance”. The button returned to “Create account”. Signing in with that same unused address was rejected as invalid credentials, and the button returned to “Sign in”. The password-reset control then said the email was sent. Email confirmation was not reached, because the auth service refused the new account before a confirmation message. The Supabase CLI has no access token on this machine, so the Auth log page was not opened. The sanitised browser message is the finding. This refusal comes from the auth service, not from the theme commit. Rolling the site back would not turn new registrations on. The setting was not changed.
+
+Chrome on the live site, with overflow measured from the page:
+
+| Width | Page | Horizontal overflow | Notes |
+| --- | --- | --- | --- |
+| 390 | Homepage | 0 | Bottom bar labels were Home, Market, Sell, Collection, Account. Light theme. |
+| 768 | Homepage | 0 | The layout width was 753 pixels. |
+| 1440 | Homepage | 0 | The layout width was 1425 pixels. Filters opened. |
+| 390 | Account | 140 | The signed-in heading is one long address and does not wrap. Access still works. |
+
+The account heading overflow is a narrow-layout note. It does not block sign-in, and it is not a reason to roll this deployment back.
+
+### Rollback for this deployment
+
+Restore commit `64f706b` and push that commit to `main`, or promote deployment `dpl_3P61Si6j2x9HpQPUAoEkTvXFoBqf` in Vercel. Do not force-push. Nothing in the production database needs reversing. Commission, postage, refunds, payouts, risk controls, the minimum order, and email confirmation stay as they are. The earlier browsing rollback remains commit `d78f662` and deployment `dpl_6Gjs6ETKErURf1GNhiwgmFLzYVyT`. Leave the Search Console hook uncommitted unless that verification is meant to ship.
