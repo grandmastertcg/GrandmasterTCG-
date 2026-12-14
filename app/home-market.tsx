@@ -24,7 +24,7 @@ import {
 import { minimumBeforePurchase } from "@/lib/loss-prevention";
 import { bundleSize, parcelQuote, type ParcelCard } from "@/lib/shipping";
 import { supabase } from "@/lib/supabase-browser";
-import { BottomNav, rememberMarket, useShopTheme } from "@/components/site-chrome";
+import { BottomNav, rememberMarket, ThemeToggle } from "@/components/site-chrome";
 
 const BASKET_KEY = "gmtcg-basket";
 const RECENT_KEY = "gmtcg-recent";
@@ -92,7 +92,6 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
   const [view, setView] = useState<"list" | "grid">("grid");
   const [recentCards, setRecentCards] = useState<RecentCard[]>([]);
   const [savedSearches, setSavedSearches] = useState<SavedSearch[]>([]);
-  const { theme, toggleTheme } = useShopTheme();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [rarityOpen, setRarityOpen] = useState(false);
   const [rarityQuery, setRarityQuery] = useState("");
@@ -731,7 +730,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
             )}
           </div>
           <div className="mk-nav-actions">
-            <button type="button" className="mk-text-btn is-shown" aria-pressed={theme === "light"} onClick={toggleTheme}>{theme === "light" ? "Dark" : "Light"}</button>
+            <ThemeToggle />
             <a className="mk-account" href={accountLabel === "Sign in" ? "/login" : "/account"}>{accountLabel}</a>
             <button className="mk-basket-btn" onClick={() => { setBasketOpen(true); setSelectedId(null); }}>
               Basket

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { CompanyDetails } from "@/components/company-details";
+import { ThemeToggle } from "@/components/site-chrome";
 
 export const metadata: Metadata = {
   title: "Privacy notice | GrandmasterTCG",
@@ -10,6 +11,7 @@ export const metadata: Metadata = {
 export default function PrivacyPage() {
   return (
     <main className="terms">
+      <div className="page-tools"><ThemeToggle /></div>
       <a href="/">GrandmasterTCG</a>
       <h1>Privacy notice</h1>
       <p>This notice says what the shop keeps, why, and how to ask about it. Last updated 10 December 2026. The <a href="/terms">terms and conditions</a> explain the buying and selling rules. Questions go to <a href="mailto:orders@grandmastertcg.co.uk">orders@grandmastertcg.co.uk</a>.</p>

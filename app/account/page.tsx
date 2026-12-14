@@ -662,8 +662,13 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
   }
 
   async function signOut() {
-    await supabase.auth.signOut();
-    router.push("/");
+    try {
+      const { error } = await supabase.auth.signOut();
+      if (error) throw error;
+      router.push("/");
+    } catch {
+      setMessage("Sign-out failed. Check your connection and try again.");
+    }
   }
 
   if (!ready) return <main className="join"><p className="account">Checking your account...</p></main>;

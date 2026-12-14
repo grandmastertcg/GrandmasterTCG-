@@ -1,59 +1,77 @@
 "use client";
-import { useState } from "react";
-import { createClient } from "@supabase/supabase-js";
+
+import { FormEvent, useEffect, useState } from "react";
+import { ThemeToggle } from "@/components/site-chrome";
+import { accountServiceMessage, withTimeout } from "@/lib/auth-feedback";
+import { supabase } from "@/lib/supabase-browser";
 
 export default function Page() {
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
+  const [tone, setTone] = useState<"error" | "ok">("error");
+  const [loading, setLoading] = useState(false);
 
-  async function save() {
-    if (password.length < 8) {
-      setMessage("Use at least 8 characters.");
-      return;
-    }
-
-    const supabase = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-    );
-
-    const { data } = await supabase.auth.getSession();
-    if (!data.session) {
-      setMessage("Open a fresh password reset email link.");
-      return;
-    }
-
-    const { error } = await supabase.auth.updateUser({
-      password
+  useEffect(() => {
+    void supabase.auth.getSession().then(({ data }) => {
+      if (!data.session) {
+        setTone("error");
+        setMessage("Open a fresh password reset email link, then choose a new password.");
+      }
+    }).catch(() => {
+      setTone("error");
+      setMessage("The account service could not be reached. Check your connection and try again.");
     });
-    setMessage(error?.message || "Password updated!");
+  }, []);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (password.length < 8) {
+      setTone("error");
+      setMessage("Use a password of at least 8 characters.");
+      return;
+    }
+    setLoading(true);
+    setMessage("");
+    try {
+      const { data } = await supabase.auth.getSession();
+      if (!data.session) {
+        setTone("error");
+        setMessage("Open a fresh password reset email link.");
+        return;
+      }
+      const { error } = await withTimeout(supabase.auth.updateUser({ password }));
+      if (error) {
+        setTone("error");
+        setMessage(accountServiceMessage(error, "The password could not be updated."));
+        return;
+      }
+      setTone("ok");
+      setMessage("Password updated. You can sign in with it.");
+    } catch (error) {
+      setTone("error");
+      setMessage(accountServiceMessage(error instanceof Error ? error : null, "The password could not be updated."));
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
-    <main style={{
-      minHeight: "100vh",
-      background: "#090d18",
-      color: "#f5f7fb",
-      padding: "60px 20px",
-      textAlign: "center"
-    }}>
-      <h1 style={{ color: "#f4c65e" }}>GrandmasterTCG Password Reset</h1>
-      <div style={{ maxWidth: 350, margin: "40px auto", display: "grid", gap: 15 }}>
-        <input
-          type="password"
-          placeholder="New password"
-          value={password}
-          onChange={e => setPassword(e.target.value)}
-          style={{ padding: 12, background: "#1a2740", color: "#f5f7fb", border: "1px solid #2a3853", borderRadius: 8 }}
-        />
-        <button
-          onClick={save}
-          style={{ padding: 14, background: "#f4c65e", color: "#111", border: 0, borderRadius: 8, fontWeight: 800, cursor: "pointer" }}
-        >
-          Save Password
-        </button>
-        <p role="status">{message}</p>
-      </div>
+    <main className="join">
+      <div className="page-tools"><ThemeToggle /></div>
+      <section className="join-card">
+        <a href="/">GrandmasterTCG</a>
+        <h1>Choose a new password</h1>
+        <p>Use at least 8 characters. This does not change an existing order.</p>
+        <form onSubmit={save} noValidate>
+          <label>
+            New password
+            <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" minLength={8} required />
+          </label>
+          <button type="submit" disabled={loading} aria-busy={loading}>{loading ? "Saving..." : "Save password"}</button>
+        </form>
+        {message && <p className={tone === "ok" ? "join-note" : "join-error"} role={tone === "ok" ? "status" : "alert"}>{message}</p>}
+        <p><a href="/login">Back to sign in</a></p>
+      </section>
     </main>
   );
 }

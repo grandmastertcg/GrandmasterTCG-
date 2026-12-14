@@ -6,20 +6,42 @@ const BASKET_KEY = "gmtcg-basket";
 const THEME_KEY = "gmtcg-theme";
 const MARKET_KEY = "gmtcg-market";
 
+function applyTheme(next: "dark" | "light") {
+  document.documentElement.dataset.theme = next === "light" ? "light" : "";
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", next === "light" ? "#f4f0e6" : "#0B0D10");
+}
+
 export function useShopTheme() {
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   useEffect(() => {
     const saved = localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark";
     setTheme(saved);
-    document.documentElement.dataset.theme = saved === "light" ? "light" : "";
+    applyTheme(saved);
+    function onStorage(event: StorageEvent) {
+      if (event.key !== THEME_KEY) return;
+      const next = event.newValue === "light" ? "light" : "dark";
+      setTheme(next);
+      applyTheme(next);
+    }
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, []);
   function toggleTheme() {
     const next = theme === "light" ? "dark" : "light";
     setTheme(next);
-    document.documentElement.dataset.theme = next === "light" ? "light" : "";
+    applyTheme(next);
     localStorage.setItem(THEME_KEY, next);
   }
   return { theme, toggleTheme };
+}
+
+export function ThemeToggle() {
+  const { theme, toggleTheme } = useShopTheme();
+  return (
+    <button type="button" className="mk-text-btn is-shown" aria-pressed={theme === "light"} onClick={toggleTheme}>
+      {theme === "light" ? "Dark" : "Light"}
+    </button>
+  );
 }
 
 function basketCount() {
@@ -62,7 +84,6 @@ function ShopLinks() {
 }
 
 export function SiteChrome({ children }: { children: React.ReactNode }) {
-  const { theme, toggleTheme } = useShopTheme();
   const [count, setCount] = useState(0);
   useEffect(() => {
     setCount(basketCount());
@@ -78,7 +99,7 @@ export function SiteChrome({ children }: { children: React.ReactNode }) {
             <ShopLinks />
           </nav>
           <div className="mk-nav-actions">
-            <button type="button" className="mk-text-btn is-shown" aria-pressed={theme === "light"} onClick={toggleTheme}>{theme === "light" ? "Dark" : "Light"}</button>
+            <ThemeToggle />
             <a className="mk-account" href="/account">Account</a>
             <a className="mk-basket-btn" href="/?basket=open">Basket<strong>{count}</strong></a>
           </div>

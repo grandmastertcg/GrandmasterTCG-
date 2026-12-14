@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { CompanyDetails } from "@/components/company-details";
+import { ThemeToggle } from "@/components/site-chrome";
 
 export const metadata: Metadata = {
   title: "Contact | GrandmasterTCG",
@@ -10,6 +11,7 @@ export const metadata: Metadata = {
 export default function ContactPage() {
   return (
     <main className="terms">
+      <div className="page-tools"><ThemeToggle /></div>
       <a href="/">GrandmasterTCG</a>
       <h1>Contact</h1>
       <CompanyDetails />

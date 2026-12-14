@@ -19,9 +19,18 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: "#0B0D10",
-  colorScheme: "dark"
+  colorScheme: "normal"
 };
 
+const themeBoot = `(function(){try{var light=localStorage.getItem("gmtcg-theme")==="light";if(light)document.documentElement.dataset.theme="light";var meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.setAttribute("content",light?"#f4f0e6":"#0B0D10");}catch(e){}})();`;
+
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en-GB"><body>{children}</body></html>;
+  return (
+    <html lang="en-GB" suppressHydrationWarning>
+      <body>
+        <script dangerouslySetInnerHTML={{ __html: themeBoot }} />
+        {children}
+      </body>
+    </html>
+  );
 }

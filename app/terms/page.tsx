@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { CompanyDetails } from "@/components/company-details";
+import { ThemeToggle } from "@/components/site-chrome";
 import { PostageRates } from "@/components/postage-rates";
 import { REGISTERED_OFFICE_NOTE } from "@/lib/company";
 
@@ -12,6 +13,7 @@ export const metadata: Metadata = {
 export default function TermsPage() {
   return (
     <main className="terms">
+      <div className="page-tools"><ThemeToggle /></div>
       <a href="/">GrandmasterTCG</a>
       <h1>Terms and conditions</h1>
       <p>These terms cover buying and selling on grandmastertcg.co.uk. GrandmasterTCG runs the marketplace. Questions about an order, a listing, a refund, or your information go to <a href="mailto:orders@grandmastertcg.co.uk">orders@grandmastertcg.co.uk</a>. Creating an account, listing a card, or paying for a card means you accept these terms and the <a href="/privacy">privacy notice</a>. Last updated 10 December 2026.</p>
