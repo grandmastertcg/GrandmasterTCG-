@@ -7,6 +7,7 @@ import { bundleSize, parcelQuote } from "@/lib/shipping";
 import { PostageRates } from "@/components/postage-rates";
 import { RarityBadge } from "@/components/rarity-control";
 import { displayableImage, tcgdexImage } from "@/lib/tcgdex";
+import { BottomNav } from "@/components/site-chrome";
 
 type Offer = Product & { completed_parcels?: number };
 type Sale = CompletedSale;
@@ -132,7 +133,15 @@ export function CardScreen({ slug, initial = null }: { slug: string; initial?: {
       <header className="mk-top">
         <div className="mk-shell mk-nav">
           <a className="mk-logo" href="/"><span>G</span>Grandmaster<b>TCG</b></a>
-          <a className="mk-account" href="/">Back to the market</a>
+          <nav className="mk-links" aria-label="Marketplace">
+            <a href="/#market">Market</a>
+            <a href="/account">Sell</a>
+            <a href="/account/collection">Collection</a>
+          </nav>
+          <div className="mk-nav-actions">
+            <a className="mk-account" href="/account">Account</a>
+            <a className="mk-basket-btn" href="/?basket=open">Basket</a>
+          </div>
         </div>
       </header>
       <main className="mk-shell mk-main">
@@ -226,6 +235,7 @@ export function CardScreen({ slug, initial = null }: { slug: string; initial?: {
           </>
         )}
       </main>
+      <BottomNav />
     </div>
   );
 }

@@ -108,10 +108,14 @@ export default function CollectionPage() {
 
   useEffect(() => {
     if (!token) return;
+    const requested = new URLSearchParams(window.location.search).get("tab");
     loadCards(token).catch((error: Error) => {
       setMessage(error.message);
       if (error.message.includes("not ready")) setStorageReady(false);
     });
+    if (requested && (TABS as readonly string[]).includes(requested) && requested !== "Collection") {
+      void openTab(requested as Tab);
+    }
   }, [token]);
 
   async function openTab(next: Tab) {
@@ -284,7 +288,14 @@ export default function CollectionPage() {
         <div>
           <a href="/account">Account</a>
           <h1>My collection</h1>
-          <p>Cards you add here stay in your collection. Adding a card does not list it for sale. <a href="/account/scan" onClick={openScanner}>Scan a card</a></p>
+          <p>Cards you add here stay in your collection. Adding a card does not list it for sale. A valuation is shown only when you ask, and only when completed sales of that printing exist. Set completion is shown only when the catalogue covers that set.</p>
+          <nav className="account-nav" aria-label="Collection">
+            <a href="/account/scan" onClick={openScanner}>Scan a card</a>
+            <a href="/account/collection?tab=Wishlist">Wishlist</a>
+            <a href="/account/collection?tab=Alerts">Stock alerts</a>
+            <a href="/account/collection?tab=Sets">Missing cards</a>
+            <a href="/">Market</a>
+          </nav>
         </div>
       </header>
       {message && <p className="join-error" role="status">{message}</p>}

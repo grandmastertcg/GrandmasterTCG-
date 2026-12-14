@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Breadcrumbs, ShopFrame } from "@/components/shop-frame";
+import { BackToMarket } from "@/components/site-chrome";
+import { SellerMates } from "@/components/seller-mates";
 import { JsonLd } from "@/components/json-ld";
 import { conditionLabel, gbp, saleCondition } from "@/lib/catalog";
 import { displayCardName, shownCardNumber } from "@/lib/card-display";
@@ -83,9 +85,9 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
       })} />
       <Breadcrumbs items={crumbs} />
       <article className="mk-listing">
-        <div className="mk-gallery">
+        <div className={listing.image_url && listing.back_image_url ? "mk-gallery is-pair" : "mk-gallery"}>
           {listing.image_url ? <PhotoZoom src={listing.image_url} alt={`${shownName}${listing.set_name ? ` from ${listing.set_name}` : ""}${shownNumber ? `, ${shownNumber}` : ""}`} caption="Front" priority /> : null}
-          {listing.back_image_url ? <PhotoZoom src={listing.back_image_url} alt={`${shownName} back`} caption="Back" /> : null}
+          {listing.back_image_url ? <PhotoZoom src={listing.back_image_url} alt={`${shownName} back`} caption="Back" large={false} /> : null}
         </div>
         <div>
           <p className="mk-kicker">{listing.game}</p>
@@ -100,8 +102,9 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
             <div><dt>Condition</dt><dd>{conditionLabel(listing.condition)}</dd></div>
             <div><dt>Stock</dt><dd className={forSale ? (listing.stock === 1 ? "mk-stock-low" : "mk-stock-ok") : "mk-stock-off"}>{forSale ? (listing.stock === 1 ? "Only 1 in stock" : `${listing.stock} available`) : "None for sale"}</dd></div>
           </dl>
+          <section className="mk-purchase" aria-label="Buy this card">
           <p className="mk-price">{forSale ? gbp(listing.price_pence) : listing.saleNote || "This listing is no longer in stock."}</p>
-          <p>{seller ? `Sold by ${seller}${listing.seller_business ? ", a business seller" : ", a private seller"}.` : "This listing does not name its seller."} GrandmasterTCG runs the marketplace{seller === "GrandmasterTCG" ? " and is the seller named here." : " and is not the seller of this card."}</p>
+          <p>{seller ? `Sold by ${seller}${listing.seller_business ? ", a business seller" : ", a private seller"}.` : "This listing does not name its seller."} GrandmasterTCG runs the marketplace{seller === "GrandmasterTCG" ? " and is the seller named here." : " and is not the seller of this card."} GrandmasterTCG does not authenticate cards and does not guarantee this seller.</p>
           <ListingPurchase
             id={listing.id}
             name={shownName}
@@ -112,14 +115,17 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
             postageLabel={postage.label}
             postagePence={postage.pence}
           />
+          <p className="mk-fine">Buyer protection: tracking within 5 days, or you are refunded. A business sale can be cancelled for 14 days after the parcel arrives. A private sale does not have that cancellation right. The card still has to match the listing.</p>
+          </section>
           {forSale ? <MakeOffer listingId={listing.id} askingLabel={gbp(listing.price_pence)} minimumNotice={minimumNotice} /> : null}
           <ContactSeller listingId={listing.id} />
-          <p><a href="/">Back to the market</a></p>
+          <p><BackToMarket /></p>
           {card ? <p>This listing is also grouped on its <a href={card}>catalogue card</a>.</p> : null}
           {listing.description ? <p>{listing.description}</p> : null}
           {listing.cert_number ? <p>Certificate {listing.cert_number}</p> : null}
         </div>
       </article>
+      <SellerMates listingId={listing.id} />
       <section className="mk-steps">
         <h2>Completed sales</h2>
         {listing.sales.length === 0 ? <p>No completed sales are recorded for this listing.</p> : (

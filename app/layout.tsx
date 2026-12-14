@@ -12,6 +12,8 @@ export const metadata: Metadata = {
   title: HOME_TITLE,
   description: HOME_DESCRIPTION,
   applicationName: "GrandmasterTCG",
+  manifest: "/manifest.webmanifest",
+  icons: { icon: "/icon.svg" },
   openGraph: { siteName: "GrandmasterTCG", locale: "en_GB", type: "website" }
 };
 

@@ -1,15 +1,10 @@
+import { SiteChrome } from "@/components/site-chrome";
+
 export function ShopFrame({ children }: { children: React.ReactNode }) {
   return (
-    <div className="market">
-      <header className="mk-top">
-        <div className="mk-shell mk-nav">
-          <a className="mk-logo" href="/"><span>G</span>Grandmaster<b>TCG</b></a>
-          <a className="mk-account" href="/">Market</a>
-          <a className="mk-basket-btn" href="/?basket=open">Basket</a>
-        </div>
-      </header>
+    <SiteChrome>
       <main className="mk-shell mk-main">{children}</main>
-    </div>
+    </SiteChrome>
   );
 }
 

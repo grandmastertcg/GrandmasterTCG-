@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Breadcrumbs, ShopFrame } from "@/components/shop-frame";
 import { JsonLd } from "@/components/json-ld";
 import { gbp } from "@/lib/catalog";
+import { displayCardName, shownCardNumber } from "@/lib/card-display";
 import { loadSellerStore } from "@/lib/seller-store";
 import { absoluteUrl, sellerPath } from "@/lib/seo";
 import { ContactSeller } from "@/components/contact-seller";
@@ -71,8 +72,8 @@ export default async function SellerPage({ params, searchParams }: { params: Pro
       </form>
       {shop.listings.length === 0 ? <p>{shop.vacation ? "No cards are for sale while this shop is away." : "No cards match."}</p> : shop.listings.map((listing) => (
         <article className="inventory-row" key={listing.id}>
-          <a href={`/listing/${listing.id}`}>{listing.name}</a>
-          <span>{listing.game}{listing.set_name ? ` · ${listing.set_name}` : ""}{listing.card_number ? ` · ${listing.card_number}` : ""}{listing.language ? ` · ${listing.language}` : ""} · {listing.condition} · {listing.stock} in stock</span>
+          <a href={`/listing/${listing.id}`}>{displayCardName(listing)}</a>
+          <span>{listing.game}{listing.set_name ? ` · ${listing.set_name}` : ""}{shownCardNumber(listing) ? ` · ${shownCardNumber(listing)}` : ""}{listing.language ? ` · ${listing.language}` : ""} · {listing.condition} · {listing.stock} in stock</span>
           <b>{gbp(listing.price_pence)}</b>
         </article>
       ))}

@@ -675,7 +675,17 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
           <a href="/">GrandmasterTCG</a>
           <h1>{label}</h1>
           <p>Buy from the market, and sell cards under this name. The shop keeps 3.5% of the cards in a basket, once, up to £150. Read the <a href="/terms">terms for sellers</a> before you list a card.</p>
-          <p><a href="/account/collection">My collection</a> · <a href="/account/scan" onClick={openScanner}>Scan a card</a> · <a href="/account/offers">Offers</a> · <a href="/account/messages">Messages</a> · <a href="/account/reviews">Reviews</a> · <a href="/account/inventory">Inventory</a> · <a href="/account/analytics">Sales</a></p>
+          <nav className="account-nav" aria-label="Seller tools">
+            <a href="/account/collection">Collection</a>
+            <a href="/account/scan" onClick={openScanner}>Scan a card</a>
+            <a href="/account/collection?tab=Wishlist">Wishlist</a>
+            <a href="/account/offers">Offers</a>
+            <a href="/account/messages">Messages</a>
+            <a href="/account/reviews">Reviews</a>
+            <a href="/account/inventory">Inventory</a>
+            <a href="/#market">Market</a>
+            <a href="/account/analytics">Sales reports</a>
+          </nav>
         </div>
         <div>
           {admin && <a href="/admin">Shop admin</a>}
@@ -755,8 +765,15 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
       <div className="account-grid">
         <section className="account-panel">
           <h2>Sell a card</h2>
+          <ol className="seller-steps">
+            <li><strong>Account.</strong> You are signed in{label ? ` as ${label}` : ""}.</li>
+            <li><strong>Payouts.</strong> {payoutsReady ? "Stripe has confirmed this account for payouts." : "Set up Stripe payouts and finish the identity and bank check before a buyer can pay."}</li>
+            <li><strong>First listing.</strong> {listings.length > 0 ? `${listings.length} listing${listings.length === 1 ? "" : "s"} on this account.` : "Create a listing with the form below. It is not published until you submit it."}</li>
+          </ol>
           {!payoutsReady && <p>Set up Stripe payouts and finish the identity and bank check before a buyer can pay for a card you list.</p>}
           <form className="sell-form" onSubmit={createListing}>
+            <fieldset>
+            <legend>Catalogue</legend>
             <label>Catalogue card name<input value={findName} onChange={(event) => setFindName(event.target.value)} placeholder="Card name" /></label>
             <label>Catalogue set<input value={findSet} onChange={(event) => setFindSet(event.target.value)} placeholder="Set name" /></label>
             <label>Catalogue number<input value={findNumber} onChange={(event) => setFindNumber(event.target.value)} placeholder="Collector number" /></label>
@@ -765,6 +782,9 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
               <button type="button" key={card.id || card.cardId} onClick={() => chooseCatalogue(card)}>{card.name} · {card.set_name} · {card.card_number}{card.language ? ` · ${card.language}` : ""}{card.id ? ` · ${confirmedPrintingLabel(card.finish, card.source_id)}` : ""}{card.id ? "" : " · Import"}</button>
             ))}
             {catalogueNote && <p role="status">{catalogueNote}</p>}
+            </fieldset>
+            <fieldset>
+            <legend>Card</legend>
             <label>Card name<input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value, catalogue_id: "" })} required /></label>
             <label>Game
               <select value={form.game} onChange={(event) => {
@@ -826,6 +846,9 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
                 </select>
               </label>
             )}
+            </fieldset>
+            <fieldset>
+            <legend>Photographs</legend>
             <div className="photo-pair">
               <label>Front
                 <input type="file" accept="image/jpeg,image/png,image/webp" required onChange={(event) => {
@@ -846,6 +869,9 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
               {frontPreview && <img className="photo-preview" src={frontPreview} alt="Front of the card" />}
               {backPreview && <img className="photo-preview" src={backPreview} alt="Back of the card" />}
             </div>
+            </fieldset>
+            <fieldset>
+            <legend>Seller</legend>
             <label>Who is selling
               <select value={form.seller_business} onChange={(event) => setForm({ ...form, seller_business: event.target.value })} required>
                 <option value="">Choose</option>
@@ -862,6 +888,9 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
                 <p>Buyers see this name, address and email on the listing before they pay.</p>
               </>
             )}
+            </fieldset>
+            <fieldset>
+            <legend>Price and stock</legend>
             <label>Price (£)<input inputMode="decimal" value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} required /></label>
             <PostageRates />
             <p>You do not choose the postage. The shop adds it for the buyer. Cards from you in the same order go in one parcel and the buyer pays postage once. A Large Letter can be no more than 25mm thick. Up to 7 raw cards stay a Large Letter. An 8th raw card, a 3rd graded card, or a mix that is too thick, such as 5 raw cards and 1 graded card, moves the parcel to a Small Parcel. Under £75, that label is Royal Mail Tracked 48. If your cards in the order are over £75, the buyer pays Special Delivery by 1pm instead, at the 100g price when the parcel is under 100g, or the 500g price when it is thicker or heavier. That includes cover up to £750. Buy the label online. For Royal Mail Tracked 48, a Post Office counter costs more, and that difference is yours. Packaging, such as a sleeve, a toploader and an envelope, is not included. The postage the buyer paid is added to your payout.</p>
@@ -869,6 +898,15 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
             <label>Cards in this listing<input type="number" min={1} max={40} value={form.graded ? "1" : form.bundle_size} onChange={(event) => setForm({ ...form, bundle_size: event.target.value })} required disabled={form.graded} /></label>
             <p>Use 1 for a single card. Use 10 to sell ten commons as one bundle, for one price. A bundle is posted as one stack, with one tracking number. The buyer pays postage once for all of your cards in the order.</p>
             <label>Quantity<input type="number" min={1} max={99} value={form.graded ? "1" : form.stock} onChange={(event) => setForm({ ...form, stock: event.target.value })} required disabled={form.graded} /></label>
+            </fieldset>
+            <aside className="listing-preview" aria-label="Listing preview">
+              <h3>Preview</h3>
+              <p>{form.name.trim() || "Card name not entered"}</p>
+              <p>{[form.set_name, form.card_number, form.graded ? `${form.grader} ${form.grade}` : form.condition || "Condition not chosen"].filter(Boolean).join(" · ")}</p>
+              <p>{form.price.trim() ? `£${form.price}` : "Price not entered"} · {form.graded ? "1" : form.stock} in stock</p>
+              {frontPreview ? <img className="photo-preview" src={frontPreview} alt="Front preview" /> : <p>Add a front photograph to see it here.</p>}
+              <p>This preview is not a listing. Nothing is saved until you list the card.</p>
+            </aside>
             <button type="submit" disabled={saving}>{saving ? "Saving..." : "List this card"}</button>
           </form>
         </section>

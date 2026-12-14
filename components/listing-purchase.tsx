@@ -79,6 +79,7 @@ export function ListingPurchase({
         </div>
       ) : null}
       {inBasket > 0 ? <p className="mk-fine">{inBasket} already in your basket. <a href="/?basket=open">Open basket</a></p> : <p className="mk-fine"><a href="/?basket=open">Open basket</a></p>}
+      <p className="mk-fine"><a href="/account/collection?tab=Wishlist">Save to your wishlist</a>. A wishlist entry is not added to the basket.</p>
       {note ? <p role="status">{note}</p> : null}
     </div>
   );
