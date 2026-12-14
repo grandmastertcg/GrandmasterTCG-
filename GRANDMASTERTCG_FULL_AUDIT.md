@@ -20,7 +20,7 @@ Commission remains 3.5%, capped at £150. Risk controls stay switched off. The m
 | Paused listings, vacation mode, and an accepted-offer reservation | PASS |
 | Customers buying their own listings | PASS on the live site. The listing page and the basket both refuse it. Checkout was not started. |
 | Front and back photograph enlargement | PASS. A live seller photograph opened at its full size. |
-| Display titles no longer repeat number, set, rarity, and condition | NEEDS IMPROVEMENT. Set, rarity, game, and condition are separated. A collector number written only inside the stored name, such as 165/182, still appears in the title, and the number fact says “Not listed”. |
+| Display titles no longer repeat number, set, rarity, and condition | PASS on the live site for the listing heading, page title, and market rows. One collector number written only in the stored name, such as 165/182, is shown in the number fact. A search suggestion and the own-listing basket sentence still use the stored name. Stored names were not rewritten. |
 | Database product names were not rewritten | PASS |
 | Grid and list views both remain | PASS |
 | Searchable, collapsible rarity list | PASS |
@@ -35,8 +35,8 @@ Commission remains 3.5%, capped at £150. Risk controls stay switched off. The m
 | Automated seller, collection, scan, offer, and shop checks | PASS |
 | Genuine Stripe sandbox end-to-end tests | NOT VERIFIED. No test secret key is configured. |
 | Isolated payment simulations | PASS. These are not Stripe tests. |
-| Lighthouse on the local preview, homepage and a listing, desktop and mobile | PASS |
-| Lighthouse on the live site | NEEDS IMPROVEMENT. Desktop is inside 95–100. Mobile performance is 93 on the homepage and 94 on a listing. |
+| Lighthouse on the local preview, homepage and a listing, desktop and mobile | PASS. The preview scored 100 in every category before deployment. |
+| Lighthouse on the live site | NEEDS IMPROVEMENT. Homepage mobile is 98 and both desktop runs are 99 and 100. Listing mobile is 94, short of the 95 aim. Accessibility, best practices, and SEO are 100. |
 | TypeScript and the Next.js 15.5.29 production build | PASS |
 | Full automated check suite | PASS |
 | Read-only production permission audit | PASS |
@@ -191,8 +191,29 @@ Mobile performance is under the 95 aim because the largest contentful paint was 
 
 Before screenshots from the old light theme, and after screenshots of the corrected preview, are in `design-review/` and were not committed.
 
+## Collector numbers and photograph loading, 14 December 2026
+
+Commit `1b3e726` is on `main`. Vercel deployment `dpl_Edaw4foeqzwvNQDj7R8jcYR5tLrN` is Ready and https://grandmastertcg.co.uk serves it. The rollback commit for this change is `6fbcbc9`. The production deployment immediately before it was `dpl_3B3JTfucLbdM6Atv8HtWp3uF9xdt`.
+
+Stored listing names, prices, and stock were not rewritten. No production SQL was run. Commission stays 3.5%, capped at £150. Postage for one raw card under £75 is still Large Letter at £2.90. The signed-in basket total for a £0.99 card was £3.89. Checkout was not started. Risk controls and the minimum order were not switched on. The catalogue import was not interrupted.
+
+A live listing whose number field is empty showed the heading “Ethan’s Adventure” and the number fact `165/182`. The page title is “Ethan’s Adventure Destined Rivals 165/182”. The front photograph enlarged and Close dismissed it. The signed-in seller saw “This is your listing. You cannot buy it.” Search for Yanma returned one card titled Yanma and a “Search: Yanma” chip. The suggestion list still shows the stored name, including the number and set. Pokémon, English, Near Mint (NM), and Common filters showed those chips and 22 cards with short titles. The basket line for the seller’s own card uses the short name. The refusal sentence under it still uses the stored name. That is NEEDS IMPROVEMENT, not a rollback.
+
+Live Lighthouse:
+
+| Page | Form | Performance | Accessibility | Best practices | SEO | Largest contentful paint |
+| --- | --- | --- | --- | --- | --- | --- |
+| Homepage | Desktop | 99 | 100 | 100 | 100 | 0.3s |
+| Homepage | Mobile | 98 | 100 | 100 | 100 | 1.0s |
+| Listing | Desktop | 100 | 100 | 100 | 100 | 0.7s |
+| Listing | Mobile | 94 | 100 | 100 | 100 | 2.9s |
+
+Homepage mobile rose from 93 to 98. Listing mobile stayed at 94, so it remains NEEDS IMPROVEMENT. The photograph host does not offer a smaller file. No image-resizing service was added. No extra cost.
+
+Before the push, `npx tsc --noEmit` passed, the check runner finished with `ALL_CHECKS_PASSED`, and a clean `npx next build` completed on Next.js 15.5.29.
+
 ## Rollback
 
-The deployment commit is `6fbcbc90c6f16ee32f3a62ad9c1463e4a873fadf`. The previous production commit is `85a67bca0847d6c6b781ec7fb7b5372a4b3ad645`. The previous Ready deployment is `dpl_BuNzBZBEAbdUaxTWac5QMnUUMuky`.
+For the 14 December collector-number deployment, the shop commit to restore is `6fbcbc9`. The Ready deployment immediately before this one is `dpl_3B3JTfucLbdM6Atv8HtWp3uF9xdt`. Check out `6fbcbc9` and push that commit to `main`, or promote `dpl_3B3JTfucLbdM6Atv8HtWp3uF9xdt` in Vercel. Do not force-push. Nothing in the production database needs reversing.
 
-To roll the website back, check out `85a67bc` and push that commit to `main`, or promote `dpl_BuNzBZBEAbdUaxTWac5QMnUUMuky` in Vercel. Do not force-push. Nothing in the production database needs reversing. Risk controls, the minimum order, postage, refunds, payouts, and commission stay as they were. The solicitor’s review, the accountant’s review, and the data-protection review remain outstanding.
+The earlier redesign rollback remains commit `85a67bc` and deployment `dpl_BuNzBZBEAbdUaxTWac5QMnUUMuky`. Risk controls, the minimum order, postage, refunds, payouts, and commission stay as they were. The solicitor’s review, the accountant’s review, and the data-protection review remain outstanding.
