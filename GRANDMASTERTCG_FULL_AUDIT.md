@@ -217,3 +217,52 @@ Before the push, `npx tsc --noEmit` passed, the check runner finished with `ALL_
 For the 14 December collector-number deployment, the shop commit to restore is `6fbcbc9`. The Ready deployment immediately before this one is `dpl_3B3JTfucLbdM6Atv8HtWp3uF9xdt`. Check out `6fbcbc9` and push that commit to `main`, or promote `dpl_3B3JTfucLbdM6Atv8HtWp3uF9xdt` in Vercel. Do not force-push. Nothing in the production database needs reversing.
 
 The earlier redesign rollback remains commit `85a67bc` and deployment `dpl_BuNzBZBEAbdUaxTWac5QMnUUMuky`. Risk controls, the minimum order, postage, refunds, payouts, and commission stay as they were. The solicitor’s review, the accountant’s review, and the data-protection review remain outstanding.
+
+## Premium browsing, 14 December 2026
+
+This pass is live. Commit `1fbc951f9ed92f7370d859ad1d33cbd43323ab1a` is on `main`. Vercel deployment `dpl_D41sCbTRfrVu3qfqYhWKzrwCZaMt` is Ready and aliased to https://grandmastertcg.co.uk. The Ready deployment immediately before it is `dpl_6Gjs6ETKErURf1GNhiwgmFLzYVyT`, which serves commit `d78f662`.
+
+Before the push, the diff was limited to the browsing files. Sandbox data, credentials, the Search Console hook, and unrelated local files were left out. `npx tsc --noEmit` passed. The check runner finished with `ALL_CHECKS_PASSED`. A clean `npx next build` completed on Next.js 15.5.29. Homepage script size is 19.7 kB, and the first load is 192 kB. Commission stayed 3.5% with the £150 cap. No production SQL was run. No payment was created. The catalogue import, postage, refunds, payouts, risk controls, and the minimum order were left as they were.
+
+https://grandmastertcg.co.uk now has one search. At a wide layout the header shows Singles, Graded cards, Sports cards, Sell, Collection, and More. More contains Scan a card, Wishlist, Messages, and Offers. At 390 pixels the bottom bar reads Home, Market, Sell, Collection, and Account, and the basket stays in the header. The homepage opened on the card grid, with short titles such as Ethan’s Adventure and Yanma, 44 cards, and the Pokémon tile “2 sets listed”. List view showed the same cards as rows, and Cards restored the grid. The commission line still reads “3.5% of the card price, capped at £150.”
+
+Search for “Yan” returned one card titled Yanma, the chip “Search: Yan”, Save this search, and the existing stock-alert link. The suggestion still includes words that exist only inside the stored name, with the set and `002/182` on the second line. That remains NEEDS IMPROVEMENT.
+
+The listing heading is Ethan’s Adventure. The front photograph enlarged and Close dismissed it. The back photograph has its own enlarge control. Postage for that card alone is Large Letter at £2.90. The signed-in seller saw “This is your listing. You cannot buy it.” More from this seller listed other in-stock cards at £0.99. The page says GrandmasterTCG does not authenticate cards. Completed sales still say none are recorded.
+
+The signed-in basket held one card, Team Rocket’s Giovanni, grouped under the seller. Cards were £0.99, postage was Large Letter £2.90, and the total was £3.89. The optimiser was visible and says the basket stays unchanged until the buyer chooses Use this basket. Secure checkout was not used.
+
+The seller account showed the three-step checklist, the catalogue section, and the preview. Nothing was submitted. Collection opened on the Wishlist tab and still says a valuation appears only when asked and only when completed sales exist. The scanner loaded with its beta warning. The camera was not started. Offers and messages both rendered. Offer settings loaded a listing selector. Messages showed no open conversations. No message was sent and no export was downloaded.
+
+The light theme set the background to `rgb(244, 240, 230)` and the text to `rgb(22, 22, 22)`. Dark was restored, and the background returned to `rgb(11, 13, 16)`. `/manifest.webmanifest` names GrandmasterTCG, starts at `/`, uses `standalone`, and points at `/icon.svg`. The browser had no service-worker registration.
+
+Chrome on the live site, with overflow measured from the page:
+
+| Width | Horizontal overflow | Bottom bar | Notes |
+| --- | --- | --- | --- |
+| 320 | 0 | Shown | List rows were on screen. A row button was 56 by 48 pixels. |
+| 390 | 0 | Shown | Labels were Home, Market, Sell, Collection, Account. |
+| 430 | 0 | Shown | |
+| 768 | 0 | Shown | |
+| 1024 | 0 | Shown | The layout width was 1009 pixels. |
+| 1440 | 0 | Hidden | The layout width was 1425 pixels. The card grid showed 24 cards. |
+| 1920 | 0 | Hidden | The layout width was 1905 pixels. The content column was 1440 pixels wide. |
+
+Two live captures were saved outside the repository: `live-home-390.png` shows the single search, the Light control, the basket, and the seller photograph of Ethan’s Adventure. `live-home-1440.png` was cropped by the browser panel and shows the hero, Singles, and the Pokémon tile “2 sets listed”. The width table above is the layout measurement.
+
+Live Lighthouse, 14 December 2026, on https://grandmastertcg.co.uk:
+
+| Page | Form | Performance | Accessibility | Best practices | SEO | Largest contentful paint |
+| --- | --- | --- | --- | --- | --- | --- |
+| Homepage | Desktop | 100 | 100 | 100 | 100 | 0.2s |
+| Homepage | Mobile | 96 | 100 | 100 | 100 | 2.7s |
+| Listing | Desktop | 100 | 97 | 100 | 100 | 0.6s |
+| Listing | Mobile | 95 | 97 | 100 | 100 | 2.9s |
+
+Listing mobile performance rose from 94 to 95. The only failed accessibility audit on the listing is colour contrast. The basket link on listing and account pages inherits `#d9d3c7` from `.mk-nav-actions a`, which overrides the dark text on the gold basket button. Lighthouse measured contrast of 1.41. The homepage basket is a button and scored 100. This is NEEDS IMPROVEMENT. The site still searches, lists, and opens the basket, so the deployment stays up. The photograph host still does not resize images. No image service was added. Extra cost is £0.
+
+Firefox and Safari are not installed. A second signed-in account was not created. The live camera and CSV import were not exercised. The five Stripe sandbox payment cases remain unverified. No real payment was made. The solicitor’s review, the accountant’s review, and the data-protection review remain outstanding.
+
+### Rollback for this deployment
+
+Restore commit `d78f662` and push that commit to `main`, or promote deployment `dpl_6Gjs6ETKErURf1GNhiwgmFLzYVyT` in Vercel. Do not force-push. Nothing in the production database needs reversing. Commission, postage, refunds, payouts, risk controls, and the minimum order stay as they are. The earlier collector-number rollback remains commit `6fbcbc9` and deployment `dpl_3B3JTfucLbdM6Atv8HtWp3uF9xdt`. The redesign rollback remains commit `85a67bc` and deployment `dpl_BuNzBZBEAbdUaxTWac5QMnUUMuky`.
