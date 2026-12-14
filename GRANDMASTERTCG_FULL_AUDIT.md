@@ -380,3 +380,37 @@ The account heading overflow is a narrow-layout note. It does not block sign-in,
 ### Rollback for this deployment
 
 Restore commit `64f706b` and push that commit to `main`, or promote deployment `dpl_3P61Si6j2x9HpQPUAoEkTvXFoBqf` in Vercel. Do not force-push. Nothing in the production database needs reversing. Commission, postage, refunds, payouts, risk controls, the minimum order, and email confirmation stay as they are. The earlier browsing rollback remains commit `d78f662` and deployment `dpl_6Gjs6ETKErURf1GNhiwgmFLzYVyT`. Leave the Search Console hook uncommitted unless that verification is meant to ship.
+
+## Registration settings and the account heading, 14 December 2026
+
+The production account service is the hosted project whose host is `xymgsqwyhsyeayeifhgg.supabase.co`. Registration was refused with “Signups not allowed for this instance” because “Allow new users to sign up” was off. No project note says that switch was turned off as a launch precaution. After approval, the switch was saved on. The public settings then reported `disable_signup` false, `mailer_autoconfirm` false, and the email provider on. Email confirmation stayed on.
+
+Current production Authentication settings:
+
+| Setting | Current value |
+| --- | --- |
+| Allow new users to sign up | On |
+| Email provider | On |
+| Confirm email | On |
+| Phone, anonymous, and third-party providers | Off |
+| Custom SMTP | Off |
+| Emails that can be sent per hour | 2 |
+| Sign-up and sign-in requests | 30 per 5 minutes per IP address |
+| Verification requests | 30 per 5 minutes per IP address |
+| Minimum time between emails to one user | 60 seconds, and only after custom SMTP is on |
+| Minimum password length | 6 |
+| Secure email change | On |
+| Leaked-password rejection | Off, and only offered on the Pro plan |
+| Site URL | https://grandmastertcg.co.uk |
+| Allowed shop redirect | https://grandmastertcg.co.uk/** |
+| Allowed redirect for password reset | https://grandmastertcg.co.uk/reset-password |
+
+The allow list still has the Vercel project URLs and the mistyped wildcard `https://grandmstertcg.co.uk/**`. The real-domain wildcard was added, so a confirmation link may return to `/account`. The site URL was not changed. The shop form still asks for 8 characters. The service itself still accepts 6. No rate limit was changed. The existing signed-in account was left signed in, and its password was not changed.
+
+Auth mail is still the built-in sender, `noreply@mail.app.supabase.io`, not the shop’s own mail service. One confirmation and one password reset use the whole hourly allowance.
+
+A new account was created on an address already owned for this shop. The confirmation email arrived, the link confirmed the account and returned to `/account`, and that account could sign in and sign out. The password-reset email also arrived. Opening it reached `/reset-password` without a recovery session, so the password was not changed. The original password still signs in. A further reset email was refused by the 2-email hourly limit. Signing in with a new password is still outstanding until that allowance opens again, at about 23:52 UTC.
+
+The account heading wraps. Commit `1b53f69`, deployment `dpl_14qqy3FeASoR2VjY9NSDkA5e9dtp`, is Ready. On the live signed-in account, the long address fits inside the page in light and dark mode. At 320 and 390 pixels it wraps onto two lines. At 768 and 1440 pixels it stays on one line. The first 320-pixel check still scrolled sideways because the bottom navigation and a listing row were wider than the screen. Commit `ff95964`, deployment `dpl_75twVCuqPjadCYZSo2erWW9fUuT9`, is Ready and removes that overflow. Rechecked live: overflow 0 in both themes at 320, 390, 768, and 1440. Registration at 320 pixels also had overflow 0, and the theme button switched the page. The existing account still loaded after both deploys.
+
+`npx tsc --noEmit` passed. `scripts/auth-feedback-check.ts` passed. The check runner finished with `ALL_CHECKS_PASSED`. A clean `npx next build` completed on Next.js 15.5.29. Commission, postage, refunds, payouts, the catalogue import, and production database permissions were not changed. No payment was created.
