@@ -1,0 +1,198 @@
+# GrandmasterTCG full audit — corrected local preview, 10 December 2026
+
+The redesign is deployed. Commit `6fbcbc9` is on `main`, and https://grandmastertcg.co.uk is serving Vercel deployment `dpl_3Puqbxw2CCmS8N25C4ShtsCt8aRw`. Nothing in this pass changed production data, live Stripe settings, commission, postage, refunds, payouts, legal pages, seller risk controls, or the minimum order. The English Pokémon catalogue import was not interrupted.
+
+Commission remains 3.5%, capped at £150. Risk controls stay switched off. The minimum order stays off.
+
+## Result
+
+| Area | Result |
+| --- | --- |
+| Navigation at 768px, with Sign in and Basket still reachable | PASS |
+| Menu appears before the desktop header is too wide (from 1100px down) | PASS |
+| List view at 1024px | PASS |
+| Filter sidebar becomes a drawer at tablet widths and still opens | PASS |
+| Content width on 1440px and 1920px screens | PASS |
+| Card grid cannot grow from the photograph’s intrinsic size | PASS |
+| Overflow is fixed by shrinking and wrapping, not by hiding columns | PASS |
+| Gold Add to basket, quantity, seller, price, condition, stock, postage | PASS |
+| Existing basket (`gmtcg-basket`), not a second basket | PASS |
+| Paused listings, vacation mode, and an accepted-offer reservation | PASS |
+| Customers buying their own listings | PASS on the live site. The listing page and the basket both refuse it. Checkout was not started. |
+| Front and back photograph enlargement | PASS. A live seller photograph opened at its full size. |
+| Display titles no longer repeat number, set, rarity, and condition | NEEDS IMPROVEMENT. Set, rarity, game, and condition are separated. A collector number written only inside the stored name, such as 165/182, still appears in the title, and the number fact says “Not listed”. |
+| Database product names were not rewritten | PASS |
+| Grid and list views both remain | PASS |
+| Searchable, collapsible rarity list | PASS |
+| Human-readable filter chips | PASS |
+| Language can be chosen before a game | PASS |
+| Sorting, pagination, combined filters, and empty states | PASS |
+| Chrome, every requested width | PASS |
+| Edge, every requested width | PASS |
+| Firefox | NOT VERIFIED. Firefox is not installed. |
+| Safari | NOT VERIFIED. Safari is not installed. |
+| Signed-in account, inventory, offers, messages, reviews, collection, and wishlist | PASS. Pages loaded. Vacation stayed off. No listing, offer, message, review, or collection row was changed. |
+| Automated seller, collection, scan, offer, and shop checks | PASS |
+| Genuine Stripe sandbox end-to-end tests | NOT VERIFIED. No test secret key is configured. |
+| Isolated payment simulations | PASS. These are not Stripe tests. |
+| Lighthouse on the local preview, homepage and a listing, desktop and mobile | PASS |
+| Lighthouse on the live site | NEEDS IMPROVEMENT. Desktop is inside 95–100. Mobile performance is 93 on the homepage and 94 on a listing. |
+| TypeScript and the Next.js 15.5.29 production build | PASS |
+| Full automated check suite | PASS |
+| Read-only production permission audit | PASS |
+| Screenshots of the corrected preview | PASS |
+
+## 1. Responsive layout
+
+The header uses a compact Menu from 1100px downwards. Sign in and Basket stay on the first row. Search moves onto its own row. The filter column becomes a drawer from 1200px downwards. Opening it at a 1024px viewport showed a 360px drawer, Hide filters, the rarity control, and the language list. Page overflow stayed 0, and Sign in and Basket stayed inside the viewport.
+
+The content shell is capped at 1440px. At a 1920px window the shell measured 1440px, with about 233px of space on the left. It was previously capped at 1180px.
+
+List rows use shrinkable columns and wrapping text. Columns are not removed with `display: none`. Card tracks use `minmax(min(240px, 100%), 1fr)` and the cards themselves have `min-width: 0`, so a large photograph cannot widen the page.
+
+A first measurement at 390px still overflowed by 34px. The category row’s minimum of 140px was forcing the page wider. That minimum is now `min(140px, 100%)`. After the rebuild, 390px overflow was 0 in both list and card view.
+
+Chrome and Edge were driven separately, headless, against the local preview. Homepage list, homepage cards, and a listing page were measured at 320, 390, 430, 768, 1024, 1440, and 1920. Every combination had overflow 0. Sign in and Basket were inside the viewport on the homepage. Add to basket was inside the viewport on the listing page. At 768 and 1024 the Menu button was showing. At 1440 and 1920 the full desktop links were showing.
+
+## 2. Product listing pages
+
+A listing page now shows the card name on its own, then set, collector number, rarity, edition, finish, language, and condition as separate facts. The price is gold. The seller sentence names the private seller and says GrandmasterTCG is the marketplace, not the seller of the card.
+
+The purchase control uses the existing `gmtcg-basket` localStorage key. Adding two copies of a three-copy listing wrote quantity 2 into that same basket. A one-copy listing offered only quantity 1. Postage for one raw card under £75 is still Large Letter at £2.90. That price was not changed.
+
+These sale states were checked on the local database and then put back:
+
+- A paused listing showed “The seller has paused this listing.” and had no Add to basket button. Pause was turned back off.
+- Vacation mode showed “This seller is not taking new orders.” and had no Add to basket button. Vacation was turned back off.
+- An accepted offer that had not expired showed “This copy is reserved.” and had no Add to basket button. That test offer was deleted.
+- A listing with stock 0 showed “This listing is no longer in stock.” and had no Add to basket button.
+
+The signed-in “you cannot buy your own listing” message was not seen, because the preview browser could not complete local sign-in. The checkout route still rejects a basket that contains the signed-in seller’s own listing, and it still rejects paused listings, sellers on vacation, and quantities above free stock. That code was not changed.
+
+Front and back enlargement opened the local sample photographs. Both loaded. Escape closed the viewer. These samples are original geometric pictures used only so the local preview can enlarge a photograph. They are not catalogue artwork, and they were not uploaded to production.
+
+## 3. Product presentation
+
+Displayed names are calculated in the browser and on the server render. Stored product names were not updated. A stored name that also contains the collector number, rarity, set, game, and condition is shown as the card name, with those facts beside it.
+
+Grid and list both remain. Card photographs use one aspect ratio. Stock uses “Only 1” when a single copy is left. Prices stay in gold.
+
+## 4. Search and filters
+
+Pokémon rarity is a collapsed “Rarity” button. Opening it shows a search box and at most 12 choices, with selected rarities first. The existing limit of 8 selected rarities is unchanged. The chip for a selected rarity reads “Common”, not an internal code.
+
+With no game selected, the language list includes English, Japanese, Chinese, and the other catalogue languages. After One Piece is selected, the language list narrows to the languages that game uses. A combined One Piece, Singles, and English filter showed the chips “One Piece”, “Singles”, and “English”, then “No listings match those filters.” Sports cards showed the chip “Sports cards” and the same empty state. Sort by name, the page-size control, and an empty later page all still work. List and card views both stayed available.
+
+## 5. Browser coverage that could not be finished
+
+Chrome and Edge completed the layout measurements above. Firefox and Safari are not installed on this computer.
+
+The registration form submitted from the preview. Local authentication then returned “Failed to fetch”, and no account was created. Because of that, these browser sessions were not completed:
+
+- Seller registration and Stripe onboarding
+- Creating and editing a listing while signed in
+- Photograph upload from the account
+- CSV import and export from the account
+- Bulk inventory changes from the account
+- Vacation mode from the account screen
+- Collection and wishlist while signed in
+- Offers and counteroffers between two accounts
+- The scanner camera
+- Two sellers offering the same card in the browser
+- Cross-account access in the browser
+
+The automated checks for seller tools, collection, card scan, card-scan OCR, and offers passed. Those checks exercise the code. They are not a substitute for the signed-in browser sessions above.
+
+Vacation mode, a paused listing, and an accepted-offer reservation were verified on listing pages by temporarily changing the local database, as recorded above. Those rows were restored.
+
+## 6. Payments
+
+No live payment was created. No live Stripe setting was changed.
+
+`STRIPE_TEST_SECRET_KEY` is not set, so the launch payment check did not call Stripe. It passed the local commission and postage assertions and printed that the Stripe test-mode API was not called.
+
+The payment simulation check passed. It uses made-up responses inside the test. It is not an end-to-end Stripe test. These five cases remain unverified with Stripe:
+
+- A dispute on a shop charge before transfer
+- A dispute after transfer
+- A reversal Stripe refuses because the balance is too low
+- Seller debt deducted from a later live transfer
+- A bank payout moving through pending, in transit, paid, or failed
+
+## 7. Lighthouse
+
+Lighthouse ran locally against the preview, in headless Chrome. It did not measure the live site.
+
+| Page | Form | Performance | Accessibility | Best practices | SEO |
+| --- | --- | --- | --- | --- | --- |
+| Homepage | Desktop | 100 | 100 | 100 | 100 |
+| Homepage | Mobile | 100 | 100 | 100 | 100 |
+| Listing | Desktop | 100 | 100 | 100 | 100 |
+| Listing | Mobile | 100 | 100 | 100 | 100 |
+
+On the desktop homepage, the largest contentful paint was 0.2s and cumulative layout shift was 0.003. Three insight audits scored 0.5 (unused JavaScript, legacy JavaScript, and render-blocking resources). They did not lower the category scores. These numbers describe the local production server, not grandmastertcg.co.uk.
+
+## 8. Automated checks, types, and the build
+
+`npx next build` completed on Next.js 15.5.29 after the final CSS change. The build type-checks the project. The full check runner then finished with `ALL_CHECKS_PASSED`, including the risk-control concurrency test. That test now records whichever of the two parallel sellers actually received the budget. Risk-control SQL was not changed, and the live switch was not turned on.
+
+The read-only production permission audit was run from this computer against the live database. It passed. It only reads permissions. No production row was changed, and the password is not written here.
+
+## Screenshots
+
+Saved beside the project, and not committed:
+
+- `design-review/fix-home-desktop.png`
+- `design-review/fix-home-tablet.png`
+- `design-review/fix-home-mobile.png`
+- `design-review/fix-listing-desktop.png`
+- `design-review/fix-listing-mobile.png`
+
+## What changed
+
+Display and layout only, plus the listing purchase control and two checks:
+
+- `app/globals.css`
+- `app/home-market.tsx`
+- `app/listing/[id]/page.tsx`
+- `app/layout.tsx` (theme colour and colour scheme only; an existing Search Console hook in the same file was already uncommitted and was left in place)
+- `components/shop-frame.tsx`
+- `components/listing-purchase.tsx` (new)
+- `components/photo-zoom.tsx` (new)
+- `lib/card-display.ts` (new)
+- `lib/catalog.ts`
+- `lib/market-query.ts`
+- `lib/public-market.ts`
+- `scripts/market-query-check.ts`
+- `scripts/risk-concurrency-test.ts`
+
+The local sample photographs in `public/review/` were not committed. Production photographs were not changed.
+
+## Live verification, 10 December 2026
+
+https://grandmastertcg.co.uk returned the black background and the theme colour `#0B0D10`. The market still showed 44 cards and 44 listings. Chrome and Edge were measured separately at 320, 390, 430, 768, 1024, 1440, and 1920. List view, card view, and a listing page each had overflow 0. The account control and Basket stayed inside the viewport. Add to basket stayed inside the viewport on the listing page.
+
+Search suggestions returned a matching card. Sports cards showed the chip “Sports cards” and 0 listings. A combined Pokémon, English, Near Mint, and Common filter showed those words as chips and returned matching cards. Page 2 is available. A live front photograph enlarged at 791×1088. One raw card under £75 still quotes Large Letter at £2.90. Quantity followed the one copy in stock. The basket total for that card was £0.99 plus £2.90 postage, £3.89. Optimise basket ran. The signed-in seller’s own listing was refused in the basket and on the listing page. Checkout was not started.
+
+Account, inventory, offers, messages, reviews, collection, and wishlist loaded in the new colours. Vacation stayed off. The administrator switches “Turn the minimum on” and “Turn seller limits and the risk budget on” were unticked and were not saved. Terms, privacy, contact, the sitemap, and robots returned 200. The company number 17621175 and the registered office remain on the terms and privacy pages. Commission on the homepage is still 3.5%, capped at £150.
+
+The scanner page loaded. The camera was not started, so a live scan is NOT VERIFIED. A CSV download and a CSV import were not run, so those live actions are NOT VERIFIED. The automated CSV checks had already passed. A second customer account was not used, so cross-account access is NOT VERIFIED. Firefox and Safari are not installed. No Stripe test key was available, so no sandbox payment was made. No extra service was bought. Operating cost of this deployment is £0 beyond the existing Vercel plan.
+
+Lighthouse on the live site:
+
+| Page | Form | Performance | Accessibility | Best practices | SEO |
+| --- | --- | --- | --- | --- | --- |
+| Homepage | Desktop | 97 | 100 | 100 | 100 |
+| Homepage | Mobile | 93 | 100 | 100 | 100 |
+| Listing | Desktop | 97 | 100 | 100 | 100 |
+| Listing | Mobile | 94 | 100 | 100 | 100 |
+
+Mobile performance is under the 95 aim because the largest contentful paint was about 3 seconds. That is not a functional regression. The collector number still sitting in some titles is recorded above as NEEDS IMPROVEMENT. Neither item required a rollback.
+
+Before screenshots from the old light theme, and after screenshots of the corrected preview, are in `design-review/` and were not committed.
+
+## Rollback
+
+The deployment commit is `6fbcbc90c6f16ee32f3a62ad9c1463e4a873fadf`. The previous production commit is `85a67bca0847d6c6b781ec7fb7b5372a4b3ad645`. The previous Ready deployment is `dpl_BuNzBZBEAbdUaxTWac5QMnUUMuky`.
+
+To roll the website back, check out `85a67bc` and push that commit to `main`, or promote `dpl_BuNzBZBEAbdUaxTWac5QMnUUMuky` in Vercel. Do not force-push. Nothing in the production database needs reversing. Risk controls, the minimum order, postage, refunds, payouts, and commission stay as they were. The solicitor’s review, the accountant’s review, and the data-protection review remain outstanding.
