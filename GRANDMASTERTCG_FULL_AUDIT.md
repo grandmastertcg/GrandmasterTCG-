@@ -464,3 +464,23 @@ The auth log also shows one `535` at 14:22 UTC, which is the last failure from t
 ### Rollback
 
 To take the reset page back, restore commit `df65985` and push that, without a force-push. Put the Reset password template back on `{{ .ConfirmationURL }}` only if the page is rolled back too. Do not turn custom SMTP off unless the template reset is accepted: the dashboard warns that disabling it wipes the custom templates and drops the email cap back to 2 per hour. The redirect rollback is to add back only an address that is still needed. The two shop routes above are the ones production uses. No database change needs reversing. Email confirmation and the existing accounts stay as they are.
+
+## Accounts sender, 15 December 2026
+
+The authentication sender is now `accounts@grandmastertcg.co.uk`, with the display name GrandmasterTCG Accounts. The existing `production-auth` key was left in place. Host, port, username, the 3-per-hour cap, and the 60-second gap were not changed. The signup template still uses `ConfirmationURL`. The reset template still uses `TokenHash` and does not use `ConfirmationURL`. Email confirmation stays required. No DNS change was made, no plan was bought, and no new API key was created. Order mail still comes from `orders@grandmastertcg.co.uk`. Support mail stays on that address too.
+
+The auth service reloaded the new sender at 14:58 UTC. A later registration confirmation and a password-reset email both arrived from GrandmasterTCG Accounts at `accounts@grandmastertcg.co.uk`. Resend marks both Delivered. The reset link still opens `grandmastertcg.co.uk/reset-password` with `token_hash` and `type=recovery`. Opening the confirmation link signed the new account in. The auth log for the hour after the change has no SMTP authentication error.
+
+The privacy notice now says order and support mail come from `orders@grandmastertcg.co.uk`, and that account confirmation and password reset come from `accounts@grandmastertcg.co.uk`. `support@grandmastertcg.co.uk` is not published on the site.
+
+| Check | Result |
+| --- | --- |
+| Sender saved as `accounts@grandmastertcg.co.uk` | PASS |
+| Display name saved as GrandmasterTCG Accounts | PASS |
+| Existing sending key, host, port, username, templates, and rate limits kept | PASS |
+| Confirmation email delivered from the accounts sender | PASS |
+| Confirmation link verifies the account | PASS |
+| Password-reset email delivered from the accounts sender | PASS |
+| Reset link still uses the recovery hash on the shop address | PASS |
+| No SMTP authentication error after the sender change | PASS |
+| Order and support addresses left on `orders@grandmastertcg.co.uk` | PASS |
