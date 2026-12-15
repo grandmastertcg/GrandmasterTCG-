@@ -1,4 +1,6 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
+import { FeaturedPreload } from "./featured-preload";
 import HomeMarket, { type HomeInitial } from "./home-market";
 import { JsonLd } from "@/components/json-ld";
 import { type Product } from "@/lib/catalog";
@@ -37,8 +39,7 @@ function asProducts(value: unknown): Product[] {
   return Array.isArray(value) ? value as Product[] : [];
 }
 
-export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const params = searchParamsToQuery(await searchParams);
+async function HomePage({ params }: { params: URLSearchParams }) {
   const filters = readMarketFilters(params);
   let initial: HomeInitial | null = null;
   let directory = null as Awaited<ReturnType<typeof loadDirectory>> | null;
@@ -78,6 +79,20 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       {needsOwnCanonicalLink(canonicalPath) && <link rel="canonical" href={absoluteUrl(canonicalPath)} />}
       <JsonLd data={homeJsonLd()} />
       <HomeMarket initial={initial} minimumCardPence={minimumCardPence} featured={featured} />
+    </>
+  );
+}
+
+export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const params = searchParamsToQuery(await searchParams);
+  return (
+    <>
+      <Suspense fallback={null}>
+        <FeaturedPreload />
+      </Suspense>
+      <Suspense fallback={null}>
+        <HomePage params={params} />
+      </Suspense>
     </>
   );
 }

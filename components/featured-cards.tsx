@@ -5,6 +5,7 @@ import { displayCardName, shownCardNumber } from "@/lib/card-display";
 import { cardLanguage, conditionLabel, gbp } from "@/lib/catalog";
 import type { FeaturedCard } from "@/lib/featured-cards";
 import { featuredControls } from "@/lib/featured-cards";
+import { featuredPhotoSources } from "@/lib/featured-photo";
 import { listingPath } from "@/lib/seo";
 
 export function FeaturedCards({ cards }: { cards: FeaturedCard[] }) {
@@ -72,23 +73,34 @@ export function FeaturedCards({ cards }: { cards: FeaturedCard[] }) {
             </button>
           )}
           <a className="mk-feature-photo" href={listingPath(card.id)} onPointerDown={onPointerDown} onPointerUp={onPointerUp} onClick={onPhotoClick}>
-            {cards.map((item, itemIndex) => (
-              itemIndex === 0 || itemIndex === current ? (
-                <img
-                  key={item.id}
-                  className={itemIndex === current ? "is-on" : ""}
-                  src={item.image_url}
-                  alt={itemIndex === current ? `${displayCardName(item)}, photographed by the seller` : ""}
-                  width={260}
-                  height={363}
-                  fetchPriority={itemIndex === 0 ? "high" : "low"}
-                  loading={itemIndex === 0 ? "eager" : "lazy"}
-                  decoding="async"
-                  draggable={false}
-                  aria-hidden={itemIndex === current ? undefined : true}
-                />
-              ) : null
-            ))}
+            {cards.map((item, itemIndex) => {
+              if (itemIndex !== 0 && itemIndex !== current) return null;
+              const sources = featuredPhotoSources(item.image_url);
+              return (
+                <picture key={item.id}>
+                  {sources.srcSet ? <source type="image/avif" srcSet={sources.srcSet} sizes={sources.sizes} /> : null}
+                  <img
+                    className={itemIndex === current ? "is-on" : ""}
+                    src={sources.src}
+                    alt={itemIndex === current ? `${displayCardName(item)}, photographed by the seller` : ""}
+                    width={260}
+                    height={363}
+                    fetchPriority={itemIndex === 0 ? "high" : "low"}
+                    loading={itemIndex === 0 ? "eager" : "lazy"}
+                    decoding="async"
+                    draggable={false}
+                    aria-hidden={itemIndex === current ? undefined : true}
+                    onError={(event) => {
+                      const image = event.currentTarget;
+                      if (image.dataset.original === "1") return;
+                      image.dataset.original = "1";
+                      image.parentElement?.querySelector("source")?.remove();
+                      image.src = item.image_url;
+                    }}
+                  />
+                </picture>
+              );
+            })}
           </a>
           {several && (
             <button type="button" className="mk-feature-arrow is-next" aria-label="Next featured card" onClick={() => go(1)}>

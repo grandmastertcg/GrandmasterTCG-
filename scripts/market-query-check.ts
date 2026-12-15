@@ -1,5 +1,6 @@
 import { displayCardName, shownCardNumber } from "../lib/card-display";
 import { chooseFeatured, featuredControls, type FeaturedSource } from "../lib/featured-cards";
+import { featuredPhotoSources, featuredPhotoTarget } from "../lib/featured-photo";
 import { marketLanguages } from "../lib/catalog";
 import { groupListings, laneLabel, listingMatches, marketTokens, readMarketFilters, type MarketOffer } from "../lib/market-query";
 
@@ -77,4 +78,23 @@ assert(chooseFeatured(shared, 0)[0].sellerKey !== chooseFeatured(shared, 1)[0].s
 const solo = Array.from({ length: 8 }, (_, index) => featured(`s${index}`, "ada", `2026-01-${String(index + 1).padStart(2, "0")}T00:00:00.000Z`));
 assert(chooseFeatured(solo, 0).length === 6 && chooseFeatured(solo, 1)[0].id !== chooseFeatured(solo, 0)[0].id, "One seller still rotates through six different listings.");
 assert(featuredControls(0) === false && featuredControls(1) === false && featuredControls(2) === true, "Navigation is hidden until there is a second card.");
+const sellerPhoto = "https://images.carduploader.com/cards/2026/11/16/bb74fe505cff58b1594ac1492950b0e7.jpg";
+const sized = featuredPhotoSources(sellerPhoto);
+assert(sized.src === sellerPhoto && sized.sizes === "240px" && sized.srcSet === `/featured-photo?w=480&u=${encodeURIComponent(sellerPhoto)} 480w, /featured-photo?w=720&u=${encodeURIComponent(sellerPhoto)} 720w`, "A seller photograph offers 480 and 720 pixel display copies and keeps the original address.");
+assert(featuredPhotoSources("/review/sample-card.svg").srcSet === undefined, "A local sample image is not sent through the resizer.");
+assert(featuredPhotoTarget(sellerPhoto, 320) === null && featuredPhotoTarget(sellerPhoto, 9999) === null, "Only the two display widths are resized.");
+const blocked = [
+  "https://assets.tcgdex.net/en/card.png",
+  "https://example.com/cards/2026/11/16/bb74fe505cff58b1594ac1492950b0e7.jpg",
+  "https://images.carduploader.com.evil.test/cards/2026/11/16/bb74fe505cff58b1594ac1492950b0e7.jpg",
+  "https://evil.test/cards/2026/11/16/bb74fe505cff58b1594ac1492950b0e7.jpg",
+  "http://images.carduploader.com/cards/2026/11/16/bb74fe505cff58b1594ac1492950b0e7.jpg",
+  "https://user:pass@images.carduploader.com/cards/2026/11/16/bb74fe505cff58b1594ac1492950b0e7.jpg",
+  "https://images.carduploader.com:8443/cards/2026/11/16/bb74fe505cff58b1594ac1492950b0e7.jpg",
+  `${sellerPhoto}?width=10`,
+  "https://images.carduploader.com/cards/../secret.jpg",
+  "https://images.carduploader.com/cards/2026/11/16/example.jpg",
+  "https://images.carduploader.com/cards/2026/11/16/bb74fe505cff58b1594ac1492950b0e7.svg"
+];
+assert(blocked.every((url) => featuredPhotoTarget(url, 480) === null), "The resizer refuses anything that is not a stored-style seller photograph.");
 console.log("market query checks passed");

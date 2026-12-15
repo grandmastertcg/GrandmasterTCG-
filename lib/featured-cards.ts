@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { offerStorageMissing } from "@/lib/offers";
 import { supabaseAdmin } from "@/lib/supabase";
 import { displayableImage } from "@/lib/tcgdex";
@@ -104,7 +105,7 @@ function missingColumn(message: string) {
   return /paused|seller_profiles|vacation|does not exist|schema cache|could not find/i.test(message);
 }
 
-export async function loadFeaturedCards(now = new Date()): Promise<FeaturedCard[]> {
+const loadFeaturedForDay = cache(async (day: number): Promise<FeaturedCard[]> => {
   try {
     const db = supabaseAdmin();
     const detailed = await db
@@ -167,7 +168,7 @@ export async function loadFeaturedCards(now = new Date()): Promise<FeaturedCard[
         price_pence: row.price_pence
       }];
     });
-    return chooseFeatured(sources, utcDay(now)).flatMap((row) => {
+    return chooseFeatured(sources, day).flatMap((row) => {
       const image = displayableImage(row.imageUrl);
       if (!image) return [];
       return [{
@@ -185,4 +186,8 @@ export async function loadFeaturedCards(now = new Date()): Promise<FeaturedCard[
   } catch {
     return [];
   }
+});
+
+export function loadFeaturedCards(now = new Date()) {
+  return loadFeaturedForDay(utcDay(now));
 }

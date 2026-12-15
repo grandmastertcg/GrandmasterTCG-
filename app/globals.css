@@ -434,6 +434,7 @@ img.mk-face { background: #edf1f5; max-width: 100%; }
 .mk-feature-body { display: grid; grid-template-columns: minmax(150px, 240px) minmax(0, 1fr); gap: 16px; align-items: center; }
 .mk-feature-frame { position: relative; width: min(240px, 100%); }
 .mk-feature-photo { position: relative; display: block; width: 100%; aspect-ratio: 63 / 88; border-radius: 14px; background: var(--field); touch-action: pan-y; }
+.mk-feature-photo picture { display: contents; }
 .mk-feature-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; border-radius: 14px; opacity: 0; }
 .mk-feature-photo img.is-on { opacity: 1; }
 .mk-feature-arrow { position: absolute; top: 50%; z-index: 1; transform: translateY(-50%); display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--mk-line); border-radius: 999px; background: var(--mk-panel); color: var(--mk-gold); font-size: 28px; line-height: 1; box-shadow: 0 4px 12px rgba(11, 13, 16, 0.16); }
