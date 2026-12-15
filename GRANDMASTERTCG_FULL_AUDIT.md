@@ -513,24 +513,28 @@ After the MX record was live, a new registration confirmation was Delivered from
 
 ## Featured cards on the homepage, 15 December 2026
 
-This is a local preview. It has not been committed, pushed, or deployed. The live site is unchanged.
+Commit `fd1fe34` is on main. Vercel reported the production deployment complete, and `grandmastertcg.co.uk` is serving that release. Stripe, commission, postage, payouts, email, and catalogue imports were not changed. No production SQL was run and no payment was taken.
 
 The right-hand hero panel no longer shows “Latest seller photograph”. It shows up to six marketplace listings that are active, not paused, not in vacation mode, still in stock after offer holds, and carrying the seller’s own photograph. Catalogue artwork is not used. The six places are chosen on the server for the UTC day: sellers are rotated, then one listing is taken from each seller in turn, so one seller cannot fill the panel. Within a seller, the starting listing also moves on with the day. The carousel does not advance by itself. The first photograph is loaded immediately and the later photographs load only when that card is shown. Arrow keys and a horizontal swipe move between cards. Previous, next, and the dots stay hidden when only one listing qualifies. The panel is left out entirely when none qualify. Each View card button opens that listing. The name, set, collector number, condition, language, and price are the listing’s own. A missing fact is omitted. No price, review, stock figure, or seller name is invented.
 
-On this machine the stored listing photographs are the local sample image, so the preview repeats that photograph and shows each listing’s own name and price.
+On the live homepage the six cards are Carbink, Ralts, Ultra Ball, Thick Scale, Team Rocket’s Dottler, and Riolu. Each photograph is the seller’s JPEG on `images.carduploader.com`, and each asking price is £0.99. Those prices, names, sets, collector numbers, conditions, and languages match the listing pages. View card opened the Ultra Ball listing at £0.99 with the same photograph. Next and previous moved between Carbink and Ralts. The right arrow key and a horizontal swipe also moved the carousel. The homepage still lists 44 cards and 44 listings, and the commission line is still 3.5% of the card price, capped at £150.
 
-Light and dark both use the existing cream, black, and gold. The View card button keeps the existing gold fill with dark text. Inactive dots use the muted text colour so they stay visible on the dark panel.
+Light and dark both use the existing cream, black, and gold. The View card button keeps the existing gold fill with dark text. Measured contrast is about 17:1 for the title and 6:1 for the price in light mode, and about 16:1 and 8:1 in dark mode. The button is about 9:1 in both. At 390 pixels the photograph sits above the text. At 768 and 1440 pixels they sit side by side. There is no horizontal overflow at those widths.
+
+To roll this back, revert `fd1fe34` and push main. Vercel will restore the previous homepage. Nothing in the database, Stripe, postage, payouts, or email needs to be undone.
 
 | Check | Result |
 | --- | --- |
-| Existing automated checks | PASS |
-| TypeScript | PASS |
-| Production build | PASS |
-| Desktop Lighthouse performance, local | 100 |
-| Desktop Lighthouse accessibility, local | 100 |
-| Desktop largest paint / layout shift, local | 0.2 s / 0.005 |
-| Mobile Lighthouse performance, local | 100 |
-| Mobile Lighthouse accessibility, local | 100 |
-| Mobile largest paint / layout shift, local | 0.8 s / 0.023 |
-| No horizontal overflow at 320, 390, 430, 768, 1024, 1440, and 1920 | PASS |
-| Live site | UNCHANGED |
+| Existing automated checks, before deploy | PASS |
+| TypeScript, before deploy | PASS |
+| Production build, before deploy | PASS |
+| Vercel production deployment of `fd1fe34` | PASS |
+| Live photographs, prices, and listing pages | PASS |
+| Previous, next, arrow key, swipe, and View card | PASS |
+| Light and dark at phone, tablet, and desktop widths | PASS |
+| Desktop Lighthouse performance / accessibility, live | 97 / 100 |
+| Desktop largest paint / layout shift, live | 1.1 s / 0.002 |
+| Mobile Lighthouse performance / accessibility, live | 93 / 100 |
+| Mobile largest paint / layout shift, live | 3.1 s / 0 |
+| Homepage listings and 3.5% commission cap | UNCHANGED |
+| Stripe, postage, payouts, email, catalogue, SQL, payment | UNCHANGED |
