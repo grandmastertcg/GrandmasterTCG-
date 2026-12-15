@@ -538,3 +538,42 @@ To roll this back, revert `fd1fe34` and push main. Vercel will restore the previ
 | Mobile largest paint / layout shift, live | 3.1 s / 0 |
 | Homepage listings and 3.5% commission cap | UNCHANGED |
 | Stripe, postage, payouts, email, catalogue, SQL, payment | UNCHANGED |
+
+## Featured photograph loading, 15 December 2026
+
+Commit `150b16f` is on main. Vercel reported the production deployment complete. Stripe, commission, postage, payouts, email, and catalogue imports were not changed. No production SQL was run and no payment was taken. The featured carousel from `fd1fe34` is unchanged apart from how its photographs are delivered.
+
+Vercel Image Optimization was not used. That product bills transformations after the included allowance, then cache reads and cache writes, and it draws on the Pro usage credit. The carousel instead makes a display copy on the existing server. A copy is made only when all of these are true: the address is HTTPS on `images.carduploader.com`, the path is a stored card photograph, there is no query, port, or sign-in, the width is 480 or 720, and that exact address is already saved on a listing. Anything else is refused with a 404 and is not fetched. A photograph over 8 MB, or over 16 megapixels, is not resized. The file must be a JPEG, PNG, or WebP. Two copies can be made at once on one server; a third waits and is told to retry. The same photograph already being made is not made twice. A failed copy is not cached. A finished copy is kept by the CDN for a day and may be served stale for a week while it is refreshed. Repeat views of the six live photographs came from that cache. The first copy of each size took a few seconds of compute; the cached copy came back in well under a second. The cost stays inside ordinary function time for the photographs already stored, two widths each, once per CDN region per day. It does not add a new paid product.
+
+The earlier mobile score of 93 came from waiting 2.1 seconds before the browser requested the first photograph. The homepage now sends that address as soon as the featured listings are known, without waiting for the rest of the market. Phones that can read AVIF are offered a 480 pixel copy, and sharper screens a 720 pixel copy. The frame stays 240 CSS pixels. Later cards still load only when they are shown. A browser that cannot read AVIF keeps the original file. One stored JPEG of 184 KB became a 40 KB AVIF at 480 pixels and an 86 KB AVIF at 720 pixels. On the live homepage the card name, set text, and artwork stayed clear in light and dark, on a phone and on a desktop. Next, previous, the arrow keys, and a swipe moved between the cards. View card opened the Ralts listing at £0.99. Enlarging that listing used the original seller JPEG, about 792 pixels wide, from `images.carduploader.com`, not the display copy. The homepage still lists 44 cards and 44 listings, and the commission line is still 3.5% of the card price, capped at £150.
+
+Live Lighthouse 13.8, three times each, after the display copies were cached:
+
+| Run | Performance | Accessibility | Largest paint | Layout shift |
+| --- | --- | --- | --- | --- |
+| Mobile 1 | 99 | 100 | 1.7 s | 0.023 |
+| Mobile 2 | 99 | 100 | 1.6 s | 0.020 |
+| Mobile 3 | 98 | 100 | 1.7 s | 0.022 |
+| Desktop 1 | 100 | 100 | 0.3 s | 0.005 |
+| Desktop 2 | 100 | 100 | 0.4 s | 0.005 |
+| Desktop 3 | 100 | 100 | 0.3 s | 0.005 |
+
+To roll this back, revert `150b16f` and push main. The featured carousel from `fd1fe34` stays, and the photographs go back to the original seller files. Nothing in the database, Stripe, postage, payouts, or email needs to be undone.
+
+| Check | Result |
+| --- | --- |
+| Existing automated checks, before deploy | PASS |
+| TypeScript, before deploy | PASS |
+| Production build, before deploy | PASS |
+| Route accepts only a stored seller photograph | PASS |
+| Arbitrary addresses, odd widths, and path tricks, live | 404, not fetched |
+| CDN cache of a finished copy | HIT on repeat |
+| Vercel production deployment of `150b16f` | PASS |
+| Mobile Lighthouse, three live runs | 99 / 99 / 98, largest paint 1.7 / 1.6 / 1.7 s |
+| Desktop Lighthouse, three live runs | 100 / 100 / 100, largest paint 0.3 / 0.4 / 0.3 s |
+| Accessibility, all six runs | 100 |
+| Photograph, carousel, light and dark, phone and desktop | PASS |
+| Listing enlargement uses the original photograph | PASS |
+| Homepage listings and 3.5% commission cap | UNCHANGED |
+| Stripe, postage, payouts, email, catalogue, SQL, payment | UNCHANGED |
+| Vercel Image Optimization | NOT USED |
