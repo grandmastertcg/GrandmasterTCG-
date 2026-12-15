@@ -433,7 +433,7 @@ Postage prices are unchanged. The terms, postage table, basket note, and seller 
 
 ### Email verification
 
-On 9 December 2026 the Resend account was already on the free plan. Transactional sending allows 3,000 messages a month and 100 a day. Marketing is also free. Nothing was purchased and Upgrade was not used. The domain `grandmastertcg.co.uk` was already Verified. Resend showed DNS verified on 24 November 2026, Resend Forge Ready, provider Wix, region Ireland (`eu-west-1`). Receiving is off. Sending is on. No DNS record was added or changed.
+On 9 December 2026 the Resend account was already on the free plan. Transactional sending allows 3,000 messages a month and 100 a day. Marketing is also free. Nothing was purchased and Upgrade was not used. The domain `grandmastertcg.co.uk` was already Verified. Resend showed DNS verified on 24 November 2026, Resend Forge Ready, provider Wix, region Ireland (`eu-west-1`). Receiving was off. Sending is on. No DNS record was added or changed on that date. Receiving was turned on on 15 December 2026. The record and the inbox checks are in `GRANDMASTERTCG_FULL_AUDIT.md`.
 
 These records are already published on `ns2.wixdns.net` and `ns3.wixdns.net`. Leave them exactly as they are:
 
@@ -441,7 +441,7 @@ These records are already published on `ns2.wixdns.net` and `ns3.wixdns.net`. Le
 2. CNAME `rsend.grandmastertcg.co.uk` → `rsend-euw1.forge.rmta.net`. The name is `rsend`. Resend marks it Verified.
 3. CNAME `send.grandmastertcg.co.uk` → `send.forge.rmta.net`. This is Resend Forge’s own sending name, and Resend marks it Verified. The target publishes SPF `v=spf1 ip4:52.3.252.119 ip4:44.222.39.36 ip4:199.249.231.0/24 ~all`. Do not add another record on `send`. A CNAME cannot share its name with an MX or a TXT record.
 
-The root has no TXT and no MX. `_dmarc.grandmastertcg.co.uk` stays `v=DMARC1; p=none;`. `orders.grandmastertcg.co.uk` does not exist. Receiving stays off, so no root MX is required. No new DNS change is requested.
+On 9 December 2026 the root had no TXT and no MX. `_dmarc.grandmastertcg.co.uk` stays `v=DMARC1; p=none;`. `orders.grandmastertcg.co.uk` does not exist. The apex MX added on 15 December 2026 is recorded in `GRANDMASTERTCG_FULL_AUDIT.md`.
 
 A sending-only API key named `production-orders`, limited to `grandmastertcg.co.uk`, was created and saved as the Vercel Production value of `RESEND_API_KEY`. The value is not recorded here. The copy on this computer and the clipboard were removed. The two older Resend keys were left in place. `ORDER_FROM_EMAIL` is unset. `lib/mail.ts` already defaults the sender to `GrandmasterTCG <orders@grandmastertcg.co.uk>`, which is on the verified root domain, so a separate variable was not added.
 

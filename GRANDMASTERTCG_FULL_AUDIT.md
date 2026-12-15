@@ -484,3 +484,29 @@ The privacy notice now says order and support mail come from `orders@grandmaster
 | Reset link still uses the recovery hash on the shop address | PASS |
 | No SMTP authentication error after the sender change | PASS |
 | Order and support addresses left on `orders@grandmastertcg.co.uk` | PASS |
+
+## Support inbox, 15 December 2026
+
+The apex of `grandmastertcg.co.uk` had no MX record, so nothing at that domain could receive mail. Resend’s receiving record was reconfirmed on the live enable-receiving step before it was added: MX, name `@`, value `receive-euw1.forge.rmta.net`, priority 10. Wix’s “other MX records” form rejects an empty host, so the same apex record was saved through the mailbox option “Other”. The published record is the one that was approved. Public DNS and the Wix nameservers both answer MX 10 `receive-euw1.forge.rmta.net`. The website address `216.198.79.1` was left as it was. `send.grandmastertcg.co.uk` still points at `send.forge.rmta.net`. No sending record, API key, or plan was changed. Nothing was bought.
+
+Three inboxes now exist on the free plan, with no new API key:
+
+- `support@grandmastertcg.co.uk`, reply name GrandmasterTCG Customer Support
+- `accounts@grandmastertcg.co.uk`, reply name GrandmasterTCG Accounts
+- `orders@grandmastertcg.co.uk`, reply name GrandmasterTCG Orders
+
+Open them in Resend under Inboxes, while signed in to the existing Resend account. A message can be read and answered from the inbox. The Receiving log keeps a copy as well, and that log itself has no reply button.
+
+A message to support was received, a reply went out as GrandmasterTCG Customer Support, and the follow-up came back into the same thread. Messages to `accounts@` and `orders@` were also received. Mail that arrived before those two inboxes existed stays in Emails → Receiving. Later mail to those addresses arrives in the matching inbox.
+
+After the MX record was live, a new registration confirmation was Delivered from GrandmasterTCG Accounts at `accounts@grandmastertcg.co.uk`. A fresh password-reset email was not sent: the 3-per-hour cap still included the reset from 15:41 UTC and this confirmation. The reset template, host, port, username, and sending key were not changed. No order was created and no card was charged. Order mail still sends from `orders@grandmastertcg.co.uk`. This deploy sets Reply-To to `support@grandmastertcg.co.uk` and names that address on the contact page, the footer, the terms, and the privacy notice. Cancellation and the statutory form stay on `orders@grandmastertcg.co.uk`.
+
+| Check | Result |
+| --- | --- |
+| Apex MX is `receive-euw1.forge.rmta.net` at priority 10 | PASS |
+| Website address and `send` record unchanged | PASS |
+| Support inbox receives, replies, and receives a follow-up | PASS |
+| Accounts and orders addresses receive mail | PASS |
+| Registration confirmation still delivered from the accounts sender | PASS |
+| Fresh password reset after the MX change | NOT RE-SENT |
+| Order email with no payment | NOT RE-SENT |

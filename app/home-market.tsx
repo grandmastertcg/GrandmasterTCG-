@@ -1163,7 +1163,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
           <nav aria-label="Shop">
             <a href="#market">Buy cards</a>
             <a href={userId ? "/account" : "/signup"}>Start selling</a>
-            <a href="mailto:orders@grandmastertcg.co.uk">orders@grandmastertcg.co.uk</a>
+            <a href="mailto:support@grandmastertcg.co.uk">support@grandmastertcg.co.uk</a>
           </nav>
           <nav aria-label="Legal">
             <a href="/terms">Terms and conditions</a>

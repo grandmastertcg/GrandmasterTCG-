@@ -16,11 +16,11 @@ export default function TermsPage() {
       <div className="page-tools"><ThemeToggle /></div>
       <a href="/">GrandmasterTCG</a>
       <h1>Terms and conditions</h1>
-      <p>These terms cover buying and selling on grandmastertcg.co.uk. GrandmasterTCG runs the marketplace. Questions about an order, a listing, a refund, or your information go to <a href="mailto:orders@grandmastertcg.co.uk">orders@grandmastertcg.co.uk</a>. Creating an account, listing a card, or paying for a card means you accept these terms and the <a href="/privacy">privacy notice</a>. Last updated 10 December 2026.</p>
+      <p>These terms cover buying and selling on grandmastertcg.co.uk. GrandmasterTCG runs the marketplace. Questions about an order, a listing, a refund, or your information go to <a href="mailto:support@grandmastertcg.co.uk">support@grandmastertcg.co.uk</a>. Creating an account, listing a card, or paying for a card means you accept these terms and the <a href="/privacy">privacy notice</a>. Last updated 15 December 2026.</p>
 
       <h2>Who runs the shop</h2>
       <CompanyDetails />
-      <p>Cards sold under the name GrandmasterTCG are sold by the shop. Cards sold under a member’s display name are sold by that member. Orders, refunds and questions still go to <a href="mailto:orders@grandmastertcg.co.uk">orders@grandmastertcg.co.uk</a>, as these terms already say. No VAT number is published.</p>
+      <p>Cards sold under the name GrandmasterTCG are sold by the shop. Cards sold under a member’s display name are sold by that member. Orders and refunds still go to <a href="mailto:orders@grandmastertcg.co.uk">orders@grandmastertcg.co.uk</a>. Questions go to <a href="mailto:support@grandmastertcg.co.uk">support@grandmastertcg.co.uk</a>. No VAT number is published.</p>
 
       <h2>The shop</h2>
       <p>GrandmasterTCG is a UK marketplace for trading cards. Members list their own cards, and some cards are sold by the shop itself. Each listing is one seller’s offer. If someone else lists the same card, both listings stay on the market with their own price, condition, photos and seller. The buyer chooses one listing. Game names and card names are trademarks of their owners.</p>
@@ -102,7 +102,7 @@ export default function TermsPage() {
       <p>GrandmasterTCG gives at least 30 days’ written notice of a material change to seller fees or to these terms, or longer where the law requires it. The notice is written on this page. A seller may close an unsold listing, or stop selling, before the change applies. A card already paid for is still posted, refunded, or paid under the terms and the fee that applied when the buyer paid. A change to the fee does not apply to a completed sale. A shorter notice applies only where the law expressly allows it. Listing or buying after the date the change applies means you accept the terms as updated.</p>
 
       <h2>Complaints</h2>
-      <p>Email <a href="mailto:orders@grandmastertcg.co.uk">orders@grandmastertcg.co.uk</a> with the order, what went wrong, and what you want the shop to do. The shop will read it and reply. If you disagree with the decision, reply and ask for it to be looked at again. That process does not replace a right the law gives you against a business seller or against the shop.</p>
+      <p>Email <a href="mailto:support@grandmastertcg.co.uk">support@grandmastertcg.co.uk</a> with the order, what went wrong, and what you want the shop to do. The shop will read it and reply. If you disagree with the decision, reply and ask for it to be looked at again. That process does not replace a right the law gives you against a business seller or against the shop.</p>
 
       <h2>Cancellation form</h2>
       <p>You can cancel a purchase from a business seller, or from GrandmasterTCG, by email. You may use this form, but you do not have to.</p>

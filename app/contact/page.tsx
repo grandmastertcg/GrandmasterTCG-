@@ -15,7 +15,7 @@ export default function ContactPage() {
       <a href="/">GrandmasterTCG</a>
       <h1>Contact</h1>
       <CompanyDetails />
-      <p>There is no separate customer-support email on this page. Messages about an order, a refund, a cancellation, or your information stay with the addresses already named in the <a href="/terms">terms</a> and the <a href="/privacy">privacy notice</a>.</p>
+      <p>Customer support is <a href="mailto:support@grandmastertcg.co.uk">support@grandmastertcg.co.uk</a>. Order, refund, and cancellation mail stays at <a href="mailto:orders@grandmastertcg.co.uk">orders@grandmastertcg.co.uk</a>. Account confirmation and password reset come from <a href="mailto:accounts@grandmastertcg.co.uk">accounts@grandmastertcg.co.uk</a>. The <a href="/terms">terms</a> and the <a href="/privacy">privacy notice</a> say which address to use.</p>
     </main>
   );
 }

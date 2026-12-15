@@ -79,7 +79,7 @@ async function deliver(to: string, subject: string, text: string, kind: string, 
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
-      body: JSON.stringify({ from, to: [to], subject, text: `${text}\n\n${companyEmailFooter()}` }),
+      body: JSON.stringify({ from, to: [to], reply_to: "GrandmasterTCG Customer Support <support@grandmastertcg.co.uk>", subject, text: `${text}\n\n${companyEmailFooter()}` }),
       signal: AbortSignal.timeout(12000)
     });
     const payload = await response.json().catch(() => null);

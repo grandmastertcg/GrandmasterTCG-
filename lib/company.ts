@@ -12,5 +12,5 @@ export const COMPANY_STATEMENT = "GrandmasterTCG is operated by GRANDMASTERTCG L
 export const REGISTERED_OFFICE_NOTE = "The registered office is the company's official address. It is not a shop, and it is not a returns address.";
 
 export function companyEmailFooter() {
-  return `${COMPANY_STATEMENT}\n${REGISTERED_OFFICE_NOTE}`;
+  return `${COMPANY_STATEMENT}\n${REGISTERED_OFFICE_NOTE}\nQuestions: support@grandmastertcg.co.uk`;
 }
