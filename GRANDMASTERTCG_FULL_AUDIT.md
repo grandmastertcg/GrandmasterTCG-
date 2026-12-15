@@ -429,9 +429,37 @@ The redirect allow list was checked again and the preview wildcards had returned
 
 Custom SMTP was turned on with host `smtp.resend.com`, port 465, username `resend`, sender `auth@grandmastertcg.co.uk`, and the name GrandmasterTCG. The authentication email cap is 3 per hour. The per-person gap is 60 seconds. Other rate limits were left as they were. The free Resend plan allows 100 emails per UTC day and 3,000 per month, shared with order mail. Three authentication emails an hour stays inside that shared allowance. No plan was bought. `send.grandmastertcg.co.uk` was not changed. The orders integration and its key were not changed.
 
-The SMTP password was not a usable sending key. The Resend creation screen only exposed a masked value, and that masked value was what reached the saved password. Sign-up then failed with “Error sending confirmation email”. The auth log says `535 Authentication credentials invalid`. Unused keys created during that attempt were deleted. The orders key, the shop key, and the onboarding key remain. Custom SMTP was left on because the dashboard says turning it off resets every custom email template, including the new reset link, and then blocks template editing. Registration and reset emails will keep failing until a real sending key, restricted to `grandmastertcg.co.uk`, is pasted into the SMTP password and saved. Do not paste that key into chat, git, or Vercel.
+`grandmastertcg.co.uk` is verified on the free Resend plan. A new key named `production-auth` has Sending access only and is restricted to that domain. The orders key, the shop key, and the onboarding key were left in place. SMTP authentication with the new key returned 235, and an empty Resend API call returned 422 rather than 401, before any customer email was sent. That key was then saved as the custom SMTP password. The auth log recorded `reloading api with new configuration` at 14:31 UTC. The sender, host, port, username, 3-per-hour cap, and 60-second gap were read back afterwards and were unchanged. No new `535` appears after that reload. The key is not in git, Vercel, this file, or chat.
 
-The full path of create, confirm, reset, and sign in with the new password was not completed, because no confirmation email was delivered. The checks before `b2aefd4` still stand: `npx tsc --noEmit` passed, `scripts/auth-feedback-check.ts` passed, the check runner finished with `ALL_CHECKS_PASSED`, and `npx next build` completed on Next.js 15.5.29. Commission, postage, refunds, payouts, the catalogue import, and production database permissions were not changed. No payment was created.
+A new customer was registered on an owned mailbox. The confirmation and the reset both arrived from GrandmasterTCG at `auth@grandmastertcg.co.uk`. Resend marks both Delivered. The older order-payment email is still in the Resend log and was not changed. The test used two of the three hourly sends. A fresh over-limit send was not made. Earlier the same day, before this key was saved, the same 3-per-hour cap had already answered `email rate limit exceeded`.
+
+No application code changed for this mail fix, so the type check, `scripts/auth-feedback-check.ts`, the check runner, and the production build were not run again. The results recorded for `b2aefd4` still stand. Commission, postage, refunds, payouts, the catalogue import, and production database permissions were not changed. No payment was created. The test account was left in place.
+
+### Authentication results, 15 December 2026
+
+| Check | Result |
+| --- | --- |
+| Domain `grandmastertcg.co.uk` verified, free plan | PASS |
+| `production-auth` is sending-only and limited to that domain | PASS |
+| SMTP authentication (235) and the password saved | PASS |
+| New registration, confirmation still required | PASS |
+| Confirmation email delivered from `auth@grandmastertcg.co.uk` | PASS |
+| Opening the confirmation link verifies the account and signs in | PASS |
+| Sign out, sign in with the first password, sign out again | PASS |
+| Reset email delivered, shop link uses `token_hash` and `type=recovery` | PASS |
+| Continue, then save a new password | PASS |
+| Sign in with the new password, then sign out | PASS |
+| Old password rejected with “Invalid login credentials” | PASS |
+| Used recovery link shows Continue, then the expired message, and hides the form | PASS |
+| Expired fragment, invalid fragment, and a bare reset page | PASS |
+| Empty sign-in, empty reset, invalid email, short display name, and short password | PASS |
+| Auth pages at 390px and 1440px, light and dark, no horizontal overflow | PASS |
+| Hourly cap and 60-second gap still saved as 3 and 60 | PASS |
+| A new send that deliberately exceeds the hourly cap | NOT VERIFIED |
+| Supabase auth log shows the new login, the rejected old password, and `otp_expired` for the used link | PASS |
+| Resend shows both test messages Delivered | PASS |
+
+The auth log also shows one `535` at 14:22 UTC, which is the last failure from the masked password, before this key was saved.
 
 ### Rollback
 
