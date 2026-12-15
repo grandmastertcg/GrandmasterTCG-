@@ -510,3 +510,27 @@ After the MX record was live, a new registration confirmation was Delivered from
 | Registration confirmation still delivered from the accounts sender | PASS |
 | Fresh password reset after the MX change | NOT RE-SENT |
 | Order email with no payment | NOT RE-SENT |
+
+## Featured cards on the homepage, 15 December 2026
+
+This is a local preview. It has not been committed, pushed, or deployed. The live site is unchanged.
+
+The right-hand hero panel no longer shows “Latest seller photograph”. It shows up to six marketplace listings that are active, not paused, not in vacation mode, still in stock after offer holds, and carrying the seller’s own photograph. Catalogue artwork is not used. The six places are chosen on the server for the UTC day: sellers are rotated, then one listing is taken from each seller in turn, so one seller cannot fill the panel. Within a seller, the starting listing also moves on with the day. The carousel does not advance by itself. The first photograph is loaded immediately and the later photographs load only when that card is shown. Arrow keys and a horizontal swipe move between cards. Previous, next, and the dots stay hidden when only one listing qualifies. The panel is left out entirely when none qualify. Each View card button opens that listing. The name, set, collector number, condition, language, and price are the listing’s own. A missing fact is omitted. No price, review, stock figure, or seller name is invented.
+
+On this machine the stored listing photographs are the local sample image, so the preview repeats that photograph and shows each listing’s own name and price.
+
+Light and dark both use the existing cream, black, and gold. The View card button keeps the existing gold fill with dark text. Inactive dots use the muted text colour so they stay visible on the dark panel.
+
+| Check | Result |
+| --- | --- |
+| Existing automated checks | PASS |
+| TypeScript | PASS |
+| Production build | PASS |
+| Desktop Lighthouse performance, local | 100 |
+| Desktop Lighthouse accessibility, local | 100 |
+| Desktop largest paint / layout shift, local | 0.2 s / 0.005 |
+| Mobile Lighthouse performance, local | 100 |
+| Mobile Lighthouse accessibility, local | 100 |
+| Mobile largest paint / layout shift, local | 0.8 s / 0.023 |
+| No horizontal overflow at 320, 390, 430, 768, 1024, 1440, and 1920 | PASS |
+| Live site | UNCHANGED |

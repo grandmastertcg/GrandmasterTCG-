@@ -427,14 +427,31 @@ img.mk-face { background: #edf1f5; max-width: 100%; }
 .rarity-select { display: grid; gap: 6px; }
 .rarity-select small { color: var(--muted); font-size: 12px; }
 
-.mk-hero-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(220px, 0.7fr); gap: 24px; align-items: center; }
-.mk-hero-stage { position: relative; display: grid; place-items: center; min-height: 240px; border-radius: 20px; border: 1px solid #3A3424; color: #F5F5F5; background:
-  radial-gradient(circle at 20% 20%, rgba(212, 175, 55, 0.22), transparent 42%),
-  linear-gradient(160deg, #151921, #0B0D10); overflow: hidden; box-shadow: var(--shadow); }
-.mk-hero-stage svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.mk-hero-photo { position: relative; z-index: 1; display: grid; justify-items: center; gap: 8px; margin: 0; padding: 18px; background: transparent; border: 0; color: inherit; cursor: pointer; }
-.mk-hero-photo img { width: min(180px, 70%); aspect-ratio: 63 / 88; object-fit: contain; border-radius: 12px; background: #0B0D10; box-shadow: var(--shadow); }
-.mk-hero-photo span { color: #D0D0D0; font-size: 12px; font-weight: 700; }
+.mk-hero-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(280px, 0.85fr); gap: 24px; align-items: center; }
+.mk-hero-grid.is-plain { grid-template-columns: minmax(0, 1fr); }
+.mk-feature { container-type: inline-size; display: grid; gap: 4px; min-width: 0; padding: 16px; border: 1px solid var(--mk-line); border-radius: 20px; background: var(--mk-panel); color: var(--mk-text); box-shadow: 0 8px 24px rgba(11, 13, 16, 0.12); }
+.mk-feature:focus-visible { outline: 2px solid var(--mk-gold); outline-offset: 3px; }
+.mk-feature-body { display: grid; grid-template-columns: minmax(150px, 240px) minmax(0, 1fr); gap: 16px; align-items: center; }
+.mk-feature-frame { position: relative; width: min(240px, 100%); }
+.mk-feature-photo { position: relative; display: block; width: 100%; aspect-ratio: 63 / 88; border-radius: 14px; background: var(--field); touch-action: pan-y; }
+.mk-feature-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; border-radius: 14px; opacity: 0; }
+.mk-feature-photo img.is-on { opacity: 1; }
+.mk-feature-arrow { position: absolute; top: 50%; z-index: 1; transform: translateY(-50%); display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--mk-line); border-radius: 999px; background: var(--mk-panel); color: var(--mk-gold); font-size: 28px; line-height: 1; box-shadow: 0 4px 12px rgba(11, 13, 16, 0.16); }
+.mk-feature-arrow.is-prev { left: 8px; }
+.mk-feature-arrow.is-next { right: 8px; }
+.mk-feature-copy { display: grid; gap: 6px; min-width: 0; align-content: center; }
+.mk-feature-copy h2 { margin: 0; font: 700 22px/1.15 "Space Grotesk", sans-serif; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.mk-feature-copy p { margin: 0; color: var(--mk-muted); overflow-wrap: anywhere; }
+.mk-feature-price { color: var(--mk-gold) !important; font: 700 28px/1 "Space Grotesk", sans-serif; }
+.mk-feature .mk-cta { width: 100%; margin-top: 6px; }
+.mk-feature-dots { display: flex; justify-content: center; gap: 0; }
+.mk-feature-dots button { display: grid; place-items: center; width: 44px; height: 44px; border: 0; background: transparent; }
+.mk-feature-dots button::before { content: ""; width: 8px; height: 8px; border-radius: 999px; background: var(--mk-muted); }
+.mk-feature-dots button[aria-current="true"]::before { width: 18px; background: var(--mk-gold); }
+@container (max-width: 460px) {
+  .mk-feature-body { grid-template-columns: 1fr; justify-items: center; }
+  .mk-feature-copy { justify-items: center; text-align: center; }
+}
 .mk-categories { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: 10px; margin: 16px 0 4px; min-width: 0; }
 .mk-categories button { display: grid; gap: 6px; justify-items: start; text-align: left; min-width: 0; min-height: 76px; padding: 12px; border: 1px solid var(--mk-line); border-radius: 14px; background: var(--mk-panel); color: var(--mk-text); box-shadow: var(--shadow); }
 .mk-categories button strong { font-family: "Space Grotesk", sans-serif; }

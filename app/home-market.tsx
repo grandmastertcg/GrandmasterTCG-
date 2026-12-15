@@ -24,6 +24,8 @@ import {
 import { minimumBeforePurchase } from "@/lib/loss-prevention";
 import { bundleSize, parcelQuote, type ParcelCard } from "@/lib/shipping";
 import { supabase } from "@/lib/supabase-browser";
+import { FeaturedCards } from "@/components/featured-cards";
+import type { FeaturedCard } from "@/lib/featured-cards";
 import { BottomNav, rememberMarket, ThemeToggle } from "@/components/site-chrome";
 
 const BASKET_KEY = "gmtcg-basket";
@@ -71,7 +73,7 @@ function listingHref(group: MarketGroup) {
   return group.slug ? `/card/${group.slug}` : `/listing/${group.product.id}`;
 }
 
-export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { initial?: HomeInitial | null; minimumCardPence?: number }) {
+export default function HomeMarket({ initial = null, minimumCardPence = 0, featured = [] }: { initial?: HomeInitial | null; minimumCardPence?: number; featured?: FeaturedCard[] }) {
   const [filters, setFilters] = useState<MarketFilters>(initial?.filters ?? defaultMarketFilters);
   const [qInput, setQInput] = useState(initial?.filters.q ?? "");
   const [groups, setGroups] = useState<MarketGroup[]>(initial?.groups ?? []);
@@ -770,7 +772,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
         {notice && <p className="mk-notice" role="status">{notice}</p>}
 
         <section className="mk-hero">
-          <div className="mk-hero-grid">
+          <div className={featured.length ? "mk-hero-grid" : "mk-hero-grid is-plain"}>
             <div>
               <p className="mk-kicker">UK trading card marketplace</p>
               <h1>Collect More. Sell Smarter.</h1>
@@ -780,7 +782,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0 }: { i
                 <a className="mk-cta mk-cta-gold" href={userId ? "/account" : "/signup"}>Start selling</a>
               </div>
             </div>
-            <HeroStage photo={recent[0]} onOpen={recent[0] ? () => openListing(recent[0].id) : undefined} />
+            <FeaturedCards cards={featured} />
           </div>
           {homeBrowse && (
             <nav className="mk-categories" aria-label="Card games">
@@ -1542,25 +1544,6 @@ function ListingFacts({ product }: { product: Product }) {
       <div><dt>Language</dt><dd>{language || "Not listed"}</dd></div>
       <div><dt>Condition</dt><dd>{product.condition || "Not listed"}</dd></div>
     </dl>
-  );
-}
-
-function HeroStage({ photo, onOpen }: { photo?: Product; onOpen?: () => void }) {
-  return (
-    <aside className="mk-hero-stage">
-      <svg viewBox="0 0 360 280" aria-hidden="true">
-        <rect x="28" y="36" width="120" height="168" rx="12" fill="none" stroke="#D4AF37" strokeWidth="1.5" />
-        <rect x="168" y="58" width="120" height="168" rx="12" fill="none" stroke="#F5F5F5" strokeOpacity="0.35" strokeWidth="1.5" />
-        <path d="M48 210h280" stroke="#D4AF37" strokeOpacity="0.45" />
-        <circle cx="250" cy="48" r="18" fill="none" stroke="#22C55E" strokeWidth="1.5" />
-      </svg>
-      {photo?.image_url && onOpen ? (
-        <button type="button" className="mk-hero-photo" onClick={onOpen}>
-          <img src={photo.image_url} alt={`${displayCardName(photo)}, photographed by the seller`} width={180} height={251} fetchPriority="high" decoding="sync" />
-          <span>Latest seller photograph</span>
-        </button>
-      ) : null}
-    </aside>
   );
 }
 

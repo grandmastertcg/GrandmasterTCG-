@@ -1,4 +1,5 @@
 import { displayCardName, shownCardNumber } from "../lib/card-display";
+import { chooseFeatured, featuredControls, type FeaturedSource } from "../lib/featured-cards";
 import { marketLanguages } from "../lib/catalog";
 import { groupListings, laneLabel, listingMatches, marketTokens, readMarketFilters, type MarketOffer } from "../lib/market-query";
 
@@ -46,4 +47,34 @@ assert(displayCardName({ name: "Posted 10/12/2026 Pikachu", card_number: null })
 assert(shownCardNumber({ name: "Gallery TG12/TG30", card_number: "" }) === "TG12/TG30", "A lettered collector number is kept when it is the only one.");
 assert(laneLabel("sports") === "Sports cards" && laneLabel("sealed") === "Sealed products", "Filter chips use the names buyers see.");
 assert(marketLanguages("All games").includes("English") && marketLanguages("All games").includes("Japanese"), "A language can be chosen before a game.");
+
+function featured(id: string, seller: string, createdAt: string, extra: Partial<FeaturedSource> = {}): FeaturedSource {
+  return { id, sellerKey: seller, createdAt, imageUrl: "https://shop.example/photo.jpg", stock: 1, active: true, paused: false, vacation: false, ...extra };
+}
+const kept = chooseFeatured([
+  featured("ok", "ada", "2026-01-01T00:00:00.000Z"),
+  featured("sold", "ada", "2026-01-02T00:00:00.000Z", { stock: 0 }),
+  featured("paused", "bea", "2026-01-01T00:00:00.000Z", { paused: true }),
+  featured("removed", "cara", "2026-01-01T00:00:00.000Z", { active: false }),
+  featured("away", "drew", "2026-01-01T00:00:00.000Z", { vacation: true }),
+  featured("catalogue", "erin", "2026-01-01T00:00:00.000Z", { imageUrl: "https://assets.tcgdex.net/en/sv/low.webp" }),
+  featured("scryfall", "fran", "2026-01-01T00:00:00.000Z", { imageUrl: "https://cards.scryfall.io/normal.jpg" }),
+  featured("blank", "gina", "2026-01-01T00:00:00.000Z", { imageUrl: null }),
+  featured("ok", "ada", "2026-01-03T00:00:00.000Z")
+], 0);
+assert(kept.length === 1 && kept[0].id === "ok" && kept[0].imageUrl === "https://shop.example/photo.jpg", "Only a genuine available seller photograph is featured, once.");
+const shared = [
+  featured("a1", "ada", "2026-01-01T00:00:00.000Z"),
+  featured("a2", "ada", "2026-01-02T00:00:00.000Z"),
+  featured("a3", "ada", "2026-01-03T00:00:00.000Z"),
+  featured("a4", "ada", "2026-01-04T00:00:00.000Z"),
+  featured("a5", "ada", "2026-01-05T00:00:00.000Z"),
+  featured("b1", "bea", "2026-01-01T00:00:00.000Z")
+];
+const fair = chooseFeatured(shared, 0);
+assert(fair.length === 6 && fair.some((row) => row.id === "b1") && new Set(fair.map((row) => row.id)).size === 6, "A second seller is included before one seller fills every place.");
+assert(chooseFeatured(shared, 0)[0].sellerKey !== chooseFeatured(shared, 1)[0].sellerKey, "The leading seller changes with the day.");
+const solo = Array.from({ length: 8 }, (_, index) => featured(`s${index}`, "ada", `2026-01-${String(index + 1).padStart(2, "0")}T00:00:00.000Z`));
+assert(chooseFeatured(solo, 0).length === 6 && chooseFeatured(solo, 1)[0].id !== chooseFeatured(solo, 0)[0].id, "One seller still rotates through six different listings.");
+assert(featuredControls(0) === false && featuredControls(1) === false && featuredControls(2) === true, "Navigation is hidden until there is a second card.");
 console.log("market query checks passed");

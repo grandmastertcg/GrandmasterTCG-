@@ -3,6 +3,7 @@ import HomeMarket, { type HomeInitial } from "./home-market";
 import { JsonLd } from "@/components/json-ld";
 import { type Product } from "@/lib/catalog";
 import { filtersAreHome, readMarketFilters, type MarketGroup } from "@/lib/market-query";
+import { loadFeaturedCards } from "@/lib/featured-cards";
 import { loadDirectory, loadMarketPage } from "@/lib/public-market";
 import { absoluteUrl, HOME_DESCRIPTION, homeJsonLd, marketIndexDecision, needsOwnCanonicalLink, publishedCanonical } from "@/lib/seo";
 import { readMinimumOrder } from "@/lib/shop-settings";
@@ -42,12 +43,15 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   let initial: HomeInitial | null = null;
   let directory = null as Awaited<ReturnType<typeof loadDirectory>> | null;
   let minimumCardPence = 0;
+  let featured: Awaited<ReturnType<typeof loadFeaturedCards>> = [];
   try {
-    const [loaded, loadedDirectory, minimum] = await Promise.all([
+    const [loaded, loadedDirectory, minimum, featuredCards] = await Promise.all([
       loadMarketPage(filters, { rails: filtersAreHome(filters) }),
       loadDirectory(),
-      readMinimumOrder().catch(() => null)
+      readMinimumOrder().catch(() => null),
+      loadFeaturedCards().catch(() => [])
     ]);
+    featured = featuredCards;
     directory = loadedDirectory;
     minimumCardPence = minimum?.enabled ? minimum.minimumPence : 0;
     if (loaded) {
@@ -73,7 +77,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
     <>
       {needsOwnCanonicalLink(canonicalPath) && <link rel="canonical" href={absoluteUrl(canonicalPath)} />}
       <JsonLd data={homeJsonLd()} />
-      <HomeMarket initial={initial} minimumCardPence={minimumCardPence} />
+      <HomeMarket initial={initial} minimumCardPence={minimumCardPence} featured={featured} />
     </>
   );
 }
