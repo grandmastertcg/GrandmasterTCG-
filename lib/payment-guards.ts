@@ -19,11 +19,70 @@ export function payoutAlreadyRecorded(shipment: { transfer_id?: string | null; r
   return Boolean(shipment.refunded_at || shipment.transfer_id || shipment.released_at);
 }
 
-/** The same reading of a Stripe reversal error the refund and dispute paths already use. */
+/**
+ * Stripe forgets an idempotency key after about 24 hours.
+ * A repeated reversal must be recognised from the transfer itself.
+ * A request larger than the amount still reversible stays an error.
+ */
+export function reversalAlreadyRecorded(input: {
+  requestedPence: number;
+  transferAmountPence: number;
+  amountReversedPence: number;
+  sameRequestFound: boolean;
+}) {
+  const remaining = input.transferAmountPence - input.amountReversedPence;
+  if (remaining < 0 || input.requestedPence <= 0 || input.transferAmountPence < 0) return "unknown" as const;
+  if (input.sameRequestFound) return "reuse" as const;
+  if (input.amountReversedPence >= input.requestedPence && input.amountReversedPence === input.transferAmountPence) return "reuse" as const;
+  if (remaining < input.requestedPence) return "exceeds" as const;
+  return "create" as const;
+}
+
+/** A transfer already stored for this parcel must be kept. A second one is not created. */
+export function transferAlreadyRecorded(existingTransferId: string | null) {
+  return existingTransferId ? "reuse" as const : "create" as const;
+}
+
+/** The same reading of a Stripe reversal error the refund and dispute paths already use. A remainder refusal stays an error. */
 export function reversalResult(errorMessage: string) {
   if (/already (been )?fully reversed|already been reversed/i.test(errorMessage)) return "reversed" as const;
   if (/insufficient|balance_insufficient/i.test(errorMessage)) return "short" as const;
   return "error" as const;
+}
+
+const LEDGER_TOKEN = /(?:unrecovered|recovered|pending|reserved|ledger|fee|owed):[0-9a-f-]+:\d+|reinstated:[0-9a-f-]+:tr_[A-Za-z0-9]+/gi;
+
+/** Keep payment, transfer, reversal, and debt identifiers when a human sentence is replaced. */
+export function preservedLedger(note: string | null | undefined) {
+  const tags = note?.match(LEDGER_TOKEN);
+  return tags && tags.length > 0 ? tags.join(" ") : null;
+}
+
+export function liveTransferId(transferId: string | null | undefined, note: string | null | undefined, shipmentId: string) {
+  const reinstated = note?.match(new RegExp(`reinstated:${shipmentId}:(tr_[A-Za-z0-9]+)`));
+  if (reinstated) return reinstated[1];
+  return transferId?.startsWith("tr_") ? transferId : null;
+}
+
+export function chargebackNote(existing: string | null | undefined) {
+  const sentence = "The card payment was charged back. The seller is not paid for this parcel.";
+  const text = (existing ?? "").trim();
+  if (text.includes(sentence)) return text;
+  return text ? `${text} ${sentence}` : sentence;
+}
+
+export function ledgerTag(note: string | null | undefined, tag: string, shipmentId: string) {
+  const match = note?.match(new RegExp(`(?<![a-z])${tag}:${shipmentId}:(\\d+)`));
+  if (!match) return null;
+  const amount = Number(match[1]);
+  return Number.isInteger(amount) && amount >= 0 ? amount : null;
+}
+
+export function withLedgerTag(note: string | null | undefined, tag: string, shipmentId: string, amount: number | null) {
+  const stripped = (note ?? "").replace(new RegExp(`\\s*(?<![a-z])${tag}:${shipmentId}:\\d+`, "g"), "").trim();
+  if (amount == null || amount <= 0) return stripped || null;
+  const token = `${tag}:${shipmentId}:${amount}`;
+  return stripped ? `${stripped} ${token}` : token;
 }
 
 /** How much of a later payout repays a shortfall Stripe could not reverse. */

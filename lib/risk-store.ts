@@ -1,9 +1,13 @@
+import { additionalConnectedExposure, exposureWithReserves } from "@/lib/exposure";
+import { ledgerTag } from "@/lib/payment-guards";
 import {
   decideNewOrder,
   DISPUTE_WINDOW_DAYS,
   exposureTotal,
+  unconfirmedExposureBlocksNewOrder,
   newOrderTailPence,
   normaliseSchedule,
+  parcelReserveOverlap,
   parcelTailParts,
   PROPOSED_RISK_SCHEDULE,
   sellerOrderLimit,
@@ -11,6 +15,7 @@ import {
   type RiskSchedule,
   type SellerRecord
 } from "@/lib/risk-controls";
+import { readConnectedExposure } from "@/lib/stripe-balances";
 import { POSTAGE_SIZES, parcelQuote } from "@/lib/shipping";
 import { authoritativeDebt } from "@/lib/seller-debt";
 import { sellerOwedPence } from "@/lib/seller-payout";
@@ -122,6 +127,7 @@ function windowOpen(receivedAt: string | null) {
 
 function asParcel(row: ShipmentRow, disputeFeeRecorded: boolean): OpenParcel {
   const reversalFailed = (row.payout_error ?? "").includes("could not take this payout back");
+  const confirmed = (row.payout_error ?? "").includes(`ledger:${row.id}:`);
   return {
     refunded: Boolean(row.refunded_at),
     paidOut: Boolean(row.released_at || row.transfer_id),
@@ -130,7 +136,8 @@ function asParcel(row: ShipmentRow, disputeFeeRecorded: boolean): OpenParcel {
     withinWindow: windowOpen(row.received_at),
     disputeFeeRecorded,
     proceedsPence: Number(row.proceeds_pence) || 0,
-    stripeFeePence: Number(row.stripe_fee_pence) || 0
+    stripeFeePence: Number(row.stripe_fee_pence) || 0,
+    recoveredPence: confirmed ? (ledgerTag(row.payout_error, "recovered", row.id) ?? 0) : null
   };
 }
 
@@ -209,18 +216,23 @@ async function currentExposure(shipments: ShipmentRow[]) {
     return { windowPence: sum.windowPence + split.windowPence, olderPence: sum.olderPence + split.olderPence };
   }, { windowPence: 0, olderPence: 0 });
   const parcelPence = parts.windowPence + parts.olderPence;
+  const base = exposureTotal({
+    parcelPence,
+    debtPence: debt.outstandingPence,
+    reservationPence: pending.reservationPence,
+    acceptedOfferPence: pending.acceptedOfferPence
+  });
+  const connected = await readConnectedExposure();
+  const held = parcels.reduce((sum, parcel) => sum + parcelReserveOverlap(parcel), 0);
+  const addition = additionalConnectedExposure(connected?.shortfallPence ?? null, held);
   return {
     ...parts,
     parcelPence,
     debtPence: debt.outstandingPence,
     reservationPence: pending.reservationPence,
     acceptedOfferPence: pending.acceptedOfferPence,
-    exposurePence: exposureTotal({
-      parcelPence,
-      debtPence: debt.outstandingPence,
-      reservationPence: pending.reservationPence,
-      acceptedOfferPence: pending.acceptedOfferPence
-    }),
+    exposurePence: exposureWithReserves(base, addition),
+    stripeKnown: connected != null,
     reservationCards: pending.reservationCards,
     offerCards: pending.offerCards
   };
@@ -319,6 +331,9 @@ async function assessParts(parts: RiskPart[]) {
   if (!controls.enabled) return { enabled: false as const, error: null, review: false, reviewMessage: "", exposureAfter: 0, controls, exposure: 0, records: new Map<string, SellerRecord>() };
   const shipments = await openShipments();
   const picture = await currentExposure(shipments);
+  if (picture.exposurePence == null || unconfirmedExposureBlocksNewOrder(true, picture.exposurePence)) {
+    return { enabled: true as const, error: "Stripe balances could not be read, so this order was not taken. You have not been charged.", review: false, reviewMessage: "", exposureAfter: 0, controls, exposure: 0, records: new Map<string, SellerRecord>() };
+  }
   const exposure = picture.exposurePence;
   const records = new Map<string, SellerRecord>();
   for (const part of parts) {
@@ -429,7 +444,7 @@ export async function riskSnapshot() {
       enabled: controls.enabled,
       stored: controls.stored,
       schedule: controls.schedule,
-      exposurePence: picture?.exposurePence ?? (controls.stored ? 0 : null),
+      exposurePence: picture ? picture.exposurePence : (controls.stored ? 0 : null),
       debtPence: picture?.debtPence ?? (controls.stored ? 0 : null),
       parcelTailsPence: picture?.parcelPence ?? (controls.stored ? 0 : null),
       windowPence: picture?.windowPence ?? (controls.stored ? 0 : null),

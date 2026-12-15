@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { withTimeout } from "@/lib/auth-feedback";
 import { supabase } from "../../lib/supabase-browser";
 import { gbp } from "@/lib/catalog";
 import { DELIVERY_PAYOUT_DAYS } from "@/lib/commission";
@@ -52,6 +53,27 @@ type Transaction = {
   parcels: ParcelLine[];
 };
 
+function storedAccessToken() {
+  if (typeof window === "undefined") return "";
+  const configured = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  let prefix = "";
+  try {
+    prefix = configured ? new URL(configured).hostname.split(".")[0] : "";
+  } catch {
+    prefix = "";
+  }
+  const keys = [prefix ? `sb-${prefix}-auth-token` : "", "supabase.auth.token"].filter(Boolean);
+  for (const key of keys) {
+    try {
+      const parsed = JSON.parse(window.localStorage.getItem(key) ?? "") as { access_token?: unknown };
+      if (typeof parsed.access_token === "string" && parsed.access_token) return parsed.access_token;
+    } catch {
+      continue;
+    }
+  }
+  return "";
+}
+
 export default function AdminPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
@@ -63,7 +85,8 @@ export default function AdminPage() {
   const [webhookTracking, setWebhookTracking] = useState(true);
   const [emailDeliveries, setEmailDeliveries] = useState<{ id: string; kind: string; refId: string; status: string; httpStatus: number | null; retryable: boolean }[]>([]);
   const [emailTracking, setEmailTracking] = useState(true);
-  const [finance, setFinance] = useState<{ refundedParcels: number; unrecoveredFeePence: number; openDisputes: number; outstandingDebtPence: number } | null>(null);
+  const [finance, setFinance] = useState<{ refundedParcels: number; unrecoveredFeePence: number; openDisputes: number; outstandingDebtPence: number; recoveredPence: number | null; pendingRecoveryPence: number | null; reservedFundsPence: number | null; stripeKnown: boolean; booksConfirmed: boolean; sellerPendingPence: number | null } | null>(null);
+  const [directChargeStudy, setDirectChargeStudy] = useState("");
   const [lossLines, setLossLines] = useState<{ label: string; value: string; note: string }[]>([]);
   const [lossComparison, setLossComparison] = useState<{ minimum: string; commission: string; estimatedFee: string; shopKeeps: string; refundLoss: string; refundRate: string }[]>([]);
   const [lossVolume, setLossVolume] = useState<{ sales: string; commission: string; net: string; netIfDisputesStay: string; reserve: string }[]>([]);
@@ -86,33 +109,38 @@ export default function AdminPage() {
     let cancelled = false;
 
     async function load() {
-      const { data, error: userError } = await supabase.auth.getUser();
-      if (userError || !data.user) {
+      // The server checks the session. The browser auth client can wait forever on its
+      // startup lock, which left this page on "Checking login...".
+      let token = storedAccessToken();
+      if (!token) {
+        try {
+          const session = await withTimeout(supabase.auth.getSession(), 8000);
+          token = session.data.session?.access_token ?? "";
+        } catch {
+          token = storedAccessToken();
+        }
+      }
+      if (!token) {
+        if (!cancelled) setLoading(false);
         router.replace("/login");
         return;
       }
 
-      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-      if (sessionError || !sessionData.session) {
-        router.replace("/login");
-        return;
-      }
-
-      const token = sessionData.session.access_token;
       setToken(token);
       const access = await fetch("/api/admin/check", {
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store"
       });
       if (!access.ok) {
+        if (!cancelled) setLoading(false);
         router.replace("/login");
         return;
       }
 
       if (cancelled) return;
       setAuthorized(true);
+      setLoading(false);
       await loadTransactions(token);
-      if (!cancelled) setLoading(false);
     }
 
     load();
@@ -125,7 +153,14 @@ export default function AdminPage() {
     setRefreshing(true);
     setError("");
     try {
-      const sessionToken = token ?? (await supabase.auth.getSession()).data.session?.access_token;
+      let sessionToken = token || storedAccessToken();
+      if (!sessionToken) {
+        try {
+          sessionToken = (await withTimeout(supabase.auth.getSession(), 8000)).data.session?.access_token ?? "";
+        } catch {
+          sessionToken = storedAccessToken();
+        }
+      }
       if (!sessionToken) {
         router.replace("/login");
         return;
@@ -168,7 +203,8 @@ export default function AdminPage() {
       });
       const financeBody = await financeResponse.json();
       if (financeResponse.ok) {
-        setFinance(financeBody.shop ?? null);
+        setFinance(financeBody.shop ? { ...financeBody.shop, booksConfirmed: financeBody.booksConfirmed === true, sellerPendingPence: typeof financeBody.sellerPendingPence === "number" ? financeBody.sellerPendingPence : null } : null);
+        setDirectChargeStudy(typeof financeBody.risk?.directChargeStudy === "string" ? financeBody.risk.directChargeStudy : "");
         setStripeBalance(financeBody.stripe ?? null);
         setLossLines(Array.isArray(financeBody.lines) ? financeBody.lines : []);
         setLossComparison(Array.isArray(financeBody.comparison) ? financeBody.comparison : []);
@@ -231,7 +267,9 @@ export default function AdminPage() {
     return <main className="desk"><p>Checking login...</p></main>;
   }
 
-  if (!authorized) return null;
+  if (!authorized) {
+    return <main className="desk"><p>Sign in to open the shop finances. <a href="/login">Sign in</a></p></main>;
+  }
 
   return (
     <TransactionsScreen
@@ -305,6 +343,7 @@ export default function AdminPage() {
         await loadTransactions(token);
       }}
       stripeBalance={stripeBalance}
+      directChargeStudy={directChargeStudy}
       notice={notice}
       error={error}
       refreshing={refreshing}
@@ -370,6 +409,7 @@ function TransactionsScreen({
   onDecideRisk,
   onSaveRisk,
   stripeBalance,
+  directChargeStudy,
   notice,
   error,
   refreshing,
@@ -384,7 +424,7 @@ function TransactionsScreen({
   webhookTracking: boolean;
   emailDeliveries: { id: string; kind: string; refId: string; status: string; httpStatus: number | null; retryable: boolean }[];
   emailTracking: boolean;
-  finance: { refundedParcels: number; unrecoveredFeePence: number; openDisputes: number; outstandingDebtPence: number } | null;
+  finance: { refundedParcels: number; unrecoveredFeePence: number; openDisputes: number; outstandingDebtPence: number; recoveredPence: number | null; pendingRecoveryPence: number | null; reservedFundsPence: number | null; stripeKnown: boolean; booksConfirmed: boolean; sellerPendingPence: number | null } | null;
   lossLines: { label: string; value: string; note: string }[];
   lossComparison: { minimum: string; commission: string; estimatedFee: string; shopKeeps: string; refundLoss: string; refundRate: string }[];
   lossVolume: { sales: string; commission: string; net: string; netIfDisputesStay: string; reserve: string }[];
@@ -401,6 +441,7 @@ function TransactionsScreen({
   onDecideRisk: (id: number, decision: "approve" | "decline") => Promise<void>;
   onSaveRisk: (enabled: boolean, budgetPounds: number, sellerId: string, approved: boolean) => Promise<void>;
   stripeBalance: { livemode: boolean; availablePence: number | null; pendingPence: number | null } | null;
+  directChargeStudy: string;
   notice: string;
   error: string;
   refreshing: boolean;
@@ -445,6 +486,11 @@ function TransactionsScreen({
               <span>Unrecovered card fees recorded on those parcels: {gbp(finance.unrecoveredFeePence)}</span>
               <span>Open chargebacks: {finance.openDisputes}</span>
               <span>Seller debt recorded for a later payout: {gbp(finance.outstandingDebtPence)}</span>
+              <span>Confirmed reversals: {finance.recoveredPence == null ? "Not confirmed" : gbp(finance.recoveredPence)}</span>
+              <span>Pending recovery: {finance.pendingRecoveryPence == null ? "Not confirmed" : gbp(finance.pendingRecoveryPence)}</span>
+              <span>Reserved funds and negative balances, counted once: {finance.reservedFundsPence == null || !finance.stripeKnown ? "Not confirmed" : gbp(finance.reservedFundsPence)}</span>
+              <span>Seller funds still pending, not a loss: {finance.sellerPendingPence == null ? "Not confirmed" : gbp(finance.sellerPendingPence)}</span>
+              <span>Reversal ledger: {finance.booksConfirmed ? "Read from Stripe" : "Not confirmed"}</span>
               <span>Planning reserve: {gbp(PLANNING_RESERVE_PENCE)}</span>
               {stripeBalance ? <span>Stripe {stripeBalance.livemode ? "live" : "test"} balance: {stripeBalance.availablePence == null ? "unavailable" : gbp(stripeBalance.availablePence)} available, {stripeBalance.pendingPence == null ? "unavailable" : gbp(stripeBalance.pendingPence)} pending</span> : <span>Stripe balance was not read.</span>}
             </div>
@@ -453,6 +499,8 @@ function TransactionsScreen({
       </section>
 
       <section className="desk-table">
+        <h2>Direct charges, not enabled</h2>
+        <p>{directChargeStudy || "The direct-charge study was not loaded."}</p>
         <h2>Loss prevention</h2>
         <p>Commission stays 3.5%, capped at £150. Card processing, commission, and other costs are listed separately. Refund liability is not changed. A buyer is still refunded in full. The minimum order is off until its database setting is approved and an administrator turns it on. A card below the minimum can still be listed.</p>
         {lossLines.map((line) => (

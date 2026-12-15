@@ -7,9 +7,10 @@
  * Inline styles stay allowed because a style hash would make browsers ignore them.
  */
 export function securityHeaders(options: { scan?: boolean } = {}) {
+  const devEval = process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'";
   const script = options.scan
-    ? "script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline' https://js.stripe.com https://*.js.stripe.com https://checkout.stripe.com https://connect-js.stripe.com https://m.stripe.network"
-    : "script-src 'self' 'unsafe-inline' https://js.stripe.com https://*.js.stripe.com https://checkout.stripe.com https://connect-js.stripe.com https://m.stripe.network";
+    ? `script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'${devEval} https://js.stripe.com https://*.js.stripe.com https://checkout.stripe.com https://connect-js.stripe.com https://m.stripe.network`
+    : `script-src 'self' 'unsafe-inline'${devEval} https://js.stripe.com https://*.js.stripe.com https://checkout.stripe.com https://connect-js.stripe.com https://m.stripe.network`;
   const contentSecurityPolicy = [
     "default-src 'self'",
     "base-uri 'self'",
@@ -20,7 +21,7 @@ export function securityHeaders(options: { scan?: boolean } = {}) {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https:",
     "font-src 'self' data:",
-    "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.stripe.com https://checkout.stripe.com https://m.stripe.network https://api.tcgdex.net https://maps.googleapis.com",
+    `connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.stripe.com https://checkout.stripe.com https://m.stripe.network https://api.tcgdex.net https://maps.googleapis.com${process.env.NODE_ENV === "production" ? "" : " http://127.0.0.1:54321 http://localhost:54321"}`,
     "frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://checkout.stripe.com https://connect.stripe.com https://connect-js.stripe.com https://m.stripe.network",
     options.scan ? "worker-src 'self'" : ""
   ].filter(Boolean).join("; ");

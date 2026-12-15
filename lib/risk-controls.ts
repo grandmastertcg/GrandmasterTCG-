@@ -54,6 +54,11 @@ export type OpenParcel = {
   disputeFeeRecorded: boolean;
   proceedsPence: number;
   stripeFeePence: number;
+  /**
+   * Proceeds Stripe has credited and not reserved.
+   * Null means the reversal balance transactions were not read, so nothing is removed.
+   */
+  recoveredPence?: number | null;
 };
 
 export type OrderDecision = {
@@ -142,13 +147,35 @@ export function shopOrderTailPence(disputeFeePence = PLANNING_DISPUTE_FEE_PENCE)
  * After the 120-day planning window the full proceeds are left out, and one dispute fee remains.
  * That remaining fee is not a finding that chargeback liability has ended.
  */
+function confirmedRecovered(parcel: OpenParcel) {
+  const recovered = parcel.recoveredPence;
+  if (recovered == null || !Number.isInteger(recovered) || recovered <= 0) return 0;
+  return Math.min(recovered, Math.max(0, parcel.proceedsPence));
+}
+
 export function parcelTailPence(parcel: OpenParcel, disputeFeePence = PLANNING_DISPUTE_FEE_PENCE) {
   if (parcel.refunded || parcel.reversalFailed) return 0;
   const dispute = parcel.disputeFeeRecorded ? 0 : Math.max(0, disputeFeePence);
-  if (parcel.openDispute) return dispute;
-  if (!parcel.withinWindow) return dispute;
-  if (parcel.paidOut) return Math.max(0, parcel.proceedsPence) + Math.max(0, parcel.stripeFeePence) + dispute;
-  return Math.max(0, parcel.stripeFeePence) + dispute;
+  if (parcel.openDispute && !parcel.paidOut) return dispute;
+  const recovered = confirmedRecovered(parcel);
+  const proceeds = parcel.paidOut && (parcel.withinWindow || parcel.openDispute) ? Math.max(0, parcel.proceedsPence) - recovered : 0;
+  const fee = parcel.paidOut && (parcel.withinWindow || parcel.openDispute) ? Math.max(0, parcel.stripeFeePence) : 0;
+  if (!parcel.withinWindow && !parcel.openDispute) return dispute;
+  if (parcel.paidOut) return proceeds + fee + dispute;
+  return fee + dispute;
+}
+
+/** Proceeds still exposed after a confirmed recovery. Used so a Stripe reserve is not added a second time. */
+export function parcelProceedsStillExposed(parcel: OpenParcel) {
+  if (parcel.refunded || parcel.reversalFailed || !parcel.paidOut) return 0;
+  if (!parcel.withinWindow && !parcel.openDispute) return 0;
+  return Math.max(0, Math.max(0, parcel.proceedsPence) - confirmedRecovered(parcel));
+}
+
+/** Only a parcel whose reversal was read can overlap a connected-account reserve. */
+export function parcelReserveOverlap(parcel: OpenParcel) {
+  if (parcel.recoveredPence == null) return 0;
+  return parcelProceedsStillExposed(parcel);
 }
 
 /** Parcels inside the planning window, and the residual fee kept for older parcels. The two amounts do not overlap. */
@@ -159,6 +186,11 @@ export function parcelTailParts(parcel: OpenParcel, disputeFeePence = PLANNING_D
 }
 
 /** Each argument is a separate source. Callers must already have removed anything counted in another source. */
+/** New checkout is refused when the controls are on and the Stripe reading is missing. Refunds do not use this. */
+export function unconfirmedExposureBlocksNewOrder(enabled: boolean, exposurePence: number | null) {
+  return enabled && exposurePence == null;
+}
+
 export function exposureTotal(input: { parcelPence: number; debtPence: number; reservationPence: number; acceptedOfferPence: number }) {
   return [input.parcelPence, input.debtPence, input.reservationPence, input.acceptedOfferPence]
     .reduce((sum, value) => sum + (Number.isInteger(value) && value > 0 ? value : 0), 0);
@@ -282,4 +314,19 @@ export const STRIPE_PRICING_FINDING = {
   currentShape: "This shop takes one platform charge for a basket that can contain several sellers, then creates a transfer for each seller. Commission stays 3.5%, capped at £150, by transferring less. There is no application fee and no destination charge.",
   compatibility: "One direct charge cannot pay two sellers. Removing the published account and payout fees by switching to Stripe-handled pricing, in the way that also moves refund and dispute liability, would replace this charge and transfer shape.",
   decision: "No Stripe setting is changed. The switch is not proposed. It needs a separate approval, Stripe’s confirmation of which pricing mode this account is on, and a solicitor’s view of who owes refunds and disputes."
+} as const;
+
+/**
+ * Separate from the pricing note above and from the financial-protection code.
+ * Direct charges are not enabled. Commission, postage, refunds, and payout timing stay as they are.
+ */
+export const STRIPE_DIRECT_CHARGE_STUDY = {
+  checked: "15 December 2026",
+  sources: "https://docs.stripe.com/connect/risk-management and https://docs.stripe.com/connect/integration-recommendations and https://docs.stripe.com/connect/accounts-v2/connected-account-configuration",
+  liability: "Stripe’s Connect guidance says a direct charge is created on the connected account, so a refund or chargeback reduces that account. Setting losses_collector to stripe makes Stripe responsible for an unrecoverable negative balance on the connected account. The platform remains responsible for its own negative balance. Stripe recommends that pairing for direct charges, and recommends the platform keep the loss for destination charges and for separate charges and transfers.",
+  reserves: "When the platform is responsible, Stripe can hold the connected account’s negative balance as a reserve on the platform. That is the reserve already measured on this shop’s separate charges. Assigning the loss to Stripe removes that connected-account reserve. It does not remove a negative balance caused by the platform’s own charge.",
+  fees: "losses_collector stripe can be paired with fees_collector stripe, so Stripe takes the card fee from the connected account. The shop’s 3.5% commission, capped at £150, is taken today by transferring less than the card price. A direct charge would need an application fee instead. Stripe collects the card fee from the platform when fees_collector is application.",
+  basket: "One direct charge has one connected account. A basket with two sellers cannot stay one platform charge. Each seller would need a separate charge, or the shop would have to stop mixing sellers in one payment.",
+  accounts: "The responsibilities are set when the connected account is given the merchant configuration, and Stripe’s account configuration page says they cannot be changed afterwards. Existing Express accounts would not pick this up by a dashboard toggle.",
+  decision: "Direct charges are feasible only as a different checkout. They are not a setting change on the current separate charge and transfer. They are not enabled. No seller’s liability, commission, postage, refund, or payout timing is changed. A solicitor still needs to confirm who owes a buyer a refund if Stripe, rather than the shop, carries the connected account’s loss."
 } as const;

@@ -9,7 +9,7 @@ async function stripeOwed(accountId: string | null) {
   try {
     return await sellerOwedPence(accountId);
   } catch {
-    return 0;
+    return null;
   }
 }
 
@@ -35,6 +35,12 @@ export async function commitSellerDebt(input: {
 }) {
   const state = await sellerDebtState(input.userId);
   const stripe = await stripeOwed(input.stripeAccountId);
+  if (stripe == null && state.hasRow) {
+    const applied = await recordSellerDebtChange(input);
+    if (!applied.stored) throw new Error("The seller balance could not be read, so it was not recorded as zero.");
+    return applied.balancePence;
+  }
+  if (stripe == null) throw new Error("The seller balance could not be read, so it was not recorded as zero.");
   if (!state.stored) {
     const base = authoritativeDebt(false, 0, stripe);
     return rememberWithoutLedger(input, base);
@@ -68,15 +74,17 @@ async function rememberWithoutLedger(input: { userId: string; stripeAccountId: s
 export async function carrySellerDebtToAccount(userId: string, stripeAccountId: string) {
   const state = await sellerDebtState(userId);
   const stripe = await stripeOwed(stripeAccountId);
-  if (!state.stored) return authoritativeDebt(false, 0, stripe);
-  if (!state.hasRow && stripe > 0) {
+  if (stripe == null && !state.hasRow) throw new Error("The seller balance could not be read, so it was not recorded as zero.");
+  const knownStripe = stripe ?? 0;
+  if (!state.stored) return authoritativeDebt(false, 0, knownStripe);
+  if (!state.hasRow && knownStripe > 0) {
     const adopted = await recordSellerDebtChange({
       userId,
       stripeAccountId,
       shipmentId: null,
       kind: "balance_sync",
-      amountPence: stripe,
-      eventKey: balanceSyncKey(userId, stripe),
+      amountPence: knownStripe,
+      eventKey: balanceSyncKey(userId, knownStripe),
       note: "Adopted the shortfall already stored on the payout account."
     });
     if (adopted.stored) {
@@ -84,7 +92,7 @@ export async function carrySellerDebtToAccount(userId: string, stripeAccountId: 
       return adopted.balancePence;
     }
   }
-  const balance = authoritativeDebt(state.hasRow, state.owedPence, stripe);
+  const balance = authoritativeDebt(state.hasRow, state.owedPence, knownStripe);
   await copyBalanceToStripe(stripeAccountId, balance);
   return balance;
 }

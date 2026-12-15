@@ -577,3 +577,297 @@ To roll this back, revert `150b16f` and push main. The featured carousel from `f
 | Homepage listings and 3.5% commission cap | UNCHANGED |
 | Stripe, postage, payouts, email, catalogue, SQL, payment | UNCHANGED |
 | Vercel Image Optimization | NOT USED |
+
+## Sandbox payments, payouts and disputes, 15 December 2026
+
+No application code was changed. No production SQL was run. No live Stripe setting was changed. No live payment, transfer, or payout was created. Nothing was committed, pushed, or deployed. Commission stays 3.5% of card prices, capped at £150. Postage, payout timings, refund liability, and the catalogue import were left as they are. The risk-control switch was not turned on. The minimum order stays off.
+
+The Stripe CLI stayed in the GrandmasterTCG sandbox. Every charge, transfer, reversal, payout, dispute, and payment intent read in this pass had `livemode` false. The production webhook was not given these events. The sandbox webhook list is empty, and no local listener was started. The local application credential that the shop uses for Stripe is expired, so the shop process did not apply these objects to an order. They are sandbox Stripe objects. They are not shop orders, and they did not change stock.
+
+One sandbox connected-account setting, `debit_negative_balances`, was set to false while testing a reversal and was then set back to true. A later read showed it true. The live account was not opened for that change.
+
+The seller that already held £26.00 was read again. Available is £0.00 and pending is £26.00. The pending balance transaction becomes available at 2026-12-16T00:00:00Z. It was not paid out, and an instant payout was not used. A £1.00 payout against that pending balance was refused with `balance_insufficient`. The same refusal was returned on a second attempt. No payout object was created, and the £26.00 balance was unchanged.
+
+A separate test seller was used for the movements below. Before this pass its available balance was £0.00. A £5.00 charge, `ch_3Un1hD11j2oHmMDK0apcrZvF`, was created with `tok_bypassPending`. The balance transaction is £5.00, a Stripe processing fee of £0.36, and a net of £4.64. There is no application fee. The fee line is available immediately. From that charge, £4.00 was transferred (`tr_3Un1hD11j2oHmMDK0FCqTfC1`) and £0.64 was transferred (`tr_3Un1hD11j2oHmMDK04FqPtb3`). The £0.64 transfer was fully reversed (`trr_1Un1iA11j2oHmMDKZ75szsmi`). £1.50 of the £4.00 transfer was reversed (`trr_1Un1hu11j2oHmMDKKTVD95J9`). The connected available balance was then £2.50.
+
+That £2.50 was paid to the test bank as `po_1Un1iK11j2p4rb5cG5fGZfdP`. The create response had status `pending`. The next read had status `paid`, method `standard`, type `bank_account`, `failure_code` null, and `livemode` false. The arrival date on the object is 2026-12-15T00:00:00Z. Status `in_transit` was not seen. No shop order was attached to this payout. The shop webhook does not subscribe to `payout.paid` or `payout.failed`, so this payout could not mark an order as paid to the bank.
+
+After the payout, two further reversals of the £4.00 transfer succeeded: £1.00 (`trr_1Un1ic11j2oHmMDKcyWva4fc`) and £0.50 (`trr_1Un1jH11j2oHmMDKLwq6xhKW`). The second of those succeeded while `debit_negative_balances` was false, and the setting was restored to true immediately afterwards. The connected available balance is −£1.50. Stripe did not return `balance_insufficient`. A further reversal of £2.50 was refused because only £1.00 of that transfer remained. The refused call created no reversal. `amount_reversed` on the £4.00 transfer stayed £3.00. The message was an invalid request about the remaining amount, not an insufficient-balance refusal. The shop’s debt rule looks for an insufficient-balance message and would throw on this remaining-amount message. That shop function was not executed against this Stripe error.
+
+Adding a bank account that Stripe documents as a failing payout destination was refused with `oauth_not_supported`. The existing test bank was left in place. No payout with status `failed` was created.
+
+Disputes used `pm_card_createDispute`, which opens the dispute as the charge succeeds. There is no interval on that charge in which a transfer can be created first. `POST /v1/charges/{id}/dispute` on the earlier £5.00 charge returned that the charge had no dispute. It did not open one.
+
+`du_1Un1kV11j2oHmMDKtVYvnJAY` is a £1.00 dispute on `ch_3Un1kS11j2oHmMDK0lg82IoR`, reason fraudulent, `livemode` false, with no transfer. The withdrawal balance transaction is −£1.00, a dispute fee of £20.00 described as “Dispute fee”, and a net of −£21.00. Submitting `winning_evidence` moved it to `under_review` and then to `won`. The reinstatement is +£1.00 with a fee of £0.00. The £20.00 fee was not returned.
+
+`du_1Un1lN11j2oHmMDKX0SPElhd` is a second £1.00 dispute on `ch_3Un1lM11j2oHmMDK1hfoh3NZ`. It reached status `lost`. Its only balance transaction is −£1.00, a dispute fee of £20.00, and a net of −£21.00. Nothing was reinstated. No transfer was created. These dispute events were not delivered to the shop.
+
+A declined test card returned `card_declined` and created no PaymentIntent. An unpaid PaymentIntent for £3.89 stayed at `requires_payment_method` with £0.00 received, and was then cancelled. The cancelled object still has £0.00 received and `livemode` false.
+
+The platform balance, `livemode` false, was £0.73 available and £11.54 pending before these new charges. After them it is −£39.13 available and £14.08 pending. The available figure matches this sum, in pence: 73 + 464 − 400 + 150 − 64 + 64 − 250 + 100 + 50 − 2,000 − 2,100 = −3,913. The −£2.50 in that sum is the connected-account bank payout. This pass did not read a separate platform balance-transaction id for that payout, so the match is the total. The £1.00 charges’ own card fees were not read as separate lines. The dispute fees that were read are the two £20.00 lines above. The pending increase from £11.54 to £14.08 was not opened item by item. Test-mode dispute fees are not a live invoice. The £26.00 pending balance is unchanged.
+
+The connected-account side ties without the platform total. £4.00 was transferred and £3.00 of it was reversed. £0.64 was transferred and fully reversed. £2.50 was paid to the test bank. £1.50 was reversed after that payout. Available is −£1.50.
+
+`scripts/payment-simulation-check.ts` still prints that its five Stripe cases are unverified. That sentence is about the script. The script does not call Stripe, and its output is not a sandbox pass. The classifications below are from the CLI objects and from the isolated checks.
+
+| Test | Classification | What was verified |
+| --- | --- | --- |
+| Safe sandbox, `livemode` false on every object read | PASS | CLI session stayed in the GrandmasterTCG sandbox. Production credentials and the production database were not used. |
+| Shop applied these objects | NOT VERIFIED | The local shop credential is expired. The sandbox has no webhook endpoint. No listener was pointed at the local app or at production. |
+| £26.00 still pending until 16 December 2026 | PASS | Available £0.00, pending £26.00, available at 2026-12-16T00:00:00Z. Not bypassed. |
+| Paying that £26.00 to the bank | NOT VERIFIED | The funds are not available yet. |
+| Payout refused for insufficient balance | PASS | £1.00 against the pending £26.00 returned `balance_insufficient` twice. No payout object. Balance unchanged. |
+| Bank payout `pending`, then `paid` | PASS | `po_1Un1iK11j2p4rb5cG5fGZfdP`, £2.50, `livemode` false. |
+| Payout `in_transit` | NOT VERIFIED | The next read was already `paid`. |
+| Payout status `failed` | NOT VERIFIED | A failing test bank could not be added (`oauth_not_supported`). |
+| Failed payout does not mark an order paid or create a second transfer | SIMULATED ONLY | The shop does not subscribe to payout events, and no failed payout object exists. No order was attached to the paid payout. |
+| Dispute before a transfer | PASS | `du_1Un1kV11j2oHmMDKtVYvnJAY`, no transfer. Shop stock and orders were not involved. |
+| Dispute after a transfer | NOT VERIFIED | The dispute test card disputes the charge as it succeeds. The charge dispute call did not open a dispute on the charge that already had a transfer. |
+| Dispute after the bank payout | NOT VERIFIED | The payout is real. No dispute was opened on that charge. |
+| Dispute won, funds withdrawn, then £1.00 reinstated | PASS | Fee on the withdrawal is £20.00. Reinstatement fee is £0.00. |
+| Dispute lost | PASS | `du_1Un1lN11j2oHmMDKX0SPElhd` is `lost`. Net −£21.00. No reinstatement. |
+| Duplicate and out-of-order dispute webhooks | SIMULATED ONLY | `scripts/stripe-events-check.ts` passed on an isolated database. These sandbox disputes were not delivered to the shop. |
+| Actual dispute fee | PASS | £20.00, described as “Dispute fee”, on both new disputes. The won dispute did not return it. |
+| Full transfer reversal | PASS | The £0.64 transfer was fully reversed. |
+| Partial transfer reversal | PASS | £1.50 of £4.00, then later £1.00 and £0.50. `amount_reversed` is £3.00. |
+| Reversal refused for insufficient connected balance | NOT VERIFIED | Stripe accepted the reversals and the connected balance went to −£1.50. |
+| Excess reversal does not create another reversal | PASS | £2.50 was refused. `amount_reversed` stayed £3.00. |
+| Unpaid amount recorded as seller debt once | SIMULATED ONLY | The isolated seller-debt test passed. Stripe did not produce the insufficient-balance refusal that records debt. |
+| Replacing a Stripe account keeps the debt | SIMULATED ONLY | Isolated database and the existing debt functions. No Stripe account was replaced in this pass. |
+| Later payout recovers the debt once | SIMULATED ONLY | The deduction rule passed in the isolated checks. It was not run against a later sandbox transfer. |
+| Successful, declined, and abandoned card payments | PASS | £5.00 and two £1.00 charges succeeded. `card_declined` created nothing. The £3.89 intent was cancelled with £0.00 received. None of these is a shop checkout. |
+| Single-seller checkout, several sellers, and accepted offers, as new shop payments | NOT VERIFIED | The existing offer and payment checks passed. No new shop checkout was created. |
+| Delayed payment success and delayed payment failure, delivered to the shop | NOT VERIFIED | Not repeated. Earlier sandbox fixtures did not update the shop. |
+| Refund before a transfer, and refund after a transfer | NOT VERIFIED | Not repeated. The 9 December measurements of 32p and 86p still stand. This pass measured a 36p fee on the £5.00 charge and did not refund it. |
+| 3.5% commission, £150 cap, and postage | SIMULATED ONLY | The existing checks passed. Today’s charges were not shop orders, so the shop did not apply commission or postage to them. |
+| Stock, reservations, webhook idempotency, payment time, and the five-day dispatch deadline | SIMULATED ONLY | Isolated checks passed. These sandbox objects did not change stock or an order. |
+| Risk controls on an isolated database | SIMULATED ONLY | The risk checks and the risk concurrency test passed. The switch stays off. This is not a production activation and not a Stripe charge. |
+| Order, dispatch, refund, and payout email in this pass | NOT VERIFIED | The local app has no Resend key. No message was sent. The free-plan hourly cap was not used. |
+| Account, order, and reply addresses in the application | SIMULATED ONLY | Account mail is `accounts@grandmastertcg.co.uk`. Order mail is `orders@grandmastertcg.co.uk`. The reply address is `support@grandmastertcg.co.uk`. A missed email does not repeat a payment, refund, or transfer. |
+
+Where the shop can lose money, on the rules that already exist:
+
+- Stripe does not return the card processing fee on a refund. This account has been charged 32p, 86p, and, on the new £5.00 charge, 36p.
+- The dispute fee is £20.00. A won dispute returned the £1.00 and kept the fee. A lost dispute with no transfer left −£21.00 with the platform.
+- After the test bank had been paid, Stripe still reversed funds and left the connected account at −£1.50. The shop’s seller-debt path was not used, because Stripe did not refuse the reversal.
+- If a later reversal does return an insufficient-balance error, the existing code records that shortfall once and takes it from a later payout. A seller who does not sell again leaves the platform with the loss. Commission on a 99p card does not cover a £20.00 fee.
+- The £200 risk budget is a planning figure. The switch is off. It is not cash set aside.
+- The £2.50 paid to the test bank, the −£1.50 connected balance, and the −£39.13 platform available balance are sandbox figures. They are not a live invoice and they are not shop-order debt.
+
+The existing automated checks passed, including the payment, dispute-event, seller-debt, risk-control, and concurrency checks. `scripts/payment-simulation-check.ts` still ends by saying its five Stripe cases are unverified. TypeScript passed. The Next.js 15.5.29 production bundle compiled locally and was not deployed.
+
+Commercial launch is not ready. Production still has no orders. The solicitor’s review, the accountant’s review, and the data-protection review remain outstanding. The £26.00 cannot be paid to the bank before 16 December 2026. A dispute after a transfer, a reversal refused for insufficient balance, a failed payout, and delivery of these events into the shop remain incomplete. The risk controls stay off.
+
+Recommended, and not applied:
+
+1. Leave the £26.00 until it is available on 16 December 2026, then pay it out in the sandbox only.
+2. Refresh the local sandbox credential and add a sandbox webhook endpoint that points at the local application. Do not point it at production and do not use a live key.
+3. A dispute after a transfer needs a Stripe method that can open a dispute on a charge that has already succeeded. The call used here did not do that.
+4. Leave `debit_negative_balances` as it is. It is already true on the sandbox seller. Do not change it on the live account. The seller-debt path stays unproven until Stripe returns an insufficient-balance refusal.
+5. Do not replace the test bank, and do not change the live bank, in order to manufacture a failed payout.
+6. Do not turn the risk controls or the minimum order on.
+7. Do not send further account email while the Resend free-plan hourly cap is in use. Order, dispatch, refund, and payout mail still need a local test send to a controlled recipient.
+8. No commission, postage, payout-timing, or refund-liability change is proposed. One later code change, if approved, would be to treat Stripe’s “only this much remains to reverse” refusal as a completed reversal rather than an unexpected error. The refusal already created no second reversal and no debt.
+
+## Sandbox webhooks, dispute after transfer, and reserved funds, 15 December 2026
+
+This continues the section above. It does not replace it. The local application listened on 127.0.0.1:3000. Stripe CLI forwarding went only to `http://127.0.0.1:3000/api/stripe/webhook` and was not pointed at production. The CLI stayed in the GrandmasterTCG sandbox. Every balance, charge, transfer, reversal, dispute, and payout read in this continuation had `livemode` false. `debit_negative_balances` was read as true and was not changed. The risk-control switch and the minimum order were not turned on. No live Stripe setting, bank detail, commission rate, postage price, refund rule, payout schedule, or catalogue import was changed. Nothing was purchased. Nothing was committed or deployed.
+
+The shop’s stored sandbox token is still an expired OAuth token. For this local process only, `lib/stripe.ts` can call the already signed-in Stripe CLI when `STRIPE_CLI_TRANSPORT=local` is set and the key is not a live key. That flag is in the gitignored local environment file. The change is uncommitted. It must not be deployed. Production has no account context for it.
+
+| Check | Result | What was measured |
+| --- | --- | --- |
+| Local Supabase and the sandbox connection | PASS | The local API answered. The database on port 54322 held the two sandbox sellers and the test orders. The CLI reported the sandbox. |
+| Signed webhooks to the local application only | PASS | `checkout.session.completed`, `charge.dispute.created`, and `charge.dispute.funds_withdrawn` were delivered to 127.0.0.1:3000 and each returned HTTP 200. An invalid signature is rejected before an order is changed. These requests were accepted, so the signatures matched the local signing secret. |
+| First £5.00 payment reconciled to its order | PASS | The order was pending before the event. It is now paid, `livemode` false, with the charge stored. The dispute was already on the charge before any transfer. The parcel is held as a chargeback and records a £20.00 dispute fee. No transfer was stored. The three events are processed. |
+| £26.00 bank payout | NOT VERIFIED | Available £0.00, pending £26.00, available at 2026-12-16T00:00:00Z. That account has no payout. An instant payout was not used. |
+| Dispute after a transfer | PASS | A second £5.00 sandbox Checkout payment on card 4061219946393810 succeeded. The charge had no dispute when £4.00 was transferred to the test seller (`tr_3Un2Mi11j2oHmMDK0jXRvlMA`, `livemode` false). The dispute opened about 24 seconds later. The funds-withdrawn handler reversed the full £4.00 (`trr_1Un2N911j2oHmMDKmqW2tNFr`). `amount_reversed` is £4.00 and `reversed` is true. The event is processed. The parcel keeps the transfer id and records a £20.00 dispute fee. It has no unpaid-reversal marker. |
+| Dispute after a bank payout | NOT VERIFIED | Those £4.00 were still pending when the dispute opened, so they could not be paid to the bank first. An instant payout was not used. The earlier £2.50 payout was not followed by a dispute on that charge. |
+| Reversal larger than the amount still reversible | PASS | Re-read only. The earlier £4.00 transfer still shows `amount_reversed` £3.00, £1.00 remaining, and three reversals. No fourth reversal exists. That refusal was not treated as a completed reversal of the whole transfer. The shop function that throws on that message was not changed, and it was not run against a new refusal. |
+| Reversal refused because the connected balance is too low | NOT VERIFIED | Stripe accepted the reversals. The connected available balance remains −£1.50. No `balance_insufficient` response was returned this evening. |
+| Failed bank payout | NOT VERIFIED | The only payout is still the £2.50 payout, status `paid`, failure code empty, `livemode` false. The test bank was not replaced and the live bank was not changed. |
+| Seller-debt recovery from a later payout | NOT VERIFIED | No insufficient-balance reversal occurred, so no unpaid-reversal debt was recorded and no later payout deducted one. |
+| Order, dispatch, refund, and payout email | NOT VERIFIED | The local environment has no Resend key. No message was sent. The send function records a failed delivery and returns, so a missing key does not repeat a payment, refund, reversal, or payout. That return was read from the source. It was not exercised with a provider. |
+
+Negative connected balance. The £1.00 and £0.50 reversals that followed the £2.50 bank payout each created a platform `transfer_refund` of the same amount and a platform `reserve_transaction` of the same amount, category `connect_reserved_funds`, status available. The two reserves total −£1.50. The connected available balance is −£1.50. A successful reversal can therefore still leave the platform holding the money in reserve. All 39 platform balance transactions that existed before the second charge sum to available −£39.13 and pending −£6.28, which matched the balance object. After the second charge the available balance is still −£39.13. Pending is −£26.64. The second charge net is +£4.64, its transfer −£4.00, its reversal +£4.00, and its dispute −£25.00. Those pending entries change pending by −£20.36, and −£6.28 − £20.36 = −£26.64. The new reversal is pending and has no reserve, because the £4.00 had not been paid to the bank. The connected available balance stayed −£1.50.
+
+The financial report sums `owed:` markers on parcels. When the ledger exists it uses the greater of that sum and the ledger balance. It does not add the two figures. It does not read connected-account balances or `connect_reserved_funds`. The £200 budget counts a transferred parcel’s proceeds while the unpaid-reversal sentence is absent. A successful reversal does not set that sentence, so those proceeds stay in the budget. The negative balance is not added again, so the reserved £1.50 is not counted twice against seller debt. The same proceeds figure also still includes money Stripe has already returned when the reversal is not reserved. On the second test parcel that is the £4.00, which the pending transfer and the pending reversal cancel.
+
+The two dispute fees were not recorded as unpaid reversals. The connected account’s owed metadata moved from £20.00 to £40.00, the two £20.00 fees. The local database has no `seller_recovery` or `seller_debt_events` table, so this process stored the fees on that metadata and on the parcel fee notes. The report’s ledger total on this database is empty. A `dispute_fee` event, when the table exists, is what stops the budget from adding a second planning £20.00 on top of the ledger. That event was not written here because the table is absent. The exposure total does not also add the Stripe metadata, so the metadata and the budget are not summed.
+
+Commercial launch is not ready. The £26.00 payout, a dispute after the bank has been paid, an insufficient-balance reversal, a failed payout, and the four order emails remain unverified. The risk controls stay off.
+
+Recommended, and not applied. Approval is required before any of this is committed or deployed:
+
+1. Leave the £26.00 until 16 December 2026, then pay it in the sandbox only.
+2. Do not treat the “only this much remains to reverse” refusal as a completed reversal. £1.00 of the earlier transfer is still unrecovered. The current code already throws on that message. The suggestion in the section above, to treat that refusal as finished, is withdrawn.
+3. When a dispute arrives after a transfer, mark the parcel as a chargeback without deleting the transfer id. This evening the reversal ran and the hold was left empty, because the hold only updates a parcel that has no transfer yet.
+4. Count a successful reversal as recovered only when Stripe does not reserve it. Show `connect_reserved_funds` once, matching the negative connected balance. Do not add that balance into outstanding seller debt, and do not add it on top of proceeds already in the budget.
+5. Keep the risk controls and the minimum order off. Do not deploy the local CLI transport.
+6. Leave the test bank and the live bank as they are. Do not buy a Resend plan. A local key is still required before the order emails can be sent.
+
+## Financial protection prepared locally, 15 December 2026
+
+This continues the two sections above. It does not replace them. The changes are on this machine only. Nothing was committed, pushed, or deployed. No production SQL was run. Commission stays 3.5% with the £150 cap. Postage, refunds, payout timing, and the catalogue import were not changed. The direct-charge pricing note was not changed. The risk-control switch and the minimum order stayed off. `debit_negative_balances` was not changed. The test bank was not replaced. Nothing was purchased. The Stripe CLI stayed on the sandbox. Every balance, transfer, reversal, and reserve read in this section had `livemode` false.
+
+The temporary CLI path has been removed from `lib/stripe.ts`. The local environment no longer sets `STRIPE_CLI_TRANSPORT`. The payment client does not start a shell command. In a production environment the client throws before a request when the key is not a live key or a sandbox account context is set. That throw was executed here and made no network call. A local development process can still send the sandbox account context, and that request is forced into test mode. The stored sandbox token remains an expired OAuth token, so the application itself cannot currently call Stripe. The ledger below was read with the CLI, outside the payment client.
+
+| Check | Result | What was measured |
+| --- | --- | --- |
+| Existing reversal ledger | PASS | The CLI read the sandbox balances and the reversal balance transactions. `livemode` was false. Those amounts were passed through the new books function. This was not a new payment and not a new webhook. |
+| £4.00 reversal after the second transfer | PASS | The transfer is still fully reversed. Its own balance transaction is pending and the reversal is pending, with no reserve. The books count that pair as £4.00 recovered and complete, because the two pending entries cancel. |
+| Earlier transfer, £3.00 reversed of £4.00 | PASS | The books are known and not complete: £1.50 recovered, £1.50 reserved, £1.00 still unrecovered. A request for the whole transfer is not treated as finished. |
+| Connected reserve and negative balance | PASS | Two `connect_reserved_funds` transactions, −£1.00 and −£0.50, status available. Net −£1.50. The connected available balance is −£1.50 and pending is £0.00. The report counts £1.50 once, not £1.50 plus £1.50. |
+| Reserve released | NOT VERIFIED | Neither reserve transaction is positive. No release was found. The balance-transaction list had no further page. |
+| £26.00 payout | NOT VERIFIED | Available £0.00, pending £26.00, available at 2026-12-16T00:00:00Z. It was not paid. An instant payout was not used. |
+| Dispute after the bank is paid | NOT VERIFIED | The £26.00 is still pending, so it cannot be paid out and then disputed. |
+| New chargeback through the updated webhook | NOT VERIFIED | No new card payment was created. The application cannot call Stripe with the expired token, and the CLI is no longer inside the payment client. Another dispute would add another £20.00 test fee without exercising the shop’s reversal call. |
+| Reversal refused for insufficient balance | NOT VERIFIED | Stripe did not return `balance_insufficient`. The connected available balance is still −£1.50. |
+| Reversal larger than the remainder | PASS | Re-read only. £1.00 of the earlier transfer is still unrecovered and there is no fourth reversal. The message “only this much remains to reverse” still returns an error in the automated check. It is not stored as a finished reversal. |
+| Chargeback hold after a transfer | Applied locally | The existing second sandbox parcel is now held as a chargeback. Its transfer id and its dispute-fee note are still there. Two older local parcels were marked in the same pass and then restored, because they were not these disputes. This was a local database update, not a new Stripe event. |
+| Duplicate and out-of-order webhooks | SIMULATED ONLY | The existing event checks passed, including a repeated event and a withdrawal arriving after a win or a close. No new webhook was sent to the application. |
+| Partial reversal, seller debt, and a repeated payout | SIMULATED ONLY | The automated checks cover a short reversal recorded once, a payout that does not repeat a stored transfer, and the same debt key. No new Stripe reversal or payout was made. |
+| Order, dispatch, refund, and payout email | NOT VERIFIED | No Resend key is configured. No message was sent. |
+| Finance report against the Stripe ledger | PASS for the sums, not for the signed-in page | Platform available −£39.13 and pending −£26.64, both `livemode` false, the same figures as the previous section. The £1.50 reserve matches the connected balance. The signed-in admin page was not opened, because that screen requires the shop admin session. The new lines are in the admin page and in the production build. |
+| Automated checks, types, and the build | PASS | The check suite ended `ALL_CHECKS_PASSED`. `tsc --noEmit` passed after the final edit. `next build` completed on Next.js 15.5.29 and generated 56 pages. The build was not deployed. |
+
+What the code now does. A dispute sets the chargeback hold on parcels that already have a transfer. It does not clear the transfer id, the charge id, or a stored fee. A winning dispute keeps the original transfer id and records the new transfer beside it. A refund keeps the ledger tokens instead of wiping the note. A repeated transfer, refund, reversal, or debt deduction still uses the existing idempotency key.
+
+A reversal is recovered only from Stripe’s balance transactions. A pending reversal of a still-pending transfer counts as recovered. A pending reversal of available funds stays pending. An amount Stripe reserves is not recovered. A missing or inconsistent reading stays unknown and the event is left unfinished, so it can be read again. The “only this much remains” refusal still throws. The event is not marked complete.
+
+The finance report separates confirmed reversals, pending recovery, reserved funds, and seller debt. Reserved funds are the greater of the connected-account reserves and the negative connected balances, not the sum. That figure is not added again on top of the same proceeds when a parcel ledger already contains them. Seller debt stays separate. A missing Stripe reading is null. The admin screen says “Not confirmed” rather than £0.00. The £200 warning uses the exposure figure only when that figure is known. While the risk controls are off, checkout does not consult it. If they are later turned on, an unreadable Stripe balance refuses the order and the buyer is not charged.
+
+Remaining financial exposure, from the sandbox ledger and the current code:
+
+- The platform available balance is −£39.13 and pending is −£26.64. Those are Stripe’s own balances. They already include dispute debits and the reserved £1.50. The report shows them separately and does not add them on top of the reserve line.
+- £1.50 is reserved and the same £1.50 is the connected account’s negative available balance. It is one exposure, not two. No reserve has been released. Whether the connected account’s bank is later debited for it was not tested. `debit_negative_balances` remains true and was not switched.
+- £1.00 of the earlier £4.00 transfer has not been reversed. The code will not mark a request for the whole transfer complete. That £1.00 is not a new loss by itself: it is the part of the transfer that was never pulled back.
+- The £4.00 reversal is still pending. The books treat the pending pair as recovered. If Stripe later makes the transfer available and then reserves the reversal, this parcel does not yet have a recovered tag, because the application did not re-run the reversal. Until a webhook writes that tag, a switched-on risk budget would still count those proceeds. The controls are off, so checkout is not using that budget.
+- Each dispute still costs the £20.00 Stripe fee, including a dispute the shop wins. Two fees are on the connected-account metadata, £40.00 in total. This local database has no seller-debt ledger table, so those fees are not in the database debt total. They are on the parcel fee notes and on that metadata. The report does not read the metadata. A 3.5% commission on a small order does not cover a £20.00 fee.
+- A refund still does not recover the card fee Stripe kept. A seller who never sells again, after a reversal Stripe refuses for lack of balance, leaves that amount with the platform. That refusal was not produced in this sandbox session. The code records it once and takes it from a later payout. That later payout was not run.
+- The £26.00 cannot be paid until 16 December 2026 at 00:00 UTC. A dispute after that bank payout remains untested. A failed payout remains untested. The four order emails remain untested.
+- Turning the risk controls on would make a failed Stripe balance read block new orders. Leaving them off means a stale balance does not stop checkout, and the exposure line stays “Not confirmed” until Stripe can be read. The expired sandbox token is why the application cannot read it tonight.
+
+Commercial launch is not ready. These fixes are ready to review. They are not on the live site. Approval is still required before a commit, a push, or a deploy. The £26.00 payout should wait until it is available, and it should stay in the sandbox.
+
+## Financial protection verified locally, 15 December 2026
+
+This continues the section above. It does not replace it. The sandbox session was restored into the local application and was not printed. The application then called Stripe itself. Every balance, transfer, and webhook in this section had `livemode` false. Nothing was committed, pushed, or deployed. Production Stripe settings, production SQL, commission, postage, refunds, payout timing, seller liability, and the catalogue import were not changed. The risk-control switch and the minimum order stayed off. The test bank was not replaced. Nothing was purchased. No instant payout was used.
+
+A connected-account balance needs the sandbox context and the connected account together. Sending both `Stripe-Account` and `Stripe-Context` is rejected, and the connected account alone is refused for this session. The payment client now sends one context, the platform and the connected account, and still forces test mode. In production that path still throws before a request when the key is not live or a sandbox context is set. The production security policy was checked separately and does not allow the local auth address. The development policy does, so the local app can reach the local database.
+
+| Check | Result | What was measured |
+| --- | --- | --- |
+| Sandbox credentials | PASS | The application read the platform and both connected balances. `livemode` was false. The key was not printed. |
+| Isolated seller-debt and risk schema | Local only | The seller-debt and risk SQL is present on the isolated database. Risk controls are off, the minimum order is off, and the budget is £200.00. The live production catalogue could not be read: the database rejected the password, and it was not tried again. No production SQL was run. |
+| Dispute fees and seller debt | PASS | Two dispute-fee rows total £40.00. The seller recovery balance is £40.00. The signed-in finance report shows £40.00 once, the greater of the parcel notes and the ledger, not the sum. |
+| Automatic reconciliation | PASS | The report read Stripe and stored the books. Confirmed reversals are £23.35, pending recovery is £0.00, and reserved funds are £1.50 once. The extra connected exposure on top of the parcels is £0.00. A tag named recovered no longer matches the unrecovered tag. |
+| Stale or missing Stripe data | SIMULATED ONLY for the failure, PASS for this read | This read was known. The automated checks still treat a missing balance as unknown, not £0.00. The report says “Not confirmed” or “Not available” in that case. |
+| New exposure when the balance cannot be read | SIMULATED ONLY | With the controls on, an unknown exposure refuses the new order and the buyer is not charged. A known £0.00 does not. With the controls off, the order is not refused. Refunds do not use this check. The switch was not turned on. |
+| Repeated dispute webhooks | PASS | The two existing sandbox withdrawal events were delivered to the local application. The first delivery ran. The second delivery was accepted and did not run again. The disputed transfer stayed fully reversed, once. The earlier transfer stayed at £3.00 reversed of £4.00, in three reversals. The dispute-fee rows stayed at two, £40.00. No second transfer was created. |
+| Retry after the idempotency key expires | PASS for the decision, no new movement | A finished reversal is reused from the transfer itself. A request for £2.50 more, when only £1.00 remains, is refused before Stripe is called. The reversal count stayed at three. |
+| Reversal refused for insufficient balance | NOT VERIFIED | Stripe did not return `balance_insufficient`. |
+| £26.00 payout | NOT VERIFIED | The seller balance is still £0.00 available and £26.00 pending. It was not paid. An instant payout was not used. It was not yet 16 December 2026 at 00:00 UTC. |
+| Signed-in finance report | PASS for the report, the visible page did not finish | The finance API, called with a local administrator session, returned HTTP 200. Seller debt £40.00, confirmed reversals £23.35, pending recovery £0.00, reserved funds £1.50, seller funds still pending £26.00, books read from Stripe, Stripe test balance −£39.13 available and −£26.64 pending, risk controls off, minimum order off, and the direct-charge study present. The embedded browser stayed on “Checking login…” and the figures were not seen on the screen. |
+| Failed payout | NOT VERIFIED | A failing bank was not added. The existing test bank was not changed. |
+| Order, dispatch, refund, and payout email | NOT VERIFIED | No Resend key is configured. No message was sent. |
+| Automated checks, types, and the build | PASS | The check suite ended `ALL_CHECKS_PASSED`. `tsc --noEmit` passed, including a second run after the build. `next build` completed on Next.js 15.5.29 and generated 56 pages. The build was not deployed. |
+
+The £200.00 budget is a planning limit, and the switch that would enforce it is off. The exposure calculated from the current parcels and the £40.00 debt is £467.02. The £1.50 reserve is already inside that reading and is not added again. The platform available balance of −£39.13 and pending balance of −£26.64 are Stripe’s own balances. They already include the dispute debits and the £1.50 reserve, and the report shows them separately.
+
+If the controls were on, a new order would be refused while that exposure stays above £200.00, and it would also be refused when Stripe cannot be read. The most the budget allows is £200.00 of exposure, and only while the running total stays inside it. One £20.00 dispute fee is inside the budget. Three dispute fees plus three failed £50.00 reversals are £210.00 and outside it. Two dispute fees plus two failed £500.00 reversals are £1,040.00 and outside it. Refunds and payments that are already processing do not pass through this check.
+
+Direct charges, where Stripe would be responsible for an unrecoverable negative balance on a connected account, stay a separate study. Stripe’s guidance says that responsibility is set when the account is given its merchant configuration and cannot be changed afterwards. One direct charge cannot pay two sellers. The shop’s commission is still taken by transferring less, not by an application fee. Direct charges are not enabled. No seller’s liability, commission, postage, refund, or payout timing is changed. A solicitor still needs to confirm who owes the buyer if Stripe, rather than the shop, carries the connected account’s loss.
+
+Commercial launch is not ready. These checks were local. Approval is still required before a commit, a push, or a deploy. The £26.00 sandbox payout should wait until it is available on 16 December, and it should not be an instant payout.
+
+## Deployment checks and direct-charge proposal, 15 December 2026
+
+This continues the section above. It does not replace it. Nothing was committed, pushed, or deployed. Production Stripe settings were not changed. The risk-control switch and the minimum order stayed off. No service was purchased. The live account was not selected. The £26.00 was not paid, and an instant payout was not used.
+
+| Check | Result | What was measured |
+| --- | --- | --- |
+| Production database | NOT VERIFIED | The signed-in Vercel account can see the project, and Vercel withheld the production database password. The password was not guessed and no production SQL was run. The isolated database still has risk controls off, the minimum order off, and a £200.00 budget. |
+| Administrator finance page | Code fixed, screen NOT VERIFIED | The page no longer waits on the browser’s account lookup. It reads the stored local session, asks the server whether that session is an administrator, and then shows the page while the report loads. A signed-in call returned HTTP 200 with the same sandbox figures as the section above: seller debt £40.00, confirmed reversals £23.35, pending recovery £0.00, reserved funds £1.50, seller funds pending £26.00, books confirmed, Stripe test balance −£39.13 available and −£26.64 pending, controls off, minimum order off, exposure £467.02. The embedded browser still showed “Checking login…” because its page script did not start. The figures were not seen on the screen. |
+| £26.00 payout | NOT VERIFIED | Rechecked before 16 December 2026 at 00:00 UTC. Available was £0.00 and pending was £26.00. The instant balance was also £26.00. It was not paid. |
+| Insufficient reversal and failed payout | NOT VERIFIED | Stripe did not return an insufficient-balance refusal. A failing bank was not added. The existing test bank was not changed. |
+| Order emails | NOT VERIFIED | The local mailbox page answered and its mail port did not. Order mail uses Resend. No production mail key was used, and no order email was sent. |
+| Automated checks | PASS | The check suite ended `ALL_CHECKS_PASSED` after the page change. |
+
+Direct charges were prepared as a sandbox study only. The live seller setup was not changed. It still has the shop pay Stripe’s fee and still leaves a connected account’s losses with the shop. Checkout and seller onboarding do not use the study. Two new sandbox accounts were created for the study. Neither can take a payment yet, and neither is an existing seller.
+
+Stripe’s own answers, all with `livemode` false:
+
+- Creating an Accounts v2 account with Stripe collecting its card fee from the seller, and with Stripe carrying eligible connected-account losses, was accepted. Read back, both responsibilities were Stripe. Charges and payouts were disabled because onboarding is not finished.
+- Changing the loss responsibility after it had been set was refused. Stripe said it cannot be changed through the API once it has been set.
+- A customer-only account with a dashboard and those responsibilities was refused. Stripe said the dashboard can be set only when the account is a merchant, or a recipient that can receive transfers.
+- An account where the shop still pays Stripe’s fee, while Stripe carries the losses, was also accepted. That is not the arrangement being proposed, because the shop would still pay the card fee.
+- A £5.00 direct charge was refused. Stripe said the account cannot currently make charges until the card-payments requirements are satisfied. No charge succeeded, so no refund was needed. A hosted onboarding link was issued and was not opened.
+- One payment has one destination. Sending two destinations did not create two transfers. Stripe answered with one destination and then refused it, because that account cannot receive transfers.
+- A manual payout schedule was accepted on the new study account only. Existing sellers were not changed. The study account still cannot be paid until onboarding is finished.
+- The £150.00 commission cap was checked in code, without a charge. Two sellers at £5,000.00 each produce £150.00 of commission, split £75.00 and £75.00. One seller uses the same 3.5% calculation as today, including the cap.
+
+Today the shop takes one card payment and later sends each seller their share. The shop keeps the commission by sending less. The shop holds that share until an hour after receipt, 14 days after delivery, or shop approval above £500.00. The shop carries a connected account’s negative balance. Stripe’s published guidance says destination charges, and separate charges and transfers, bill Stripe’s fee to the platform, and that Stripe recommends the platform keep the loss for those two methods. Direct charges can bill Stripe’s fee to the seller and can place eligible connected-account losses on Stripe, but only on a new account. An existing account cannot be switched. A basket with two sellers needs two charges. If the second charge fails, the first has already been taken and the shop would have to refund it. The shop’s own platform balance remains the shop’s responsibility. A solicitor still has to confirm who owes the buyer a refund if Stripe, rather than the shop, carries the connected-account loss.
+
+The safest arrangement that can be operated now is the current one. It is already built, the £150.00 cap is preserved, the shop controls when a seller is paid, and the sandbox measurements in the sections above belong to it. Direct charges are the arrangement that can move eligible connected-account losses, and Stripe’s card fee, off the shop. Stripe has confirmed the account settings that do that. They are not ready to switch on until a sandbox seller completes onboarding, a direct charge succeeds, the commission arrives as an application fee, a refund and a chargeback are measured, and a failed second seller charge is shown to refund the first. That work is not approved and was not done. No seller liability, commission, postage, refund, or payout timing on the live path was changed.
+
+Commercial launch is not ready. These checks were local. Approval is still required before a commit, a push, a deploy, or a move to direct charges. The £26.00 sandbox payout should wait until it is available on 16 December, and it should not be an instant payout.
+
+## Sandbox direct-charge proof and the decision to keep the current system, 15 December 2026
+
+This continues the section above. It does not replace it. The production payment model was not switched. Production Stripe settings were not changed. The risk-control switch and the minimum order stayed off. Nothing was purchased. Nothing was committed, pushed, or deployed. The live account was not selected.
+
+The sandbox session expired during this work. Stripe answered that the OAuth token had expired. A new login was not started. Stripe calls after that point were stopped.
+
+| Check | Result | What was measured |
+| --- | --- | --- |
+| Production database | NOT VERIFIED | Vercel withheld the production database password. The Supabase command-line tool has no access token. The password was not guessed and no production SQL was run. The isolated database still has risk controls off, the minimum order off, and a £200.00 budget. |
+| Administrator finance page | PASS | The local development policy had blocked the script compiler, so the page never started and stayed on “Checking login…”. The live policy does not allow that exception. After the local exception, a browser showed the report: 6 payments, £48.80 paid, commission £1.52, 3 refunded parcels, unrecovered card fees £1.24, 2 open chargebacks, seller debt £40.00, confirmed reversals £23.35, and pending recovery £0.00. Reserved funds, seller funds still pending, the reversal ledger, and the Stripe balance were shown as not confirmed, because the sandbox token had expired. An earlier read the same evening, before it expired, showed reserved funds £1.50, seller funds pending £26.00, and a test balance of −£39.13 available and −£26.64 pending. |
+| £26.00 payout | NOT VERIFIED | The last successful read was £0.00 available and £26.00 pending, available from 16 December 2026 at 00:00 UTC. It was not paid. The session expired before that time. An instant payout was not used. |
+| Failed payout and insufficient reversal | NOT VERIFIED | A failing bank was not added to an existing seller. Stripe did not return an insufficient-balance reversal. |
+
+The two new sandbox accounts still cannot take a payment. The account where Stripe collects the card fee and carries eligible connected-account losses still has those responsibilities. Its payout interval is manual. Charges and payouts are disabled. Stripe is still checking the test identity. The bank account and the terms of service remain due from the account holder.
+
+Stripe refused two shortcuts. The platform cannot accept the terms for an account whose requirements Stripe collects. Stripe’s message was that acceptance on behalf of the account is not allowed. The platform also cannot add a person or a bank on that account: the endpoint is not permitted. Stripe’s written guidance says API onboarding for this risk model is a private preview, and that hosted or embedded onboarding is the supported path. The hosted test form accepted the test phone number and the test code, and it reached the payout step, which offered a test bank account in pounds sterling. The form is inside a Stripe frame and was not finished. A second browser was stopped by a check, and that link then returned to its refresh address.
+
+The other sandbox account, where the shop would still pay Stripe’s fee while Stripe carries the losses, accepted a test person and a test bank. Only the terms of service remain. That account is not the arrangement under test, because the shop would still pay the card fee.
+
+No direct charge, application fee, refund, won dispute, lost dispute, or failed second-seller payment was created. The £150.00 cap was checked in code only. Two sellers at £2,500.00 each produce £150.00 of commission, split £75.00 and £75.00.
+
+Stripe’s own pages, read on 15 December 2026, are the written clarification. There is no separate support letter.
+
+- Direct charges are compatible with Stripe carrying connected-account losses. Separate charges and transfers are not. Destination charges that name the connected account as the merchant are a private preview.
+- When Stripe is the losses collector, Stripe assumes unrecoverable negative balances on the connected account. The platform remains responsible for its own balance. Those responsibilities cannot be changed after they are set. The API returned that second limit as well.
+- When Stripe is the fees collector, Stripe takes its processing fee from the connected account, and the application fee should be only the shop’s fee. The dispute fee is charged to the connected account. Stripe does not automatically return the application fee if the charge is disputed.
+- A manual payout schedule holds funds until the platform pays them out. For the United Kingdom that hold is limited to 90 days. Stripe says it does not provide escrow. A fixed settlement delay can be edited when the platform owns the loss. That is the current system. The study account was read with a manual interval and a 7-day delay. That is not the shop’s rule of one hour after receipt, 14 days after delivery, or approval above £500.00.
+- An Express account holder manages their own bank account. The platform can set the payout schedule and create a manual payout. Under this risk model Stripe can also pause payouts, hold a reserve, or close the account.
+- Stripe includes this risk model at no extra cost on listed pricing. Negotiated pricing can add a fee. This shop’s pricing arrangement was not confirmed, so an extra fee is not ruled out.
+- A solicitor still has to confirm who owes the buyer a refund if Stripe, rather than the shop, carries the connected-account loss.
+
+The current separate-charge-and-transfer system stays in production. It is the arrangement whose charges, reversals, dispute fees, and payout hold have been measured. Direct charges can move the card fee and eligible connected-account losses off the shop, and Stripe has confirmed the account settings and the limits above. They are not ready to adopt. A later sandbox session would need to finish onboarding, take a charge, receive the 3.5% application fee, measure a refund and a won and a lost dispute, refund a successful charge when a second seller’s charge fails, and show that the seller is not paid before the delivery rule. That work stopped because the sandbox token expired.
+
+Commercial launch is not ready. Approval is still required before a commit, a push, a deploy, a new sandbox login, or a move to direct charges. The £26.00 sandbox payout should wait until it is available on 16 December, and it should not be an instant payout.
+
+## Measured direct charges and the production schema, 15 December 2026
+
+This continues the section above. It does not replace it. The approved sandbox login restored the existing sandbox. The live account was not selected. Production Stripe settings were not changed. The risk-control switch and the minimum order stayed off. No service was purchased. Checkout and seller onboarding still do not use the direct-charge study. Nothing was pushed or deployed.
+
+| Check | Result | What was measured |
+| --- | --- | --- |
+| Hosted onboarding | PASS | The new seller, with Stripe collecting the card fee and carrying eligible connected-account losses, finished the hosted form. Charges and payouts are enabled, card payments are active, and no requirements remain. The payout interval is manual and the delay is 7 days. |
+| Direct charge and application fee | PASS | A £10.00 charge succeeded in test mode. The connected account’s balance transaction split the £0.87 fee into the shop’s £0.35 application fee and Stripe’s £0.52 fee. The seller’s net was £9.13. The platform received the £0.35. |
+| Refund | PASS | The £10.00 refund succeeded. Its balance transaction was −£10.00 with a £0.00 fee. The application fee still shows £0.00 refunded, and the £0.52 Stripe fee was not returned. |
+| Won and lost disputes | PASS | One dispute closed won, reason fraudulent. One closed lost, reason product not received. Each opening movement on the connected account was −£10.00 plus a £20.00 fee, a net of −£30.00. The won dispute later credited £10.00 and did not credit the £20.00 fee. The connected account is −£60.00 available and £27.39 pending. |
+| Platform fee for contesting | PASS | After those movements the platform available balance was still −£39.13. A later platform entry of −£20.00 is described as a card dispute countered fee for 15 December 2026. The platform available balance is now −£59.13. Pending is −£25.59. That is £1.05 less negative than the earlier −£26.64 because three £0.35 application fees stayed with the platform. |
+| Stripe absorbing the seller’s loss | NOT VERIFIED | The loss responsibility reads as Stripe. The platform was not debited for the connected account’s −£60.00, and that negative balance is still on the connected account. Stripe has not cleared it. |
+| Payout hold on the new account | Measured on that account only | A £1.00 standard payout was refused because the card balance was too low. An instant payout was not used. Lengthening the settlement delay after activation was refused. The interval stayed manual and the delay stayed 7 days. That is not the shop’s rule of one hour after receipt, 14 days after delivery, or approval above £500.00. |
+| £26.00 payout | NOT VERIFIED | Rechecked at 22:09 UTC. Available was £0.00 and pending was £26.00, available from 16 December 2026 at 00:00 UTC. It was not paid. The sandbox session expires at 10:56 PM, before the funds are available. |
+| Existing seller’s failed payout and an insufficient reversal | NOT VERIFIED | The existing test bank was not changed. The £1.00 refusal above belongs to the new account. |
+| Production database | PASS, read only | The signed-in database console answered select queries only. The protection tables, columns, and both functions are present. The stored row has risk controls off, the minimum order off, a £200.00 budget, a £5.00 minimum, seller limits of £50.00, £100.00, £250.00, £500.00 and £2,500.00, a warning at 75%, and a review at 90%. Nothing was updated. |
+| Finance screen | PASS | The screen showed seller debt £40.00, confirmed reversals £23.35, pending recovery £0.00, reserved funds £1.50, and £26.00 still pending with the seller. Controls are off. Exposure is £467.02, made of £427.02 of parcels and £40.00 of seller debt. The Stripe test line updated from −£39.13 to −£59.13 available, with −£25.59 pending, after the countered fee. The study account’s −£60.00 is not inside the £467.02. |
+
+A direct charge bills Stripe’s £0.52 fee and the shop’s £0.35 commission to the seller at the moment of payment. The current system takes one payment and later sends each seller their share, and the shop pays Stripe’s fee. On this test the seller also carried both £20.00 dispute fees, including the dispute that was won. The shop was then charged a further £20.00 for contesting one. The negative £60.00 remained on the seller, so Stripe has not been shown to take that loss. A manual payout can hold the seller’s funds, and Stripe refused to lengthen that hold after the account was active. The shop’s delivery rule is still enforced by not paying the seller, not by a Stripe delay. A basket with two sellers was not charged, and the £150.00 cap was not charged. A solicitor still has to confirm who owes the buyer a refund if Stripe carries the seller’s loss.
+
+The current separate-charge-and-transfer system stays. The direct-charge study remains separate from checkout and from seller onboarding. The local commit contains the verified financial-protection fixes and these audits. It does not contain the study. It was not pushed or deployed.
+
+The £26.00 payout is still waiting for 16 December 2026 at 00:00 UTC, and the present sandbox session will have expired by then. The existing seller’s failed payout, an insufficient-balance reversal, and a failed second charge in a two-seller basket were not run. Approval is required before a push or a deploy.

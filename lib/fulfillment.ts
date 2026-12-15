@@ -9,7 +9,8 @@ import { gbp, saleCondition } from "@/lib/catalog";
 import { saleFacts } from "@/lib/price-history";
 import { bundleSize, deliveryMoment, lookupTracking, parcelQuote } from "@/lib/shipping";
 import { supabaseAdmin } from "@/lib/supabase";
-import { debtDeduction, firstPaidAt, parcelRefundPence, payoutAlreadyRecorded, postingDeadlineDue, postingStart, refundIdempotencyKey, reinstateIdempotencyKey, reversalIdempotencyKey, reversalResult, sellerDebtMarker, stripePaidAt, transferIdempotencyKey } from "@/lib/payment-guards";
+import { reversalBooks, type ReversalRefund } from "@/lib/exposure";
+import { chargebackNote, debtDeduction, firstPaidAt, liveTransferId, parcelRefundPence, payoutAlreadyRecorded, postingDeadlineDue, postingStart, preservedLedger, refundIdempotencyKey, reinstateIdempotencyKey, reversalAlreadyRecorded, reversalIdempotencyKey, reversalResult, sellerDebtMarker, stripePaidAt, transferAlreadyRecorded, transferIdempotencyKey, withLedgerTag } from "@/lib/payment-guards";
 import { stripeClient } from "@/lib/stripe";
 import { offerStorageMissing } from "@/lib/offers";
 
@@ -278,7 +279,7 @@ export async function paySeller(shipmentId: string) {
   }
   await applyStripeFee(shipment.order_id);
 
-  const { data: current, error: reloadError } = await db.from("shipments").select("id,seller_id,seller_key,proceeds_pence,stripe_fee_pence,refunded_at,hold_at,hold_kind,transfer_id,released_at").eq("id", shipmentId).maybeSingle();
+  const { data: current, error: reloadError } = await db.from("shipments").select("id,seller_id,seller_key,proceeds_pence,stripe_fee_pence,refunded_at,hold_at,hold_kind,transfer_id,released_at,payout_error").eq("id", shipmentId).maybeSingle();
   if (reloadError || !current) throw new Error(reloadError?.message || "Shipment not found.");
   if (payoutAlreadyRecorded(current) || current.seller_key === "shop") return;
   if (current.hold_at) {
@@ -339,7 +340,10 @@ export async function paySeller(shipmentId: string) {
     return;
   }
 
-  const transfer = await stripeClient().transfers.create({
+  const existingTransfer = await recordedTransfer(account.stripe_account_id, current.id);
+  const transfer = existingTransfer
+    ? await stripeClient().transfers.retrieve(existingTransfer)
+    : await stripeClient().transfers.create({
     amount: payout,
     currency: "gbp",
     destination: account.stripe_account_id,
@@ -350,7 +354,7 @@ export async function paySeller(shipmentId: string) {
   const { data: paid } = await db.from("shipments").update({
     transfer_id: transfer.id,
     released_at: new Date().toISOString(),
-    payout_error: taken > 0 ? `${gbp(taken)} of this payout repaid an earlier refund or chargeback.` : null
+    payout_error: [taken > 0 ? `${gbp(taken)} of this payout repaid an earlier refund or chargeback.` : null, preservedLedger(current.payout_error)].filter(Boolean).join(" ") || null
   }).eq("id", current.id).is("transfer_id", null).select("id").maybeSingle();
   if (!paid) return;
   if (taken > 0) {
@@ -369,14 +373,43 @@ export async function paySeller(shipmentId: string) {
 
 async function reverseSellerTransfer(transferId: string, shipmentId: string, amount: number) {
   if (!transferId.startsWith("tr_") || amount <= 0) return "skipped" as const;
+  const stripe = stripeClient();
+  const transfer = await stripe.transfers.retrieve(transferId);
+  const reversals = await stripe.transfers.listReversals(transferId, { limit: 10 });
+  const sameRequestFound = (reversals.data ?? []).some((reversal) => reversal.amount === amount && (!reversal.metadata?.shipment_id || reversal.metadata.shipment_id === shipmentId));
+  if (!sameRequestFound && reversals.has_more) throw new Error("Stripe's reversal balance transactions could not be read.");
+  const decision = reversalAlreadyRecorded({
+    requestedPence: amount,
+    transferAmountPence: transfer.amount,
+    amountReversedPence: transfer.amount_reversed ?? 0,
+    sameRequestFound
+  });
+  if (decision === "reuse") return "reversed" as const;
+  if (decision === "unknown") throw new Error("Stripe's reversal balance transactions could not be read.");
+  if (decision === "exceeds") {
+    const remaining = ((transfer.amount - (transfer.amount_reversed ?? 0)) / 100).toFixed(2);
+    const requested = (amount / 100).toFixed(2);
+    throw new Error(`This transfer only has (£${remaining}) remaining to reverse. We cannot reverse (£${requested}).`);
+  }
   try {
-    await stripeClient().transfers.createReversal(transferId, { amount }, { idempotencyKey: reversalIdempotencyKey(shipmentId, amount) });
+    await stripe.transfers.createReversal(transferId, {
+      amount,
+      metadata: { shipment_id: shipmentId }
+    }, { idempotencyKey: reversalIdempotencyKey(shipmentId, amount) });
     return "reversed" as const;
   } catch (error) {
     const result = reversalResult(error instanceof Error ? error.message : "");
     if (result === "reversed" || result === "short") return result;
     throw error;
   }
+}
+
+async function recordedTransfer(destination: string, shipmentId: string) {
+  const listed = await stripeClient().transfers.list({ destination, limit: 100 });
+  const existing = listed.data.find((transfer) => transfer.metadata?.shipment_id === shipmentId)?.id ?? null;
+  if (transferAlreadyRecorded(existing) === "reuse") return existing;
+  if (listed.has_more) throw new Error("The existing payout could not be confirmed, so another one was not sent.");
+  return null;
 }
 
 const DISPUTE_FEE_TEXT = "Stripe's chargeback fee comes off the next payout.";
@@ -402,7 +435,11 @@ async function rememberUncollected(transferId: string, shipmentId: string, amoun
   const db = supabaseAdmin();
   const { data: shipment } = await db.from("shipments").select("seller_id,payout_error").eq("id", shipmentId).maybeSingle();
   const marker = sellerDebtMarker(shipmentId, amount);
-  if (shipment?.payout_error?.includes(marker)) return;
+  if (!shipment?.payout_error?.includes(marker)) {
+    await db.from("shipments").update({
+      payout_error: replaceFeeNote(`${marker} Stripe could not take this payout back. It comes off the next payout.`, shipmentId, recordedFee(shipment?.payout_error, shipmentId))
+    }).eq("id", shipmentId);
+  }
   const transfer = await stripeClient().transfers.retrieve(transferId);
   const accountId = typeof transfer.destination === "string" ? transfer.destination : transfer.destination?.id;
   if (!accountId) throw new Error("The seller payout account is missing.");
@@ -417,11 +454,9 @@ async function rememberUncollected(transferId: string, shipmentId: string, amoun
       note: "Stripe could not reverse this transfer. It stays on the seller account."
     });
   } else {
-    await setSellerOwedPence(accountId, (await sellerOwedPence(accountId)) + amount);
+    const owed = await sellerOwedPence(accountId);
+    await setSellerOwedPence(accountId, owed + amount);
   }
-  await db.from("shipments").update({
-    payout_error: replaceFeeNote(`${marker} Stripe could not take this payout back. It comes off the next payout.`, shipmentId, recordedFee(shipment?.payout_error, shipmentId))
-  }).eq("id", shipmentId);
 }
 
 async function shipmentsForCharge(chargeId: string) {
@@ -483,30 +518,123 @@ export async function syncDisputeFee(chargeId: string, disputeId: string) {
   }
 }
 
-/** Stop a payout that has not been sent once the card payment is charged back. */
+const CHARGEBACK_REASON = "The card payment was charged back.";
+
+/** Mark every parcel on the charge, including one whose transfer has already been sent. The transfer id stays. */
 export async function holdChargeback(chargeId: string) {
   const db = supabaseAdmin();
   const { data: order } = await db.from("orders").select("id").eq("charge_id", chargeId).maybeSingle();
   if (!order) return;
-  const { error } = await db.from("shipments").update({
-    hold_at: new Date().toISOString(),
-    hold_kind: "chargeback",
-    hold_reason: "The card payment was charged back.",
-    payout_error: "The card payment was charged back. The seller is not paid for this parcel."
-  }).eq("order_id", order.id).is("refunded_at", null).is("transfer_id", null).is("hold_at", null);
+  const { data: shipments, error } = await db.from("shipments").select("id,hold_at,hold_kind,transfer_id,payout_error").eq("order_id", order.id).is("refunded_at", null);
   if (error) throw new Error(error.message);
+  for (const shipment of shipments ?? []) {
+    if (shipment.hold_kind === "chargeback") continue;
+    const { error: updateError } = await db.from("shipments").update({
+      hold_at: shipment.hold_at ?? new Date().toISOString(),
+      hold_kind: "chargeback",
+      hold_reason: CHARGEBACK_REASON,
+      payout_error: chargebackNote(shipment.payout_error)
+    }).eq("id", shipment.id).is("refunded_at", null);
+    if (updateError) throw new Error(updateError.message);
+  }
+}
+
+function taggedBooks(note: string | null, shipmentId: string, books: { recoveredPence: number; pendingPence: number; reservedPence: number; unrecoveredPence: number }) {
+  let next = withLedgerTag(note, "ledger", shipmentId, 1);
+  next = withLedgerTag(next, "recovered", shipmentId, books.recoveredPence);
+  next = withLedgerTag(next, "pending", shipmentId, books.pendingPence);
+  next = withLedgerTag(next, "reserved", shipmentId, books.reservedPence);
+  return withLedgerTag(next, "unrecovered", shipmentId, books.unrecoveredPence);
+}
+
+/** Read the transfer after Stripe replies. A missing balance transaction leaves the result unknown. */
+async function booksForTransfer(transferId: string, requested: number) {
+  const stripe = stripeClient();
+  const transfer = await stripe.transfers.retrieve(transferId);
+  const amountReversed = typeof transfer.amount_reversed === "number" ? transfer.amount_reversed : null;
+  const transferTransaction = typeof transfer.balance_transaction === "string" ? transfer.balance_transaction : transfer.balance_transaction?.id;
+  if (!transferTransaction || amountReversed == null) return null;
+  const transferBalance = await stripe.balanceTransactions.retrieve(transferTransaction);
+  const transferStatus = transferBalance.status === "pending" || transferBalance.status === "available" ? transferBalance.status : null;
+  const reversals = await stripe.transfers.listReversals(transferId, { limit: 10 });
+  const reserveList = await stripe.balanceTransactions.list({ limit: 100 });
+  if (reserveList.has_more) return null;
+  const unusedReserves = reserveList.data.filter((row) => row.currency === "gbp" && row.reporting_category === "connect_reserved_funds");
+  const refunds: ReversalRefund[] = [];
+  for (const reversal of reversals.data ?? []) {
+    const balanceId = typeof reversal.balance_transaction === "string" ? reversal.balance_transaction : reversal.balance_transaction?.id;
+    if (!balanceId || !Number.isInteger(reversal.amount)) return null;
+    const balance = await stripe.balanceTransactions.retrieve(balanceId);
+    if (balance.status !== "pending" && balance.status !== "available") return null;
+    const matchIndex = unusedReserves.findIndex((row) => row.amount === -reversal.amount && Math.abs((row.created ?? 0) - (reversal.created ?? 0)) <= 180);
+    const match = matchIndex >= 0 ? unusedReserves.splice(matchIndex, 1)[0] : undefined;
+    refunds.push({
+      amountPence: reversal.amount,
+      status: balance.status,
+      reservedPence: match ? reversal.amount : 0
+    });
+  }
+  const books = reversalBooks({
+    requestedPence: requested,
+    amountReversedPence: amountReversed,
+    transferStatus,
+    refunds
+  });
+  if (!books.known || books.recoveredPence == null || books.pendingPence == null || books.reservedPence == null || books.unrecoveredPence == null) return null;
+  return {
+    complete: books.complete,
+    recoveredPence: books.recoveredPence,
+    pendingPence: books.pendingPence,
+    reservedPence: books.reservedPence,
+    unrecoveredPence: books.unrecoveredPence
+  };
+}
+
+/** Read reversal balance transactions and store them. It does not create a transfer, reversal, or refund. */
+export async function reconcileReversalBooks() {
+  const db = supabaseAdmin();
+  const { data, error } = await db.from("shipments").select("id,transfer_id,payout_error").not("transfer_id", "is", null);
+  if (error) return { confirmed: false as const, updated: 0 };
+  let updated = 0;
+  for (const shipment of data ?? []) {
+    if (!shipment.transfer_id?.startsWith("tr_")) continue;
+    try {
+      const transfer = await stripeClient().transfers.retrieve(shipment.transfer_id);
+      if (transfer.livemode) return { confirmed: false as const, updated };
+      const books = await booksForTransfer(shipment.transfer_id, transfer.amount);
+      if (!books) return { confirmed: false as const, updated };
+      const { error: updateError } = await db.from("shipments").update({
+        payout_error: taggedBooks(shipment.payout_error, shipment.id, books)
+      }).eq("id", shipment.id);
+      if (updateError) return { confirmed: false as const, updated };
+      updated += 1;
+    } catch {
+      return { confirmed: false as const, updated };
+    }
+  }
+  return { confirmed: true as const, updated };
 }
 
 /** Stripe has taken the chargeback from the shop. Pull the seller's payout back, or record it against their next payout. */
 export async function recoverPaidSellers(chargeId: string, disputePence?: number) {
   let remaining = disputePence && disputePence > 0 ? disputePence : Number.POSITIVE_INFINITY;
+  const db = supabaseAdmin();
   for (const shipment of await shipmentsForCharge(chargeId)) {
-    if (!shipment.transfer_id?.startsWith("tr_") || shipment.seller_key === "shop" || shipment.proceeds_pence <= 0) continue;
+    const transferId = liveTransferId(shipment.transfer_id, shipment.payout_error, shipment.id);
+    if (!transferId || shipment.seller_key === "shop" || shipment.proceeds_pence <= 0) continue;
     const amount = Math.min(shipment.proceeds_pence, remaining);
     if (amount <= 0) continue;
-    const result = await reverseSellerTransfer(shipment.transfer_id, shipment.id, amount);
-    if (result === "short") await rememberUncollected(shipment.transfer_id, shipment.id, amount);
-    if (result === "reversed" || result === "short") remaining -= amount;
+    const result = await reverseSellerTransfer(transferId, shipment.id, amount);
+    if (result === "short") await rememberUncollected(transferId, shipment.id, amount);
+    const { data: fresh } = await db.from("shipments").select("payout_error").eq("id", shipment.id).maybeSingle();
+    const books = await booksForTransfer(transferId, amount);
+    if (!books) throw new Error("Stripe's reversal balance transactions could not be read.");
+    const { error } = await db.from("shipments").update({
+      payout_error: taggedBooks(chargebackNote(fresh?.payout_error ?? shipment.payout_error), shipment.id, books)
+    }).eq("id", shipment.id);
+    if (error) throw new Error(error.message);
+    const confirmed = (books.recoveredPence ?? 0) + (books.pendingPence ?? 0) + (books.reservedPence ?? 0);
+    if (result === "reversed" || result === "short") remaining -= Math.min(amount, confirmed);
   }
 }
 
@@ -516,6 +644,8 @@ export async function repayChargeback(chargeId: string, disputeId: string) {
   for (const shipment of await shipmentsForCharge(chargeId)) {
     if (shipment.seller_key === "shop") continue;
     const feeKept = disputeFeeNote(shipment.id, recordedFee(shipment.payout_error, shipment.id));
+    const ledgerOnly = preservedLedger(shipment.payout_error)?.replace(/fee:[0-9a-f-]+:\d+/gi, "").replace(/\s+/g, " ").trim();
+    let note = [feeKept, ledgerOnly].filter(Boolean).join(" ") || null;
     const owedMatch = shipment.payout_error?.match(new RegExp(`owed:${shipment.id}:(\\d+)`));
     if (owedMatch && shipment.seller_id) {
       const { data: account } = await db.from("seller_payout_accounts").select("stripe_account_id").eq("user_id", shipment.seller_id).maybeSingle();
@@ -530,28 +660,34 @@ export async function repayChargeback(chargeId: string, disputeId: string) {
           note: "The chargeback repayment reduced the seller shortfall."
         });
       }
-      await db.from("shipments").update({ payout_error: feeKept }).eq("id", shipment.id);
+      note = note?.replace(new RegExp(`\\s*owed:${shipment.id}:\\d+`, "g"), "").trim() || null;
+      await db.from("shipments").update({ payout_error: note }).eq("id", shipment.id);
     }
-    if (shipment.transfer_id?.startsWith("tr_")) {
-      const transfer = await stripeClient().transfers.retrieve(shipment.transfer_id);
+    const originalTransfer = shipment.transfer_id?.startsWith("tr_") ? shipment.transfer_id : null;
+    if (originalTransfer && !shipment.payout_error?.includes(`reinstated:${shipment.id}:`)) {
+      const transfer = await stripeClient().transfers.retrieve(originalTransfer);
       const reversed = transfer.amount_reversed ?? 0;
       const destination = typeof transfer.destination === "string" ? transfer.destination : transfer.destination?.id;
       if (reversed > 0 && destination) {
-        const next = await stripeClient().transfers.create({
+        const listed = await stripeClient().transfers.list({ destination, limit: 100 });
+        const existing = listed.data.find((row) => row.metadata?.shipment_id === shipment.id && row.metadata?.dispute_id === disputeId);
+        if (!existing && listed.has_more) throw new Error("The existing repayment could not be confirmed, so another one was not sent.");
+        const next = existing ?? await stripeClient().transfers.create({
           amount: reversed,
           currency: "gbp",
           destination,
-          metadata: { shipment_id: shipment.id, dispute_id: disputeId }
+          metadata: { shipment_id: shipment.id, dispute_id: disputeId, original_transfer: originalTransfer }
         }, { idempotencyKey: reinstateIdempotencyKey(shipment.id, disputeId) });
-        await db.from("shipments").update({ transfer_id: next.id, payout_error: feeKept }).eq("id", shipment.id);
+        note = [note, `reinstated:${shipment.id}:${next.id}`].filter(Boolean).join(" ");
+        await db.from("shipments").update({ payout_error: note }).eq("id", shipment.id);
       }
     }
     await db.from("shipments").update({
       hold_at: null,
       hold_kind: null,
       hold_reason: null,
-      payout_error: feeKept
-    }).eq("id", shipment.id).eq("hold_kind", "chargeback").is("transfer_id", null);
+      payout_error: note
+    }).eq("id", shipment.id).eq("hold_kind", "chargeback");
   }
 }
 
@@ -593,13 +729,13 @@ export async function noteDeliveries() {
 
 export async function refundShipment(shipmentId: string) {
   const db = supabaseAdmin();
-  const { data: shipment, error } = await db.from("shipments").select("id,seller_key,proceeds_pence,commission_pence,stripe_fee_pence,transfer_id,refunded_at,hold_at,order_id").eq("id", shipmentId).maybeSingle();
+  const { data: shipment, error } = await db.from("shipments").select("id,seller_key,proceeds_pence,commission_pence,stripe_fee_pence,transfer_id,payout_error,refunded_at,hold_at,order_id").eq("id", shipmentId).maybeSingle();
   if (error || !shipment) throw new Error(error?.message || "Unknown parcel.");
   if (shipment.refunded_at) return;
   if (!shipment.hold_at && !shipment.transfer_id) throw new Error("The buyer has not asked for a refund or opened a dispute.");
   await applyStripeFee(shipment.order_id);
 
-  const { data: current, error: reloadError } = await db.from("shipments").select("id,seller_key,proceeds_pence,commission_pence,stripe_fee_pence,transfer_id,refunded_at,order_id").eq("id", shipmentId).maybeSingle();
+  const { data: current, error: reloadError } = await db.from("shipments").select("id,seller_key,proceeds_pence,commission_pence,stripe_fee_pence,transfer_id,payout_error,refunded_at,order_id").eq("id", shipmentId).maybeSingle();
   if (reloadError || !current) throw new Error(reloadError?.message || "Unknown parcel.");
   if (current.refunded_at) return;
   const gross = parcelRefundPence(current);
@@ -608,11 +744,24 @@ export async function refundShipment(shipmentId: string) {
   const { data: order } = await db.from("orders").select("charge_id").eq("id", current.order_id).maybeSingle();
   if (!order?.charge_id) throw new Error("The card payment is not ready to refund.");
   const stripe = stripeClient();
-  if (current.transfer_id && current.seller_key !== "shop" && current.proceeds_pence > 0) {
-    const result = await reverseSellerTransfer(current.transfer_id, current.id, current.proceeds_pence);
-    if (result === "short") await rememberUncollected(current.transfer_id, current.id, current.proceeds_pence);
+  const transferId = liveTransferId(current.transfer_id, current.payout_error, current.id);
+  let note = current.payout_error as string | null;
+  if (transferId && current.seller_key !== "shop" && current.proceeds_pence > 0) {
+    const result = await reverseSellerTransfer(transferId, current.id, current.proceeds_pence);
+    if (result === "short") {
+      try {
+        await rememberUncollected(transferId, current.id, current.proceeds_pence);
+      } catch {
+        // An unreadable seller balance must not stop the buyer's refund. The shortfall note is already stored.
+      }
+    }
+    const { data: fresh } = await db.from("shipments").select("payout_error").eq("id", current.id).maybeSingle();
+    note = fresh?.payout_error ?? note;
   }
-  const refund = await stripe.refunds.create({
+  const existingRefunds = await stripe.refunds.list({ charge: order.charge_id, limit: 100 });
+  const existingRefund = existingRefunds.data.find((refund) => refund.metadata?.shipment_id === current.id);
+  if (!existingRefund && existingRefunds.has_more) throw new Error("The existing refund could not be confirmed, so another one was not sent.");
+  const refund = existingRefund ?? await stripe.refunds.create({
     charge: order.charge_id,
     amount: gross,
     metadata: { shipment_id: current.id }
@@ -621,7 +770,7 @@ export async function refundShipment(shipmentId: string) {
     refunded_at: new Date().toISOString(),
     stripe_refund_id: refund.id,
     released_at: new Date().toISOString(),
-    payout_error: null
+    payout_error: preservedLedger(note)
   }).eq("id", current.id);
   if (saveError) throw new Error(saveError.message);
 }

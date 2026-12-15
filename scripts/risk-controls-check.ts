@@ -14,6 +14,8 @@ import {
   PROPOSED_RISK_SCHEDULE,
   PROPOSED_SELLER_TIERS,
   riskStress,
+  STRIPE_DIRECT_CHARGE_STUDY,
+  unconfirmedExposureBlocksNewOrder,
   sellerOrderLimit,
   settleConcurrentOrders,
   STRIPE_PRICING_FINDING,
@@ -135,13 +137,24 @@ const older = parcelTailPence({
   proceedsPence: 5000,
   stripeFeePence: 32
 });
-assert(paid > 5000 && failed === 0 && recordedFee === 0, "A failed reversal and a recorded dispute fee are not added twice.");
+const recoveredProceeds = parcelTailPence({
+  refunded: false,
+  paidOut: true,
+  openDispute: true,
+  reversalFailed: false,
+  withinWindow: true,
+  disputeFeeRecorded: true,
+  proceedsPence: 5000,
+  stripeFeePence: 32,
+  recoveredPence: 5000
+});
+assert(paid > 5000 && failed === 0 && recordedFee === 5032 && recoveredProceeds === 32, "A failed reversal is not added again. An open dispute after payout keeps unrecovered proceeds, and confirmed recovered proceeds are removed.");
 assert(older === 2000 && older < paid, "After 120 days one dispute fee remains. The window does not end liability, and the proceeds are not counted again.");
 const exposure = platformExposurePence([
   { refunded: false, paidOut: true, openDispute: true, reversalFailed: false, withinWindow: true, disputeFeeRecorded: false, proceedsPence: 5000, stripeFeePence: 32 },
   { refunded: true, paidOut: true, openDispute: false, reversalFailed: false, withinWindow: true, disputeFeeRecorded: false, proceedsPence: 5000, stripeFeePence: 32 }
 ], 2600);
-assert(exposure === 2000 + 2600, "An open dispute adds the fee, a refund adds nothing, and debt is added once.");
+assert(exposure === 5000 + 32 + 2000 + 2600, "An open dispute after payout keeps unrecovered proceeds, the card fee, and one dispute fee. A refund adds nothing and debt is added once.");
 const once = exposureTotal({ parcelPence: 2000, debtPence: 2600, reservationPence: 7290, acceptedOfferPence: 5290 });
 assert(once === 2000 + 2600 + 7290 + 5290, "Parcels, debt, reservations, and accepted offers are added once.");
 const reviewOrder = decideNewOrder({
@@ -184,6 +197,8 @@ const stress = riskStress();
 assert(stress[0].covered && !stress[1].covered && !stress[2].covered, "One dispute fits in £200. Three failed £50 reversals, and two failed £500 reversals, do not.");
 assert(debtSurvivesStripeReplacement(2600, 0) === 2600, "Replacing a Stripe account does not clear seller debt.");
 assert(STRIPE_PRICING_FINDING.decision.includes("No Stripe setting is changed."), "Stripe pricing is recorded as an investigation, not a change.");
+assert(unconfirmedExposureBlocksNewOrder(true, null) && !unconfirmedExposureBlocksNewOrder(false, null) && !unconfirmedExposureBlocksNewOrder(true, 0), "Only a new order is refused when the controls are on and the Stripe reading is missing.");
+assert(STRIPE_DIRECT_CHARGE_STUDY.decision.includes("not enabled"), "The direct-charge study does not enable direct charges.");
 assert(COMMISSION_RATE === 0.035 && COMMISSION_CAP_PENCE === 15000, "Commission stays 3.5%, capped at £150.");
 
 const checkout = readFileSync("app/api/checkout/route.ts", "utf8");

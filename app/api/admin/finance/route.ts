@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { shopFinance } from "@/lib/finance-report";
+import { reconcileReversalBooks } from "@/lib/fulfillment";
 import { combinedFeeScenario, dashboardLines, DEFAULT_MODEL, feeScenarios, HOSTING_ASSUMPTION, minimumComparison, pounds, PROPOSED_MINIMUM_ORDER_PENCE, recordedMoney, reserveStress, sensitivityModel, volumeModel } from "@/lib/loss-prevention";
 import { userFromRequest } from "@/lib/require-user";
 import { debtKindLabel } from "@/lib/seller-debt";
-import { budgetMark, normaliseSchedule, riskStress, STRIPE_PRICING_FINDING } from "@/lib/risk-controls";
+import { budgetMark, normaliseSchedule, riskStress, STRIPE_DIRECT_CHARGE_STUDY, STRIPE_PRICING_FINDING } from "@/lib/risk-controls";
 import { decideRiskReview, pendingRiskReviews, readRiskControls, riskSnapshot, writeRiskControls, writeSellerApproval } from "@/lib/risk-store";
 import { readMinimumOrder, sellerDebtReport, writeMinimumOrder } from "@/lib/shop-settings";
+import { readConnectedExposure } from "@/lib/stripe-balances";
 import { stripeClient } from "@/lib/stripe";
 import { supabaseAdmin } from "@/lib/supabase";
 
@@ -23,14 +25,22 @@ function gbpBalance(rows: { amount: number; currency: string }[] | null | undefi
 export async function GET(request: NextRequest) {
   if (!(await requireAdmin(request))) return NextResponse.json({ error: "Please sign in as the shop." }, { status: 401 });
   const db = supabaseAdmin();
-  const { data, error } = await db.from("shipments").select("refunded_at,stripe_fee_pence,commission_pence,payout_error,hold_kind");
+  const { data, error } = await db.from("shipments").select("id,refunded_at,stripe_fee_pence,commission_pence,proceeds_pence,transfer_id,payout_error,hold_kind");
   if (error) return NextResponse.json({ error: "The financial report could not be loaded." }, { status: 500 });
   const orders = await db.from("orders").select("status,stripe_fee_pence");
   if (orders.error) return NextResponse.json({ error: "The financial report could not be loaded." }, { status: 500 });
-  const shop = shopFinance(data ?? []);
+  let booksConfirmed = false;
+  try {
+    booksConfirmed = (await reconcileReversalBooks()).confirmed;
+  } catch {
+    booksConfirmed = false;
+  }
+  const connected = await readConnectedExposure();
+  const shop = shopFinance(data ?? [], connected ? { reservedPence: connected.reservedPence, negativeBalancePence: connected.negativeBalancePence } : null);
   const recorded = recordedMoney(orders.data ?? [], data ?? []);
   const debt = await sellerDebtReport();
-  recorded.outstandingDebtPence = Math.max(shop.outstandingDebtPence, debt.outstandingPence);
+  shop.outstandingDebtPence = Math.max(shop.outstandingDebtPence, debt.outstandingPence);
+  recorded.outstandingDebtPence = shop.outstandingDebtPence;
   recorded.recoveredDebtPence = debt.recoveredPence;
   const minimum = await readMinimumOrder();
   let stripe: { livemode: boolean; availablePence: number | null; pendingPence: number | null } | null = null;
@@ -49,6 +59,8 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     shop,
     stripe,
+    booksConfirmed,
+    sellerPendingPence: connected?.pendingFundsPence ?? null,
     minimum,
     lines: dashboardLines(recorded),
     comparison: minimumComparison().map((row) => ({
@@ -96,7 +108,7 @@ export async function GET(request: NextRequest) {
     risk: await (async () => {
       const snapshot = await riskSnapshot();
       const known = snapshot.exposurePence != null;
-      const mark = budgetMark(snapshot.exposurePence ?? 0, snapshot.schedule);
+      const mark = known ? budgetMark(snapshot.exposurePence ?? 0, snapshot.schedule) : null;
       return {
         enabled: snapshot.enabled,
         stored: snapshot.stored,
@@ -108,14 +120,15 @@ export async function GET(request: NextRequest) {
         older: snapshot.olderPence == null ? "Not available" : pounds(snapshot.olderPence),
         reservations: snapshot.reservationPence == null ? "Not available" : pounds(snapshot.reservationPence),
         acceptedOffers: snapshot.acceptedOfferPence == null ? "Not available" : pounds(snapshot.acceptedOfferPence),
-        reviewLine: pounds(mark.reviewPence),
-        warning: known ? (mark.warning ? "At or above the warning line." : "Below the warning line.") : "Exposure could not be calculated.",
-        review: known ? (mark.review ? "At or above the manual-review line. A new order waits for approval and the buyer is not charged." : "Below the manual-review line.") : "Exposure could not be calculated.",
+        reviewLine: mark ? pounds(mark.reviewPence) : "Not available",
+        warning: mark ? (mark.warning ? "At or above the warning line." : "Below the warning line.") : "Exposure could not be calculated.",
+        review: mark ? (mark.review ? "At or above the manual-review line. A new order waits for approval and the buyer is not charged." : "Below the manual-review line.") : "Exposure could not be calculated.",
         reviews: await pendingRiskReviews(),
         tiers: snapshot.schedule.tiers.map((tier) => tier.successfulOrders === 0 ? `New seller: ${pounds(tier.limitPence)}` : `${tier.successfulOrders} completed orders: ${pounds(tier.limitPence)}`),
         approved: pounds(snapshot.schedule.approvedLimitPence),
         stress: riskStress(snapshot.schedule).map((row) => `${row.name}: ${pounds(row.exposurePence)}. ${row.covered ? "Inside the risk budget." : "Outside the risk budget."}`),
-        stripe: `${STRIPE_PRICING_FINDING.handlesPricing} ${STRIPE_PRICING_FINDING.youHandlePricing} ${STRIPE_PRICING_FINDING.directCharges} ${STRIPE_PRICING_FINDING.currentShape} ${STRIPE_PRICING_FINDING.compatibility} ${STRIPE_PRICING_FINDING.decision}`
+        stripe: `${STRIPE_PRICING_FINDING.handlesPricing} ${STRIPE_PRICING_FINDING.youHandlePricing} ${STRIPE_PRICING_FINDING.directCharges} ${STRIPE_PRICING_FINDING.currentShape} ${STRIPE_PRICING_FINDING.compatibility} ${STRIPE_PRICING_FINDING.decision}`,
+        directChargeStudy: `${STRIPE_DIRECT_CHARGE_STUDY.liability} ${STRIPE_DIRECT_CHARGE_STUDY.reserves} ${STRIPE_DIRECT_CHARGE_STUDY.fees} ${STRIPE_DIRECT_CHARGE_STUDY.basket} ${STRIPE_DIRECT_CHARGE_STUDY.accounts} ${STRIPE_DIRECT_CHARGE_STUDY.decision}`
       };
     })(),
     assumptions: {
