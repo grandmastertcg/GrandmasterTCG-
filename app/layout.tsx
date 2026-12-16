@@ -7,6 +7,8 @@ import "./globals.css";
 import { HOME_DESCRIPTION, HOME_TITLE } from "@/lib/seo";
 import { siteOrigin } from "@/lib/indexing";
 
+const googleVerification = process.env.GOOGLE_SITE_VERIFICATION?.trim();
+
 export const metadata: Metadata = {
   metadataBase: new URL(siteOrigin()),
   title: HOME_TITLE,
@@ -14,7 +16,8 @@ export const metadata: Metadata = {
   applicationName: "GrandmasterTCG",
   manifest: "/manifest.webmanifest",
   icons: { icon: "/icon.svg" },
-  openGraph: { siteName: "GrandmasterTCG", locale: "en_GB", type: "website" }
+  openGraph: { siteName: "GrandmasterTCG", locale: "en_GB", type: "website" },
+  ...(googleVerification ? { verification: { google: googleVerification } } : {})
 };
 
 export const viewport: Viewport = {
