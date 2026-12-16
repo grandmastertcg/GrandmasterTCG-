@@ -1039,3 +1039,28 @@ These Stripe cases stay NOT VERIFIED: a payout remaining in transit, a bank-reje
 To roll back the application that is already live, deploy commit `9797372`. This correction is only local, so production has nothing further to roll back. Do not run `supabase/loss-prevention-rollback.sql` or `supabase/risk-controls-rollback.sql`.
 
 Commercial launch is still not approved. Deployment of this correction needs a separate approval.
+
+## Finance dashboard deployed, 16 December 2026
+
+Release commit `c9004e7` is on `main`, on top of `e59ca60`. Vercel reported the production deployment complete. The status page is `https://vercel.com/grandtcg/grandmaster-tcg/DnKpSqo9FCgmGBDYiqpEF9BMdC5v`. No production SQL was run and no payment was created.
+
+The live finance page read a genuine Stripe live balance: £0.00 available and £0.00 pending. With no paid production transactions, the empty book is confirmed rather than unknown. Confirmed reversals are £0.00, pending recovery is £0.00, reserved funds and negative balances counted once are £0.00, seller funds still pending are £0.00, seller debt is £0.00, and exposure is £0.00. The reversal ledger says it was read from Stripe. The planning reserve remains £200.00.
+
+| Check | Result |
+| --- | --- |
+| Full automated suite, including both concurrency tests, permissions, and security | PASS before the commit |
+| TypeScript and clean production build | PASS before the commit. Next.js 15.5.29. |
+| Live and sandbox credential separation | PASS. Production accepts a live balance. A sandbox context or a non-live key is rejected. A live key inside a sandbox context is rejected. |
+| Signed-in finance page | PASS. 0 payments. Direct charges are not enabled. Commission on the shop is still 3.5%, capped at £150. |
+| Risk budget, risk controls, and minimum order | PASS. The saved budget is £200.00. The risk control is off. The minimum is off, with £5.00 stored but not applied. Neither box was ticked or saved. |
+| Marketplace records | PASS. The public market still reports 44 listings in 44 groups. There are no paid transactions, open parcels, webhook events, order emails, or refund requests. |
+| Finance page in dark mode at 320, 768, and 1440 pixels, and in light mode at 390 and 1024 pixels | PASS. The heading fits. Page scroll width matched the visible width. At 768 and above the scrollbar accounts for 15 pixels. |
+| Order email end to end | NOT VERIFIED. No message was sent. |
+
+The payment system is still separate charge, then transfer. Commission, the £150 cap, postage, refunds, payout timing, seller liability, Stripe settings, and the catalogue schedule were not changed.
+
+These Stripe cases stay NOT VERIFIED: a payout remaining in transit, a bank-rejected payout, a dispute after a completed bank payout, release of a Stripe reserve, Stripe absorbing an unrecoverable connected-account balance, and an insufficient-balance reversal. The isolated concurrency checks are simulated. They are not Stripe passes.
+
+To roll back this finance dashboard correction, deploy commit `e59ca60`. To roll back the financial-protection application as well, deploy commit `9797372`. Do not run `supabase/loss-prevention-rollback.sql` or `supabase/risk-controls-rollback.sql`. Existing database rows and financial history stay.
+
+Commercial launch is still not approved. This release is the finance dashboard correction only.
