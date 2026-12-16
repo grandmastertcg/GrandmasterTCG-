@@ -1,6 +1,6 @@
 # GrandmasterTCG launch-readiness audit
 
-9 December 2026. The 15 December 2026 sandbox results are at the end of this file and do not replace the measurements in the earlier sections. A continuation the same evening, covering signed local webhooks and a dispute after a transfer, follows that section. The financial-protection changes prepared after that continuation are in the section before the local verification. The local verification follows it. The deployment checks and the direct-charge proposal follow the local verification. The sandbox proof and the measured charges follow those checks. The 16 December payout section records the £26.00 standard payout, the checks before release, and the rollback for commit `c3d1fa0`. The commercial feasibility review follows that section. The deployment record follows the review and is live on commit `89d90da`. The finance dashboard correction follows that record and is live on commit `c9004e7`. This is a review of the live site, the source on `main`, the production record in `GRANDMASTERTCG_AUDIT.md`, and the official pages cited below. The interface fixes are live on commit `3d31e36`. The reserved-stock search and the finish-selection screen are live on commit `80de71b`. No payment was taken. The approved English pilot for Destined Rivals and Ascended Heroes is stored. The 44 pending catalogue reviews were not approved or linked, and no extra service was bought.
+9 December 2026. The 15 December 2026 sandbox results are at the end of this file and do not replace the measurements in the earlier sections. A continuation the same evening, covering signed local webhooks and a dispute after a transfer, follows that section. The financial-protection changes prepared after that continuation are in the section before the local verification. The local verification follows it. The deployment checks and the direct-charge proposal follow the local verification. The sandbox proof and the measured charges follow those checks. The 16 December payout section records the £26.00 standard payout, the checks before release, and the rollback for commit `c3d1fa0`. The commercial feasibility review follows that section. The deployment record follows the review and is live on commit `89d90da`. The finance dashboard correction follows that record and is live on commit `c9004e7`. The commercial-launch preparation on 16 December follows that correction. Search Console verification was completed later the same day and is recorded at the end of this file. That verification is not a commercial launch. This is a review of the live site, the source on `main`, the production record in `GRANDMASTERTCG_AUDIT.md`, and the official pages cited below. The interface fixes are live on commit `3d31e36`. The reserved-stock search and the finish-selection screen are live on commit `80de71b`. No payment was taken. The approved English pilot for Destined Rivals and Ascended Heroes is stored. The 44 pending catalogue reviews were not approved or linked, and no extra service was bought.
 
 Nothing in this report is a legal opinion, a tax opinion, or a claim that the shop is compliant. Items marked for a solicitor, an accountant, or a data-protection adviser stay open until that person advises.
 
@@ -1551,3 +1551,67 @@ These Stripe cases stay NOT VERIFIED: a payout remaining in transit, a bank-reje
 To roll back this finance dashboard correction, deploy commit `e59ca60`. To roll back the financial-protection application as well, deploy commit `9797372`. Do not run `supabase/loss-prevention-rollback.sql` or `supabase/risk-controls-rollback.sql`. Existing database rows and financial history stay.
 
 Commercial launch is still not approved. This release is the finance dashboard correction only.
+
+## Commercial-launch preparation, 16 December 2026
+
+This is a review. No application change was deployed. Risk controls and the minimum order were not turned on. No Stripe setting, commission, postage, refund, payout, or catalogue import was changed. No production SQL was run, no service was bought, and no payment was created.
+
+Search Console is signed in and has an unverified URL-prefix property for `https://grandmastertcg.co.uk/`. The domain method was not used and DNS was not changed. Google’s HTML tag for that property is `google-site-verification` with content `1UlkffKnaL4hsangBPiKbvXmhqxzTiHnUVNmquk1_eo`. The live homepage does not have that tag, so verification was not pressed. The source can publish the tag from `GOOGLE_SITE_VERIFICATION`, and that value is not set in production. The sitemap was not submitted. It returns 200 and contains 12,010 addresses: 44 listings, 11,957 catalogue cards, 4 game pages, and 5 other public pages. It contains no account, message, or admin address. A public web search did not return the shop’s pages, so indexing is not confirmed.
+
+| Page | Result |
+| --- | --- |
+| Home | PASS. Canonical `https://grandmastertcg.co.uk`. Indexable. Organization and WebSite structured data. |
+| Ralts listing | PASS. Canonical is its own listing address. Product and Offer data, £0.99, GBP, in stock. |
+| Smoochum catalogue card | PASS. Canonical is its own card address. Product data, with no Offer because no listing is linked. |
+| Pokémon, privacy | PASS. Each canonical is its own address. |
+| Account, admin, login | PASS. `noindex`. |
+| robots.txt | PASS. Allows the site and names the sitemap. |
+
+The sandbox login still answers. No new sandbox charge, transfer, payout, refund, or dispute was created. These cases stay NOT VERIFIED because Stripe’s test mode does not support them here, or because completing them would replace the test bank or create a new charge: a payout remaining in transit, a bank-rejected payout, a dispute after a completed bank payout, release of a Stripe reserve, Stripe absorbing an unrecoverable connected-account balance, and an insufficient-balance reversal.
+
+No order, dispatch, refund, or payout email was sent. The local project has no sending key. The production key was not copied and no mail service was bought. The live finance page still has no order-email row because there is no production order. End-to-end mail stays NOT VERIFIED.
+
+The saved risk control is off. The budget is £200.00. Warning is 75 percent and review is 90 percent. A new seller’s proposed card limit is £50.00, then £100.00, £250.00, and £500.00, with £2,500.00 after an administrator’s approval. The minimum is off, with £5.00 stored and not applied. None of these was saved or ticked. Production exposure is £0.00. The £200.00 planning figure remains below the sandbox exposure already measured.
+
+At the time of this review, commercial launch was blocked by the unanswered solicitor, accountant, and data-protection questions, by Search Console still awaiting verification, by the unsent order emails, by the free database plan, and by the planning budget. Search Console verification was completed later the same day and is recorded in the next section. Seller limits, the minimum order, unsupported Stripe cases, catalogue links, and artwork are not themselves the decision to open. The checklist is with the 16 December launch-readiness notes. Nothing in this section is a legal, tax, or data-protection opinion.
+
+## Search Console verification, 16 December 2026
+
+This records the approved Search Console verification only. It is not a commercial launch. DNS was not changed. No advertisement was bought and no subscription was purchased. Stripe, commission, postage, payouts, financial controls, and catalogue imports were not changed.
+
+The URL-prefix property is `https://grandmastertcg.co.uk/`. The signed-in Search Console dialog for that property showed the HTML tag `google-site-verification` with content `1UlkffKnaL4hsangBPiKbvXmhqxzTiHnUVNmquk1_eo`. The domain method was not used.
+
+`GOOGLE_SITE_VERIFICATION` is set in Vercel Production only, as a non-sensitive configuration value. Preview and Development were not set.
+
+Release commit `c530981` is on `main`, on top of `bd40431`. It publishes that tag from the production environment in `app/layout.tsx`. Vercel reported the production deployment complete. The status page is `https://vercel.com/grandtcg/grandmaster-tcg/9XGVimSGyqbgasMa7V1MuqnpvLQL`.
+
+The live homepage returns HTTP 200 and includes `name="google-site-verification"` with that exact content. Search Console then reported “Ownership verified” for the URL-prefix property.
+
+The sitemap `https://grandmastertcg.co.uk/sitemap.xml` was submitted once. The sitemaps table first showed “Couldn't fetch” and 0 discovered pages. The sitemap detail page then showed “Sitemap processed successfully”, last read 16 December 2026, 12,010 discovered pages, and 0 discovered videos. A live Googlebot fetch returned HTTP 200, `application/xml; charset=utf-8`, 2,190,492 bytes, and 12,010 addresses: 44 listings, 11,957 catalogue cards, 4 game pages, and 5 other public pages. The sitemap contains no admin, account, login, or message address.
+
+| URL | Google’s inspection | Indexing request |
+| --- | --- | --- |
+| `https://grandmastertcg.co.uk/` | Already indexed. “URL is on Google.” | Accepted. Google added it to a priority crawl queue. |
+| `https://grandmastertcg.co.uk/games/pokemon` | Not indexed. “URL is unknown to Google.” | Accepted. Added to a priority crawl queue. |
+| `https://grandmastertcg.co.uk/listing/e3f5ca96-fe1d-408d-9c6a-0b2ebc9ec406` | Not indexed. “URL is unknown to Google.” | Accepted. Added to a priority crawl queue. |
+| `https://grandmastertcg.co.uk/card/pokemon-secret-wonders-smoochum-67-english` | Not indexed. “URL is unknown to Google.” | Accepted. Added to a priority crawl queue. |
+
+URL inspection of the marketplace and listing still said those addresses had no referring sitemap. That was read after Google had processed the sitemap and discovered 12,010 pages. It is a delay between sitemap processing and the inspection record. Account, administration, login, and message pages were not submitted for indexing.
+
+After the deployment, a Googlebot fetch confirmed:
+
+| Check | Result |
+| --- | --- |
+| Homepage canonical and robots | PASS. Canonical `https://grandmastertcg.co.uk`. `index, follow`. Organization, PostalAddress, WebSite, SearchAction, and EntryPoint data. |
+| Pokémon page | PASS. Canonical is its own address. `index, follow`. Breadcrumb data. |
+| Ralts listing | PASS. Canonical is its own address. `index, follow`. Product and Offer data, £0.99, GBP, in stock. |
+| Smoochum catalogue card | PASS. Canonical is its own address. `index, follow`. Product data, with no Offer. |
+| `/admin`, `/login`, `/account`, `/account/messages` | PASS. HTTP 200 and `noindex, follow`. |
+| robots.txt | PASS. HTTP 200. Allows `/` and names the sitemap. |
+| Sitemap | PASS. HTTP 200, 12,010 addresses, no private address. |
+
+The sitemap error to report is the first “Couldn't fetch” status. Google then processed the same sitemap successfully. No other sitemap error remained on the detail page. The homepage is indexed. The marketplace, listing, and catalogue pages are in the priority crawl queue and are not indexed yet.
+
+Commercial launch remains blocked by the unanswered solicitor, accountant, and data-protection questions, by the unsent order emails, by the free database plan, and by the planning budget. Search Console ownership is verified.
+
+To roll back the verification tag, remove `GOOGLE_SITE_VERIFICATION` from Vercel Production and deploy commit `bd40431`. Do not change DNS.
