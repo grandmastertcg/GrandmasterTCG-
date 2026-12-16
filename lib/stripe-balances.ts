@@ -1,5 +1,5 @@
-import { connectedShortfall } from "@/lib/exposure";
-import { stripeClient } from "@/lib/stripe";
+import { accountNegativePence, connectedShortfall } from "@/lib/exposure";
+import { connectedBalanceAccepted, readingLivemode, stripeBalanceMode, stripeClient } from "@/lib/stripe";
 import { supabaseAdmin } from "@/lib/supabase";
 
 export type ConnectedReading = {
@@ -20,8 +20,9 @@ export async function readConnectedExposure(): Promise<ConnectedReading | null> 
     const stripe = stripeClient();
     const accounts = await supabaseAdmin().from("seller_payout_accounts").select("stripe_account_id");
     if (accounts.error) return null;
+    const mode = stripeBalanceMode();
     const platform = await stripe.balance.retrieve();
-    if (platform.livemode) return null;
+    if (!connectedBalanceAccepted(mode, platform.livemode)) return null;
     const statedRaw = (platform as unknown as { connect_reserved?: { amount: number; currency: string }[] }).connect_reserved;
     const statedReserve = Array.isArray(statedRaw) ? (gbp(statedRaw) ?? 0) : null;
     let negative = 0;
@@ -30,11 +31,12 @@ export async function readConnectedExposure(): Promise<ConnectedReading | null> 
       const accountId = row.stripe_account_id;
       if (!accountId) return null;
       const balance = await stripe.balance.retrieve(undefined, { stripeAccount: accountId });
-      if (balance.livemode) return null;
+      if (!connectedBalanceAccepted(mode, balance.livemode)) return null;
       const available = gbp(balance.available);
       const pending = gbp(balance.pending);
-      if (available == null || pending == null) return null;
-      negative += Math.abs(Math.min(0, available, pending));
+      const owed = available == null || pending == null ? null : accountNegativePence(available, pending);
+      if (owed == null || pending == null) return null;
+      negative += owed;
       pendingFunds += Math.max(0, pending);
     }
     let reservedNet = 0;
@@ -44,6 +46,7 @@ export async function readConnectedExposure(): Promise<ConnectedReading | null> 
         limit: 100,
         ...(startingAfter ? { starting_after: startingAfter } : {})
       });
+      if (listed.data.some((row) => !connectedBalanceAccepted(mode, readingLivemode(row), false))) return null;
       if (listed.data.some((row) => row.currency === "gbp" && row.reporting_category === "connect_reserved_funds" && !Number.isInteger(row.net))) return null;
       for (const row of listed.data) {
         if (row.currency === "gbp" && row.reporting_category === "connect_reserved_funds") reservedNet += row.net;

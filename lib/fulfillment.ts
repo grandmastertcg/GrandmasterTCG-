@@ -11,7 +11,7 @@ import { bundleSize, deliveryMoment, lookupTracking, parcelQuote } from "@/lib/s
 import { supabaseAdmin } from "@/lib/supabase";
 import { reversalBooks, type ReversalRefund } from "@/lib/exposure";
 import { chargebackNote, debtDeduction, firstPaidAt, liveTransferId, parcelRefundPence, payoutAlreadyRecorded, postingDeadlineDue, postingStart, preservedLedger, refundIdempotencyKey, reinstateIdempotencyKey, reversalAlreadyRecorded, reversalIdempotencyKey, reversalResult, sellerDebtMarker, stripePaidAt, transferAlreadyRecorded, transferIdempotencyKey, withLedgerTag } from "@/lib/payment-guards";
-import { stripeClient } from "@/lib/stripe";
+import { connectedBalanceAccepted, readingLivemode, stripeBalanceMode, stripeClient } from "@/lib/stripe";
 import { offerStorageMissing } from "@/lib/offers";
 
 export function sellerKey(sellerId: string | null | undefined) {
@@ -551,20 +551,23 @@ function taggedBooks(note: string | null, shipmentId: string, books: { recovered
 async function booksForTransfer(transferId: string, requested: number) {
   const stripe = stripeClient();
   const transfer = await stripe.transfers.retrieve(transferId);
+  if (!connectedBalanceAccepted(stripeBalanceMode(), transfer.livemode)) return null;
   const amountReversed = typeof transfer.amount_reversed === "number" ? transfer.amount_reversed : null;
   const transferTransaction = typeof transfer.balance_transaction === "string" ? transfer.balance_transaction : transfer.balance_transaction?.id;
   if (!transferTransaction || amountReversed == null) return null;
   const transferBalance = await stripe.balanceTransactions.retrieve(transferTransaction);
+  if (!connectedBalanceAccepted(stripeBalanceMode(), readingLivemode(transferBalance), false)) return null;
   const transferStatus = transferBalance.status === "pending" || transferBalance.status === "available" ? transferBalance.status : null;
   const reversals = await stripe.transfers.listReversals(transferId, { limit: 10 });
   const reserveList = await stripe.balanceTransactions.list({ limit: 100 });
-  if (reserveList.has_more) return null;
+  if (reserveList.has_more || reserveList.data.some((row) => !connectedBalanceAccepted(stripeBalanceMode(), readingLivemode(row), false))) return null;
   const unusedReserves = reserveList.data.filter((row) => row.currency === "gbp" && row.reporting_category === "connect_reserved_funds");
   const refunds: ReversalRefund[] = [];
   for (const reversal of reversals.data ?? []) {
     const balanceId = typeof reversal.balance_transaction === "string" ? reversal.balance_transaction : reversal.balance_transaction?.id;
     if (!balanceId || !Number.isInteger(reversal.amount)) return null;
     const balance = await stripe.balanceTransactions.retrieve(balanceId);
+    if (!connectedBalanceAccepted(stripeBalanceMode(), readingLivemode(balance), false)) return null;
     if (balance.status !== "pending" && balance.status !== "available") return null;
     const matchIndex = unusedReserves.findIndex((row) => row.amount === -reversal.amount && Math.abs((row.created ?? 0) - (reversal.created ?? 0)) <= 180);
     const match = matchIndex >= 0 ? unusedReserves.splice(matchIndex, 1)[0] : undefined;
@@ -600,7 +603,7 @@ export async function reconcileReversalBooks() {
     if (!shipment.transfer_id?.startsWith("tr_")) continue;
     try {
       const transfer = await stripeClient().transfers.retrieve(shipment.transfer_id);
-      if (transfer.livemode) return { confirmed: false as const, updated };
+      if (!connectedBalanceAccepted(stripeBalanceMode(), transfer.livemode)) return { confirmed: false as const, updated };
       const books = await booksForTransfer(shipment.transfer_id, transfer.amount);
       if (!books) return { confirmed: false as const, updated };
       const { error: updateError } = await db.from("shipments").update({

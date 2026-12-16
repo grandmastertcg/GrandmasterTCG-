@@ -1,7 +1,8 @@
 import { readFileSync } from "fs";
 import { COMMISSION_CAP_PENCE, COMMISSION_RATE, DELIVERY_PAYOUT_DAYS } from "../lib/commission";
-import { additionalConnectedExposure, connectedShortfall, reversalBooks } from "../lib/exposure";
+import { accountNegativePence, additionalConnectedExposure, connectedShortfall, reversalBooks } from "../lib/exposure";
 import { shopFinance } from "../lib/finance-report";
+import { connectedBalanceAccepted, stripeBalanceMode, type StripeBalanceMode } from "../lib/stripe";
 import {
   chargebackNote,
   debtDeduction,
@@ -71,9 +72,44 @@ const sandboxLedger = shopFinance([
 ]);
 assert(sandboxLedger.refundedParcels === 3 && sandboxLedger.unrecoveredFeePence === 124 && sandboxLedger.openDisputes === 0 && sandboxLedger.outstandingDebtPence === 0, "The exposure report matches the recorded sandbox parcels.");
 assert(sandboxLedger.planningReservePence === 20000, "The planning figure stays £200.");
-assert(sandboxLedger.reservedFundsPence === null && sandboxLedger.stripeKnown === false && sandboxLedger.recoveredPence === null, "A report with no Stripe reading does not treat reserves as zero.");
+assert(sandboxLedger.reservedFundsPence === null && sandboxLedger.stripeKnown === false, "A report with no Stripe reading does not treat reserves as zero.");
+assert(sandboxLedger.recoveredPence === 0 && sandboxLedger.pendingRecoveryPence === 0, "Parcels with no transfer have no reversal to confirm.");
 const knownZero = shopFinance([], { reservedPence: 0, negativeBalancePence: 0 });
-assert(knownZero.reservedFundsPence === 0 && knownZero.reserveAdditionPence === 0 && knownZero.stripeKnown, "A confirmed zero reserve stays zero.");
+assert(knownZero.reservedFundsPence === 0 && knownZero.reserveAdditionPence === 0 && knownZero.stripeKnown && knownZero.recoveredPence === 0 && knownZero.pendingRecoveryPence === 0 && knownZero.outstandingDebtPence === 0, "An empty shop with a confirmed zero Stripe balance shows zeros, not an unconfirmed reading.");
+const unreadTransfer = shopFinance([{ id: shipment, transfer_id: "tr_sandbox", payout_error: null }]);
+assert(unreadTransfer.recoveredPence === null && unreadTransfer.pendingRecoveryPence === null && unreadTransfer.reservedFundsPence === null, "A transfer without a ledger or a Stripe reserve reading stays unconfirmed.");
+assert(connectedBalanceAccepted("live", true) && !connectedBalanceAccepted("live", false) && !connectedBalanceAccepted("live", undefined), "A production reader accepts a live balance and rejects a test balance.");
+assert(connectedBalanceAccepted("test", false) && !connectedBalanceAccepted("test", true) && !connectedBalanceAccepted("test", undefined), "A sandbox reader accepts a test balance and rejects a live balance.");
+assert(connectedBalanceAccepted("test", undefined, false) && !connectedBalanceAccepted("test", true, false), "A transaction without its own mode flag can follow a test balance, and an explicit live flag cannot.");
+assert(connectedBalanceAccepted("live", undefined, false) && !connectedBalanceAccepted("live", false, false), "A transaction without its own mode flag can follow a live balance, and an explicit test flag cannot.");
+assert(!connectedBalanceAccepted("rejected", true) && !connectedBalanceAccepted("rejected", false) && !connectedBalanceAccepted("rejected", undefined, false), "A live key in the sandbox, or a test key in production, is not read as either balance.");
+const savedKey = process.env.STRIPE_SECRET_KEY;
+const savedContext = process.env.STRIPE_ACCOUNT_CONTEXT;
+const savedNode = process.env.NODE_ENV;
+const savedVercel = process.env.VERCEL_ENV;
+const stripeEnv = process.env as { STRIPE_SECRET_KEY?: string; STRIPE_ACCOUNT_CONTEXT?: string; NODE_ENV?: string; VERCEL_ENV?: string };
+function modeFor(node: string | undefined, vercel: string | undefined, key: string, context: string | undefined): StripeBalanceMode {
+  stripeEnv.NODE_ENV = node;
+  stripeEnv.VERCEL_ENV = vercel;
+  stripeEnv.STRIPE_SECRET_KEY = key;
+  if (context) stripeEnv.STRIPE_ACCOUNT_CONTEXT = context;
+  else delete stripeEnv.STRIPE_ACCOUNT_CONTEXT;
+  return stripeBalanceMode();
+}
+const livePrefix = "sk_" + "live" + "_example";
+const testPrefix = "sk_" + "test" + "_example";
+assert(modeFor("production", "production", livePrefix, undefined) === "live", "Production with a live key expects a live balance.");
+assert(modeFor("production", "production", testPrefix, undefined) === "rejected", "Production with a test key does not accept a sandbox balance.");
+assert(modeFor("production", "production", livePrefix, "acct_example") === "rejected", "Production does not accept a sandbox context.");
+assert(modeFor("development", undefined, testPrefix, "acct_example") === "test", "A sandbox context expects a test balance.");
+assert(modeFor("development", undefined, livePrefix, "acct_example") === "rejected", "A sandbox context does not accept a live key.");
+assert(modeFor("development", undefined, testPrefix, undefined) === "test", "A local test key without a sandbox context still expects a test balance.");
+stripeEnv.STRIPE_SECRET_KEY = savedKey;
+if (savedContext) stripeEnv.STRIPE_ACCOUNT_CONTEXT = savedContext;
+else delete stripeEnv.STRIPE_ACCOUNT_CONTEXT;
+stripeEnv.NODE_ENV = savedNode;
+if (savedVercel) stripeEnv.VERCEL_ENV = savedVercel;
+else delete stripeEnv.VERCEL_ENV;
 const overlap = shopFinance([
   {
     id: shipment,
@@ -85,7 +121,11 @@ const overlap = shopFinance([
   }
 ], { reservedPence: 150, negativeBalancePence: 150 });
 assert(overlap.outstandingDebtPence === 2000 && overlap.reservedFundsPence === 150 && overlap.reserveAdditionPence === 0 && overlap.recoveredPence === 250, "Seller debt, a reserve, and a negative balance of the same money are not added together, and recovered money is separate.");
+assert(accountNegativePence(-150, 0) === 150 && accountNegativePence(-2600, 0) === 2600, "Separate connected accounts keep their own negative balances.");
+assert(accountNegativePence(-1000, -400) === 1400, "A negative available balance and a negative pending balance are both counted.");
+assert(accountNegativePence(-1000, 250) === 1000 && accountNegativePence(1.5, 0) === null, "A positive pending balance is not a loss, and a fractional balance stays unknown.");
 assert(connectedShortfall(150, 150) === 150, "A reserve and the same negative balance count once.");
+assert(connectedShortfall(2600, 2750) === 2750, "A negative balance larger than the reserve is not reduced to the reserve.");
 assert(additionalConnectedExposure(null, 150) === null, "An unknown Stripe balance is not zero.");
 assert(additionalConnectedExposure(150, 150) === 0 && additionalConnectedExposure(150, 0) === 150, "Reserved funds already inside a parcel are not added again.");
 const fullRecovery = reversalBooks({ requestedPence: 400, amountReversedPence: 400, transferStatus: "available", refunds: [{ amountPence: 400, status: "available", reservedPence: 0 }] });

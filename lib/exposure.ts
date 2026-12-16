@@ -68,6 +68,12 @@ export function reversalBooks(ledger: ReversalLedger): ReversalBooks {
   };
 }
 
+/** Available and pending are separate Stripe buckets. A negative amount in each is a separate liability. */
+export function accountNegativePence(availablePence: number, pendingPence: number) {
+  if (!Number.isInteger(availablePence) || !Number.isInteger(pendingPence)) return null;
+  return Math.abs(Math.min(0, availablePence)) + Math.abs(Math.min(0, pendingPence));
+}
+
 /** The same shortfall can appear as a reserve and as a negative balance. Count the larger one. */
 export function connectedShortfall(reservedPence: number, negativeBalancePence: number) {
   const reserved = whole(reservedPence);

@@ -1795,3 +1795,33 @@ These Stripe cases stay NOT VERIFIED: a payout remaining in transit, a bank-reje
 To roll back the application, deploy commit `9797372`, the parent of `c3d1fa0`. Do not run `supabase/loss-prevention-rollback.sql` or `supabase/risk-controls-rollback.sql`. Those files would be a production update, and the switches are already off. Existing database rows and financial history stay. Catalogue imports, postage, commission, and the payout wait stay as they are.
 
 Commercial launch is still not approved. The solicitor and accountant questions remain open. The connected-balance line does not yet calculate on the live Stripe account. The planning budget is already below the sandbox exposure, and the controls that would enforce it are off.
+
+## Finance dashboard correction prepared locally, 16 December 2026
+
+This correction is not deployed. The live site still serves commit `89d90da`. No commit, push, or deployment is included here.
+
+The connected-account reader was refusing every genuine live balance. It had been written to ignore an object whose `livemode` was true, so that sandbox code would not count a live object. In production every real balance is live, so reserves, pending seller funds, and the exposure total stayed unknown. The page said “Not confirmed” and “Not available”. It did not invent £0.00.
+
+The reader now chooses one mode and keeps the credentials apart. Production with a live key and no sandbox context accepts a live balance. A sandbox context, or a key that is not live, accepts a test balance. Production with a sandbox context or a non-live key is rejected. A sandbox context together with a live key is rejected. An account balance with no `livemode` stays unknown. A balance transaction that omits the flag follows the parent balance after that parent has already matched. A transaction that explicitly carries the other mode is still rejected. A failed or mismatched read stays unknown. It is not stored as zero.
+
+An empty shop is different from a missing reading. When no parcel has a transfer and none has a ledger tag, confirmed reversals and pending recovery are £0.00. A transfer that has no ledger stays “Not confirmed”. Reserved funds and a negative balance are the same shortfall: the larger of the two is counted once. That amount is not added again when it is already inside the parcel proceeds. If the Stripe addition is unknown, the exposure total stays unknown.
+
+A sandbox read, with no charge, transfer, refund, payout, or dispute created, returned mode `test`. The connected shortfall was £27.50 reserved and £27.50 negative, counted once as £27.50. That negative balance is £1.50 on one connected account and £26.00 on another, both in the available bucket, with no pending shortfall. A negative available balance and a negative pending balance are both included. Seller funds still pending were £0.00. The local finance page then showed confirmed reversals £23.35, pending recovery £0.00, reserved funds and negative balances counted once £27.50, seller funds pending £0.00, seller debt £40.00, and exposure £468.52. The Stripe test balance was −£47.59 available and −£37.13 pending. The separate study account is not one of the shop’s connected accounts, so its negative balance is not inside that £27.50. Production still has 0 paid transactions. After this correction is deployed, that empty book should show £0.00 for confirmed reversals and pending recovery, not “Not confirmed”. That is not on the live site yet.
+
+| Check | Result |
+| --- | --- |
+| Live-mode and sandbox-mode balance acceptance | PASS. A live reader accepts only a live balance. A sandbox reader accepts only a test balance. A rejected credential accepts neither. A transaction without its own flag can follow a matched parent. An explicit opposite flag cannot. |
+| Full automated suite, including both concurrency tests, permissions, and security | PASS |
+| TypeScript | PASS |
+| Clean production build | PASS. Next.js 15.5.29. |
+| Production schema | No new SQL. The earlier read-only select still applies: both switches off, the risk budget £200.00, and the minimum stored at £5.00 but off. |
+| Finance page at 320, 390, 430, 768, 1024, and 1440 pixels, light and dark | PASS. The heading and navigation fit. Tables, controls, and summaries wrap. Page scroll width matched the visible width at every size. At 768 and above the scrollbar accounts for 15 pixels. |
+| Order email end to end | NOT VERIFIED. No message was sent. |
+
+The payment system is still separate charge, then transfer. Commission, the £150 cap, postage, refunds, payout timing, seller liability, and the catalogue schedule were not changed. Stripe settings were not changed. Risk controls and the minimum order were not turned on. No production SQL was run and no real payment was created.
+
+These Stripe cases stay NOT VERIFIED: a payout remaining in transit, a bank-rejected payout, a dispute after a completed bank payout, release of a Stripe reserve, Stripe absorbing an unrecoverable connected-account balance, and an insufficient-balance reversal. The isolated concurrency checks are simulated. They are not Stripe passes.
+
+To roll back the application that is already live, deploy commit `9797372`. This correction is only local, so production has nothing further to roll back. Do not run `supabase/loss-prevention-rollback.sql` or `supabase/risk-controls-rollback.sql`.
+
+Commercial launch is still not approved. Deployment of this correction needs a separate approval.

@@ -15,6 +15,28 @@ function liveKey(key: string) {
   return key.startsWith("sk_" + "live") || key.startsWith("rk_" + "live");
 }
 
+export type StripeBalanceMode = "live" | "test" | "rejected";
+
+/** Production accepts a live balance. A sandbox context accepts a test balance. A mixed pair is rejected. */
+export function stripeBalanceMode(): StripeBalanceMode {
+  const key = process.env.STRIPE_SECRET_KEY?.trim() ?? "";
+  const context = process.env.STRIPE_ACCOUNT_CONTEXT?.trim() ?? "";
+  const live = liveKey(key);
+  if ((productionSandboxBlocked() && (Boolean(context) || !live)) || (Boolean(context) && live)) return "rejected";
+  return live && !context ? "live" : "test";
+}
+
+export function connectedBalanceAccepted(mode: StripeBalanceMode, livemode: boolean | null | undefined, required = true) {
+  if (mode === "rejected") return false;
+  if (typeof livemode !== "boolean") return !required;
+  return livemode === (mode === "live");
+}
+
+export function readingLivemode(value: object) {
+  const mode = (value as { livemode?: unknown }).livemode;
+  return typeof mode === "boolean" ? mode : undefined;
+}
+
 /** Auth headers for raw Stripe requests. A local sandbox session adds its account context and stays in test mode. */
 export function stripeAuthHeaders(extra: Record<string, string> = {}) {
   const key = process.env.STRIPE_SECRET_KEY;

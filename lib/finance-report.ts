@@ -77,6 +77,10 @@ export function shopFinance(rows: FinanceShipment[], stripe: StripeShortfall = n
   }
   const recoveredPence = taggedSum(rows, "recovered");
   const pendingRecoveryPence = taggedSum(rows, "pending");
+  const awaitingLedger = rows.some((row) => Boolean(row.transfer_id) || row.payout_error?.includes("ledger:"));
+  const reversals = !awaitingLedger && recoveredPence == null && pendingRecoveryPence == null
+    ? { recoveredPence: 0, pendingRecoveryPence: 0 }
+    : { recoveredPence, pendingRecoveryPence };
   const parcelReserved = taggedSum(rows, "reserved");
   const account = stripe ? connectedShortfall(stripe.reservedPence, stripe.negativeBalancePence) : null;
   const reservedFundsPence = account == null ? null : Math.max(account, parcelReserved ?? 0);
@@ -86,8 +90,8 @@ export function shopFinance(rows: FinanceShipment[], stripe: StripeShortfall = n
     openDisputes,
     outstandingDebtPence,
     planningReservePence: PLANNING_RESERVE_PENCE,
-    recoveredPence,
-    pendingRecoveryPence,
+    recoveredPence: reversals.recoveredPence,
+    pendingRecoveryPence: reversals.pendingRecoveryPence,
     reservedFundsPence,
     reserveAdditionPence: additionalConnectedExposure(reservedFundsPence, parcelHeld),
     stripeKnown: stripe != null
