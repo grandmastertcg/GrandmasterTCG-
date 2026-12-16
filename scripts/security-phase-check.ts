@@ -50,9 +50,10 @@ async function main() {
   assert(policy.includes("nosniff") && policy.includes("strict-origin-when-cross-origin"), "Downloads and referrers are restricted.");
   assert(policy.includes("camera=()") && policy.includes("microphone=()") && policy.includes("geolocation=()") && !policy.includes("camera=(self)") && !policy.includes("wasm-unsafe-eval"), "The shop keeps the camera off and does not allow WebAssembly compilation.");
   const nodeEnv = process.env.NODE_ENV;
-  process.env.NODE_ENV = "production";
+  const env = process.env as { NODE_ENV?: string };
+  env.NODE_ENV = "production";
   const productionPolicy = securityHeaders().map((header) => header.value).join("\n");
-  process.env.NODE_ENV = nodeEnv;
+  env.NODE_ENV = nodeEnv;
   assert(!productionPolicy.includes("'unsafe-eval'"), "The live shop does not allow eval.");
   const scanPolicy = securityHeaders({ scan: true }).map((header) => `${header.key}: ${header.value}`).join("\n");
   assert(scanPolicy.includes("camera=(self)") && scanPolicy.includes("microphone=()") && scanPolicy.includes("geolocation=()") && scanPolicy.includes("'wasm-unsafe-eval'") && scanPolicy.includes("worker-src 'self'") && scanPolicy.includes("https://js.stripe.com"), "The scanner page can ask for the camera and compile its local text reader without opening the microphone or location.");
