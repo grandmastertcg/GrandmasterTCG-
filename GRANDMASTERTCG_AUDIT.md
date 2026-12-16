@@ -1657,3 +1657,141 @@ A direct charge bills Stripe’s £0.52 fee and the shop’s £0.35 commission t
 The current separate-charge-and-transfer system stays. The direct-charge study remains separate from checkout and from seller onboarding. The local commit contains the verified financial-protection fixes and these audits. It does not contain the study. It was not pushed or deployed.
 
 The £26.00 payout is still waiting for 16 December 2026 at 00:00 UTC, and the present sandbox session will have expired by then. The existing seller’s failed payout, an insufficient-balance reversal, and a failed second charge in a two-seller basket were not run. Approval is required before a push or a deploy.
+
+## Standard payout and release checks, 16 December 2026
+
+This continues the section above. It does not replace it. The payment model stays a separate charge and then a transfer. Commission stays 3.5%, capped at £150. Postage, refund liability, payout timing, and the catalogue import were not changed. The risk-control switch and the minimum order stayed off. No live payment was created. No production SQL was run. Nothing was pushed or deployed.
+
+At 00:01 UTC the seller balance was £26.00 available and £0.00 pending. One standard payout of £26.00 was created. Its method was standard and its destination was a bank account. The payout list then showed one payout, status paid. Its balance transaction was −£26.00, type payout, with no fee. The earlier arrival of that money remains a separate balance transaction of +£26.00, type payment. The seller’s one transfer is still £26.00, and after the tests below £0.50 of it has been reversed. Sending the same payout request again returned that payout and did not create a second one. A further £1.00 standard payout was refused because the card balance was too low.
+
+| Check | Result | What was measured |
+| --- | --- | --- |
+| £26.00 standard payout | PASS | One payout, paid, standard, −£26.00 on the seller. The transfer count stayed one. |
+| Repeated payout request | PASS | The same request returned the original payout. The payout list still contains one £26.00 payout. |
+| Seller transfer against a bank payout | PASS | The shop records a transfer on the parcel. It does not record a bank-payout status, and the webhook does not handle payout paid or payout failed. After the bank payout the finance screen shows £0.00 still pending with the seller. It does not show a new transfer. |
+| Repeated and delayed events | PASS | The check suite, including both concurrency tests, passed. A finished Stripe event is skipped. A second delivery waits while the first is still working. The same seller-debt key is stored once. A reversal larger than the transfer was refused and the reversed amount stayed £0.50. |
+| Reversal after the bank payout | Measured, insufficient refusal NOT VERIFIED | A £0.50 reversal was accepted while the seller’s available balance was £0.00. The seller balance is now −£0.50. Stripe did not return an insufficient-balance refusal. A £27.00 reversal was refused because £25.50 remained, and no further money moved. |
+| Payout refused for an empty balance | PASS | The £1.00 standard payout returned `balance_insufficient`. |
+| Payout refused by the test bank | NOT VERIFIED | The existing test bank was not replaced. A failing bank was not added. |
+| Dispute after the bank payout | NOT VERIFIED | Stripe has no request at the disputes address that was tried. No new charge was created to force a dispute. |
+| Finance screen | PASS | Seller debt £40.00, confirmed reversals £23.35, pending recovery £0.00, reserved funds and negative balances £2.00, seller funds pending £0.00. Controls off. Exposure £467.02, from £427.02 of parcels and £40.00 of debt. The Stripe test line shows −£47.59 available and −£37.13 pending, matching the platform balance. The £26.00 bank payout is not inside the £467.02. The extra £0.50 is the new negative seller balance, counted once with the existing £1.50. |
+| Commit contents | PASS | `c3d1fa0` does not contain the direct-charge study, an environment file, or a live or test secret. The study files are still untracked. |
+| Automated checks | PASS | The full check suite ended `ALL_CHECKS_PASSED`, including the seller-debt and risk concurrency tests. |
+| TypeScript and production build | PASS after one local test correction | `c3d1fa0` as committed does not typecheck: the security check assigns `NODE_ENV`, which TypeScript treats as read-only. A local correction in that check script keeps the same production assertion. With the study files out of the tree, TypeScript passed and `npx next build` passed on Next.js 15.5.29. That correction is not in `c3d1fa0`. |
+| Production database | PASS, read only | The same select as the section above. Risk controls off, minimum order off, budget £200.00, stored minimum £5.00. Nothing was updated. |
+
+The £0.50 reversal also appears on the platform as a £0.50 transfer refund and a £0.50 reserve. The £26.00 bank payout does not. A two-seller basket was not charged.
+
+To release, after the typecheck correction is included: push `c3d1fa0` and deploy that application. Do not run the seller-debt or risk SQL. Both are already in production and both switches are off. Do not change `vercel.json`. The catalogue import stays every 15 minutes. The payout cron stays at 07:00 UTC, with the additional payout schedule every 15 minutes. Do not turn the risk controls or the minimum order on.
+
+To roll back: deploy the application from the parent of `c3d1fa0`. Do not run `supabase/loss-prevention-rollback.sql` or `supabase/risk-controls-rollback.sql`. Those files only turn the switches off, and the switches are already off. Running them would be a production update and is not required. The extra columns can stay. Catalogue imports, postage, commission, and the payout wait stay as they are.
+
+Commercial launch is not ready. Approval is required before the typecheck correction is committed, and before a push or a deploy.
+
+## Commercial feasibility review, 16 December 2026
+
+The current payment system stays in production. This section does not change commission, the £150 cap, postage, payout timing, or the payment architecture. Risk controls and the minimum order stay off. Nothing was pushed or deployed. The direct-charge study remains outside checkout and outside commit `c3d1fa0`.
+
+### Tests completed on 16 December
+
+The sandbox session was test mode. The platform balance read returned `livemode` false. Webhook forwarding was started again to `http://127.0.0.1:3000/api/stripe/webhook` only. No live key was used. No production row was written.
+
+| Test | Result | What was seen |
+| --- | --- | --- |
+| Standard £26.00 bank payout | PASS, already recorded | One standard payout, status paid. The transfer to the seller balance is a different object. |
+| Payout pending, then paid | PASS for those two statuses | The create response was pending. The following read was paid. |
+| Payout in transit, and a bank-rejected payout | NOT VERIFIED | Test mode paid the payout immediately. The existing test bank was not replaced. |
+| Dispute after the bank payout | NOT VERIFIED | Creating a dispute on that charge is not a supported request. No new charge was created to force one. |
+| Reversal larger than the remaining transfer | PASS as a refusal | A £27.00 reversal was refused while £25.50 remained. The reversed amount stayed £0.50 at that point. |
+| Partial reversal after the payout | PASS | £0.50 was accepted and the seller went to −£0.50. |
+| Full reversal of the remainder | PASS | The remaining £25.50 was accepted. The transfer is fully reversed. The seller is −£26.00. The bank payout remains paid. |
+| Reserve created | PASS | The platform shows a £25.50 transfer refund and a £25.50 reserve. Available stayed −£47.59 because the two movements net to zero. The earlier £0.50 did the same. |
+| Reserve released | NOT VERIFIED | Neither reserve has been released. |
+| Negative balance absorbed by Stripe | NOT VERIFIED | The paid-out seller is −£26.00. The study seller is −£80.00. Stripe has not cleared either. |
+| Failed reversal that creates seller debt | NOT VERIFIED in Stripe | The reversal succeeded, so it did not create a new debt. The isolated database concurrency test remains SIMULATED ONLY. |
+| Recovery of that debt from a later seller payment | NOT VERIFIED in Stripe | No later payment was created. The ledger path is covered by the simulated checks. |
+| Duplicate payout | PASS | Repeating the payout idempotency key returned the original payout. |
+| Duplicate and out-of-order webhook protection | PASS in the check suite | The webhook route does not treat `payout.paid` or `payout.failed` as another transfer. |
+| Finance page after the full reversal | PASS | Reserved funds £27.50, counted once. Seller debt stays £40.00. Confirmed reversals stay £23.35. Pending recovery stays £0.00. Seller funds pending £0.00. Exposure £468.52. Stripe reads are present, not zero. Controls remain off. |
+| Finance page on a phone | PASS | The same figures wrap on a 390-pixel width. No control was saved. |
+| Production schema | PASS, earlier read | The open SQL editor still displayed both switches off and the £200 budget. No new query was run and nothing was written. |
+| Automated checks | PASS | `ALL_CHECKS_PASSED` on 16 December. The payment-simulation script still prints its own list of Stripe cases it does not perform. That line does not cancel the sandbox results above. |
+| Order, dispatch, refund, and payout email | NOT VERIFIED | No Resend key is in the local configuration, and no message was sent. A failed email is recorded and does not undo a payment, refund, stock change, or transfer. |
+
+The study seller’s new −£20.00 is a balance transaction described as a Card Dispute Countered Fee. The platform already had its own £20.00 contest fee. Changing `losses_collector` to `stripe` has not removed either fee and has not cleared the connected-account balance.
+
+### Which arrangement is safer
+
+Separate charges and transfers remain the lowest-risk arrangement that has actually been operated. The shop receives the buyer’s payment, pays the card fee, keeps 3.5% by transferring less, and can reverse a transfer. A reversal after the bank has been paid leaves the connected account negative and Stripe reserves the refund on the platform. The shop can still withhold a payout, because a bank payout is a separate call from the transfer.
+
+Direct charges can put the card fee on the seller. On the £10.00 study charge the seller paid £0.52 and the shop received £0.35, and neither fee came back on the refund. The published Stripe setting can also assign an unrecoverable connected-account loss to Stripe. That assignment is saved on the study account. The behaviour was not measured: −£80.00 is still on that seller. Existing accounts cannot be switched. A two-seller basket needs two charges. Stripe refused to lengthen the payout delay after activation, so the hour-after-receipt and 14-day delivery rules stay shop rules, not Stripe settings. Stripe is not an escrow service.
+
+A hybrid would keep one platform charge for a multi-seller basket and use direct charges only for new single-seller accounts. It is a migration, not a setting. It is not in the application.
+
+### Whether 3.5% is sustainable
+
+Marketplace card sales are not the shop’s revenue. At a £10 average, 2% refunds, 0.2% disputes, 20 sellers, and £16 hosting, the published card estimate gives expected operating profit before unconfirmed Connect, payout, Radar, and VAT of £13.37 on £1,000 of sales, £277.72 on £10,000, £1,452.60 on £50,000, £2,921.20 on £100,000, £14,670.00 on £500,000, and £29,356.00 on £1,000,000. Direct charges are only a few pounds higher at £10,000, at £286.30, because the card fee moves to the seller. The hybrid column in the feasibility canvas is a 50/50 label, not a measurement.
+
+The same £10,000 book falls to £96.60 at a £2 average and rises to £318.47 at a £100 average. The £150 cap does not apply at those averages. It applies when one basket of cards reaches about £4,285.72. Two separate seller charges would each take 3.5% unless the existing basket cap is applied first and then split.
+
+At £10,000, moderate risk of 0.5% disputes leaves £215.50. High risk of 5% refunds and 1% disputes leaves £89.60 before the disputed principal. If that 1% of principal, £100, cannot be recovered, the month is −£10.40. The card fee is already in the £89.60 and is not deducted again. One dispute plus hosting on a £1,000 month is about −£1.00. Break-even commission at a £10 average is 2.13% at £1,000 of sales and 0.66% at £10,000. The 3.5% rate clears the expected-loss case above a quiet month. It does not cover a £1,000 month that has a real dispute, and it does not cover unrecovered dispute principal.
+
+Unconfirmed published Connect charges, about £40 of account fees and £130 of payout fees on that £10,000 example, are not deducted. Radar at 8p per payment is not deducted. VAT at 20% of commission is an accountant question, not a bill. The company is not VAT registered.
+
+### Cash, limits, and loss prevention
+
+The finance page shows £468.52 of exposure, already above the £200 planning budget. One £20 dispute fee is inside that budget. Three dispute fees plus three failed £50 reversals are £210. Two dispute fees plus two failed £500 reversals are £1,040. The budget is a control, not a guarantee of maximum loss. The amount of cash to hold is for the accountant. The number to take to that conversation is at least the £468.52 already shown. Several sellers failing together can exceed it.
+
+The proposed seller limits, from £50 for a new seller up to £500 after 50 completed orders, remain a sensible draft because they sit inside the budget only while few sellers are open at once. They are not on. If Stripe cannot be read, the prepared control refuses a new order only when the controls are on. Refunds, webhooks, and payouts already due are not blocked. That fail-safe was not activated.
+
+Practical controls to consider before launch, without turning them on now: keep the £5 minimum as a proposal because a £2 order keeps the least after the 20p fee; use the seller limits and the £200 budget only after approval; delay or review payouts above £500, which the shop already does; alert on a negative connected balance and on reserved funds; refuse new sales from a seller with outstanding debt; keep debt on the seller user, so a replacement Stripe account does not clear it; keep tracked-delivery evidence for disputes. A rolling reserve would need Stripe and solicitor approval. Do not add a buyer surcharge.
+
+### Questions for the solicitor and the accountant
+
+- Who legally owes the buyer a refund when the charge is on the platform, and who owes it if a future direct charge puts the payment on the seller while Stripe is assigned the connected-account loss?
+- Can the seller terms require the seller to repay chargebacks, the £20 dispute fee, unreturned card fees, and a negative balance after a payout?
+- How may the company recover a seller debt, and may it refuse new sales or a payout while that debt is open?
+- Which cancellation and refund rights apply to private sellers and to business sellers?
+- May the shop delay a payout, hold a rolling reserve, or restrict a new seller, and which of those need Stripe approval?
+- Is marketplace commission subject to VAT, and how should unrecovered fees and seller debts be recorded?
+- How much cash should the company hold against the £468.52 already exposed and against a month of unrecovered disputes?
+- Which marketplace reports does HMRC require, and how long must payment records be kept?
+
+None of these answers is claimed here. The shop is not described as legally compliant.
+
+### Migration, if direct charges are approved later
+
+Do not start it now. Existing connected accounts cannot change their loss responsibility, so current sellers would stay on separate charges or would need new onboarding. Checkout, accepted offers, stock reservations, webhooks, refunds, disputes, payouts, the finance report, and the seller terms would all change. A two-seller basket would be two payments, with a risk that the buyer pays one seller and leaves the other. A failed second payment should refund the first only with the buyer’s agreement, because the card fee on that refund is not returned. The £150 cap has to be applied to the whole basket before it is split. A safe sequence is a sandbox multi-seller checkout, then new sellers only, with the current path left in place so it can be turned back on. Estimated effort is a multi-week change, not a setting. It is not part of `c3d1fa0`.
+
+### Release
+
+The typecheck correction was committed after this review and is recorded in the deployment section below.
+
+## Financial protection deployed, 16 December 2026
+
+Release commit `89d90da` is on `main`, on top of `c3d1fa0`. It changes only the security check so the production header assertion typechecks. The same assertion still rejects `'unsafe-eval'` in production. The direct-charge study, the Search Console hook, environment files, and sandbox credentials are not in either commit.
+
+Vercel reported the production deployment complete at 12:16 UTC. The live pages are serving deployment `dpl_qDT2fEoAJbJS4hiaW5hveqcoyywa`. The homepage content policy has no `'unsafe-eval'`. It still allows Stripe, refuses framing, and keeps the camera off. No production SQL was run. A read-only select showed both switches off, the risk budget at £200.00, the minimum stored at £5.00 but off, the warning at 75%, and the review line at 90%. The protection tables and both functions, `apply_seller_debt` and `risk_reserve`, are present.
+
+| Check | Result |
+| --- | --- |
+| Full automated suite, including both concurrency tests, permissions, and security | PASS |
+| TypeScript and production build of the release tree | PASS |
+| Production schema, select only | PASS |
+| Live homepage, listing, privacy, and login | PASS. 44 listings were still on the homepage. Commission on the page is still 3.5%, capped at £150. The three email addresses are still on the privacy notice. |
+| Webhook with no signature | PASS. HTTP 400, invalid signature. No payment was created. |
+| Checkout with an empty body | PASS. HTTP 400, basket invalid. No payment was created. |
+| Signed-in finance page | PASS for the controls. Both switches are off. The budget is still £200.00. Direct charges are not enabled. There are 0 paid production transactions. |
+| Stripe platform balance | PASS as a live read. It showed £0.00 available and £0.00 pending. A failed read would say unavailable, not zero. |
+| Connected reserves, seller funds pending, and the exposure total | Not a calculated live figure. The connected-balance reader refuses a live-mode Stripe balance and returns unknown. The page says “Not confirmed” and the exposure total says “Not available”. It does not invent £0.00 for those lines. |
+| Confirmed reversals and pending recovery | Not confirmed, because production has no tagged reversal ledger. That is an empty book, not a sandbox pass. |
+| Finance page at 390 pixels wide | The heading and the navigation run off the right edge. The shop homepage fits a phone: menu, search, featured card, and the bottom navigation are visible. The signed-in header is crowded. |
+| Order email end to end | NOT VERIFIED. No message was sent. |
+
+The payment system is still separate charge, then transfer. Commission, the £150 cap, postage, refunds, payout timing, and the catalogue schedule were not changed. Risk controls and the minimum order were not turned on.
+
+These Stripe cases stay NOT VERIFIED: a payout remaining in transit, a bank-rejected payout, a dispute after a completed bank payout, release of a Stripe reserve, Stripe absorbing an unrecoverable connected-account balance, and an insufficient-balance reversal. The isolated concurrency checks are simulated. They are not Stripe passes. The sandbox exposure, including the study seller at −£80.00 and the paid-out seller at −£26.00, is not a company trading loss. The profit figures in the feasibility review are projections, not results.
+
+To roll back the application, deploy commit `9797372`, the parent of `c3d1fa0`. Do not run `supabase/loss-prevention-rollback.sql` or `supabase/risk-controls-rollback.sql`. Those files would be a production update, and the switches are already off. Existing database rows and financial history stay. Catalogue imports, postage, commission, and the payout wait stay as they are.
+
+Commercial launch is still not approved. The solicitor and accountant questions remain open. The connected-balance line does not yet calculate on the live Stripe account. The planning budget is already below the sandbox exposure, and the controls that would enforce it are off.
