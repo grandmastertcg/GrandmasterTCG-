@@ -3,6 +3,7 @@ import { applyTypedSku, parseBatchCsv } from "@/lib/batch-csv";
 import { saveBatchListings } from "@/lib/batch-import";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { sellerName, userFromRequest } from "@/lib/require-user";
+import { sellingBlockedResult } from "@/lib/seller-controls";
 import { SELLER_READY_MESSAGE, sellerPayoutsReady, sellerStillOwes } from "@/lib/seller-payout";
 
 export async function POST(request: NextRequest) {
@@ -13,6 +14,9 @@ export async function POST(request: NextRequest) {
     if (limited) return limited;
     if (!(await sellerPayoutsReady(user.id))) return NextResponse.json({ error: SELLER_READY_MESSAGE }, { status: 400 });
     if (await sellerStillOwes(user.id)) return NextResponse.json({ error: "A refund or chargeback is still unpaid. New listings stay off until that amount is taken from a payout." }, { status: 400 });
+    const sellingGate = await sellingBlockedResult(user.id);
+    if (sellingGate.error) return NextResponse.json({ error: "This listing could not be checked, so it was not saved." }, { status: 503 });
+    if (sellingGate.blocked) return NextResponse.json({ error: sellingGate.blocked }, { status: 403 });
 
     const form = await request.formData();
     const file = form.get("file");

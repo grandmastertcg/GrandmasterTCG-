@@ -32,7 +32,11 @@ export const RATE_RULES = {
   "review-write": { limit: 10, windowSeconds: 3600, scope: "user" },
   "report-write": { limit: 10, windowSeconds: 3600, scope: "user" },
   "moderation-read": { limit: 60, windowSeconds: 300, scope: "user" },
-  "moderation-write": { limit: 30, windowSeconds: 600, scope: "user" }
+  "moderation-write": { limit: 30, windowSeconds: 600, scope: "user" },
+  "support-read": { limit: 40, windowSeconds: 300, scope: "user" },
+  "support-write": { limit: 10, windowSeconds: 600, scope: "user" },
+  "support-recovery": { limit: 3, windowSeconds: 3600, scope: "user" },
+  "support-verify": { limit: 3, windowSeconds: 3600, scope: "user" }
 } as const;
 
 export type RateAction = keyof typeof RATE_RULES;

@@ -146,6 +146,16 @@ begin
     end loop;
   end;
 
+  if to_regprocedure('public.support_lookup(text,text)') is not null then
+    if has_function_privilege('anon', 'public.support_lookup(text,text)', 'EXECUTE')
+       or has_function_privilege('authenticated', 'public.support_lookup(text,text)', 'EXECUTE') then
+      raise exception 'Shop permission audit failed: a public role can execute support_lookup';
+    end if;
+    if not has_function_privilege('service_role', 'public.support_lookup(text,text)', 'EXECUTE') then
+      raise exception 'Shop permission audit failed: service_role cannot execute support_lookup';
+    end if;
+  end if;
+
   if to_regprocedure('public.catalogue_identity_guard()') is not null then
     if has_function_privilege('anon', 'public.catalogue_identity_guard()', 'EXECUTE')
        or has_function_privilege('authenticated', 'public.catalogue_identity_guard()', 'EXECUTE') then

@@ -20,6 +20,7 @@ import { userFromRequest } from "@/lib/require-user";
 import { offerLimitMessage } from "@/lib/risk-store";
 import { parcelQuote } from "@/lib/shipping";
 import { readMinimumOrder } from "@/lib/shop-settings";
+import { sellingBlockedResult } from "@/lib/seller-controls";
 import { SEALED_TRADING_CLOSED_MESSAGE } from "@/lib/sealed";
 import { sealedPurchaseBlockedIds } from "@/lib/sealed-store";
 import { supabaseAdmin } from "@/lib/supabase";
@@ -174,6 +175,9 @@ async function submitOffer(userId: string, body: { listingId?: unknown; amount?:
   if (loaded.error) throw new Error(loaded.error.message);
   const listing = loaded.data;
   if (!listing || !listing.seller_id) return json({ error: "This listing cannot take an offer." }, 400);
+  const sellingGate = await sellingBlockedResult(listing.seller_id);
+  if (sellingGate.error) return json({ error: "This offer could not be checked, so it was not saved." }, 503);
+  if (sellingGate.blocked) return json({ error: sellingGate.blocked }, 403);
   const sealedGate = await sealedPurchaseBlockedIds([listingId]);
   if (sealedGate.error) return json({ error: sealedGate.error }, 503);
   if (sealedGate.blocked.has(listingId)) return json({ error: SEALED_TRADING_CLOSED_MESSAGE }, 403);
@@ -269,6 +273,9 @@ async function changeOffer(userId: string, body: { action?: unknown; offerId?: u
   const blocked = offerActionError({ actor, action, status: offer.status, turn: offer.turn, expired: false });
   if (blocked) return json({ error: blocked }, 400);
   if (action === "accept" || action === "counter") {
+    const sellingGate = await sellingBlockedResult(offer.seller_id);
+    if (sellingGate.error) return json({ error: "This offer could not be checked, so it was not saved." }, 503);
+    if (sellingGate.blocked) return json({ error: sellingGate.blocked }, 403);
     const sealedGate = await sealedPurchaseBlockedIds([offer.listing_id]);
     if (sealedGate.error) return json({ error: sealedGate.error }, 503);
     if (sealedGate.blocked.has(offer.listing_id)) return json({ error: SEALED_TRADING_CLOSED_MESSAGE }, 403);

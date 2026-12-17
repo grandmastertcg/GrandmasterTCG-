@@ -7,6 +7,7 @@ import { sellerName, userFromRequest } from "@/lib/require-user";
 import { listingLimitMessage } from "@/lib/risk-store";
 import { SEALED_TRADING_CLOSED_MESSAGE, SEALED_TRADING_OPEN, sealedCondition, sealedIdentityKey, readSealedDraft } from "@/lib/sealed";
 import { sealedStorageMissing } from "@/lib/sealed-store";
+import { sellingBlockedResult } from "@/lib/seller-controls";
 import { SELLER_READY_MESSAGE, sellerPayoutsReady, sellerStillOwes } from "@/lib/seller-payout";
 import { acceptedSellerPack, parcelQuote, type PackedItem } from "@/lib/shipping";
 import { supabaseAdmin } from "@/lib/supabase";
@@ -125,6 +126,9 @@ async function createListing(request: NextRequest, sellerId: string, name: strin
   if (limited) return limited;
   if (!(await sellerPayoutsReady(sellerId))) return NextResponse.json({ error: SELLER_READY_MESSAGE }, { status: 400 });
   if (await sellerStillOwes(sellerId)) return NextResponse.json({ error: "A refund or chargeback is still unpaid. New listings stay off until that amount is taken from a payout." }, { status: 400 });
+  const sellingGate = await sellingBlockedResult(sellerId);
+  if (sellingGate.error) return NextResponse.json({ error: "This listing could not be checked, so it was not saved." }, { status: 503 });
+  if (sellingGate.blocked) return NextResponse.json({ error: sellingGate.blocked }, { status: 403 });
   const productId = String(body.sealedProductId ?? body.sealed_product_id ?? "");
   if (!/^[0-9a-f-]{36}$/i.test(productId)) return NextResponse.json({ error: "Choose a sealed product from the catalogue." }, { status: 400 });
   const condition = sealedCondition(String(body.condition ?? ""));

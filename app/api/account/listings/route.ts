@@ -5,6 +5,7 @@ import { explicitLanguage, sameCatalogueText } from "@/lib/catalogue";
 import { SALE_GAMES, conditionLabel, conditionNote, languagesFor, saleCondition, withConditionNote } from "@/lib/catalog";
 import { MAX_CARD_MESSAGE, MAX_CARD_PENCE } from "@/lib/commission";
 import { listingLimitMessage } from "@/lib/risk-store";
+import { sellingBlockedResult } from "@/lib/seller-controls";
 import { SELLER_READY_MESSAGE, sellerPayoutsReady, sellerStillOwes } from "@/lib/seller-payout";
 import { GRADERS, GRADES, gradeLabel } from "@/lib/grades";
 import { ownCardPhoto } from "@/lib/photos";
@@ -59,6 +60,9 @@ export async function POST(request: NextRequest) {
     if (limited) return limited;
     if (!(await sellerPayoutsReady(user.id))) return NextResponse.json({ error: SELLER_READY_MESSAGE }, { status: 400 });
     if (await sellerStillOwes(user.id)) return NextResponse.json({ error: "A refund or chargeback is still unpaid. New listings stay off until that amount is taken from a payout." }, { status: 400 });
+    const sellingGate = await sellingBlockedResult(user.id);
+    if (sellingGate.error) return NextResponse.json({ error: "This listing could not be checked, so it was not saved." }, { status: 503 });
+    if (sellingGate.blocked) return NextResponse.json({ error: sellingGate.blocked }, { status: 403 });
 
     const body = await request.json();
     const name = String(body.name ?? "").trim();

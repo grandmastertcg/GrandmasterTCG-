@@ -5,6 +5,7 @@ import { enforceRateLimit } from "@/lib/rate-limit";
 import { applyInventoryFilter } from "@/lib/seller-inventory";
 import { commissionOnSale } from "@/lib/commission";
 import { listingLimitMessage, readRiskControls } from "@/lib/risk-store";
+import { sellingBlockedResult } from "@/lib/seller-controls";
 import { SEALED_TRADING_CLOSED_MESSAGE } from "@/lib/sealed";
 import { sealedPurchaseBlockedIds } from "@/lib/sealed-store";
 import { BULK_LIMIT, parseInventoryFilter, proposedPrice, proposedStock, type PriceChange, type StockChange } from "@/lib/seller-tools";
@@ -84,6 +85,11 @@ export async function POST(request: NextRequest) {
   const mine = new Map((loaded.data ?? []).map((row) => [row.id, row as Owned]));
   const change = kind === "price" ? priceChange(body) : null;
   const quantity = kind === "stock" ? stockChange(body) : null;
+  if (kind === "resume") {
+    const sellingGate = await sellingBlockedResult(user.id);
+    if (sellingGate.error) return NextResponse.json({ error: "This listing could not be checked, so it was not resumed." }, { status: 503 });
+    if (sellingGate.blocked) return NextResponse.json({ error: sellingGate.blocked }, { status: 403 });
+  }
   if (kind === "price" && !change) return NextResponse.json({ error: "Enter the price change." }, { status: 400 });
   if (kind === "stock" && !quantity) return NextResponse.json({ error: "Enter the quantity change." }, { status: 400 });
 

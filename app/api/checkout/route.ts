@@ -9,6 +9,8 @@ import { saleCondition } from "@/lib/catalog";
 import { SEALED_TRADING_CLOSED_MESSAGE, isSealedCondition } from "@/lib/sealed";
 import { listingPacks, sealedPurchaseBlockedIds } from "@/lib/sealed-store";
 import { enforceRateLimit } from "@/lib/rate-limit";
+import { sellingBlockedResult } from "@/lib/seller-controls";
+import { BUYER_SELLING_BLOCK_MESSAGE } from "@/lib/support-centre";
 import { sellerPayoutsReady } from "@/lib/seller-payout";
 import { holdCount } from "@/lib/offer-store";
 import { minimumOrderMessage } from "@/lib/loss-prevention";
@@ -132,6 +134,9 @@ export async function POST(req: NextRequest) {
       : { data: [], error: null };
     const awayIds = new Set((away.error ? [] : away.data ?? []).map((row) => row.seller_id));
     for (const sellerId of sellerIds) {
+      const sellingGate = await sellingBlockedResult(sellerId);
+      if (sellingGate.error) return NextResponse.json({ error: "This order could not be checked, so it was not taken." }, { status: 503 });
+      if (sellingGate.blocked) return NextResponse.json({ error: BUYER_SELLING_BLOCK_MESSAGE }, { status: 400 });
       if (await sellerPayoutsReady(sellerId)) continue;
       const sellerName = products.find((product) => product.seller_id === sellerId)?.seller_name || "That seller";
       return NextResponse.json({ error: `${sellerName} has not finished the Stripe identity and bank check, so that card cannot be bought yet.` }, { status: 400 });
