@@ -281,7 +281,12 @@ img.mk-face { background: #edf1f5; max-width: 100%; }
 .desk-table form label:has(input[type="checkbox"]) { display: flex; align-items: flex-start; gap: 8px; }
 .desk-form input, .desk-form select, .desk-table form input, .desk-table form select, .desk-card-fields input { width: 100%; max-width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--field); color: var(--ink); }
 .desk-table form input[type="checkbox"] { width: 1.1rem; max-width: 1.1rem; padding: 0; }
-.desk-form button, .desk-card-fields + button { background: var(--gold-fill); color: var(--on-gold); border: 0; border-radius: 10px; padding: 12px 16px; font-weight: 800; }
+.desk-form button, .desk-card-fields + button, .desk-code button { background: var(--gold-fill); color: var(--on-gold); border: 0; border-radius: 10px; padding: 12px 16px; font-weight: 800; }
+.admin-auth { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--paper); color: var(--ink); padding: 24px 16px; box-sizing: border-box; }
+.admin-auth .join-card { width: min(440px, 100%); margin: 0; box-sizing: border-box; }
+.admin-auth nav { display: flex; flex-wrap: wrap; gap: 12px 16px; }
+.desk-code { display: grid; gap: 6px; min-width: 0; font-size: 13px; font-weight: 800; color: var(--muted); }
+.desk-code input { width: 100%; max-width: 12rem; box-sizing: border-box; border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--field); color: var(--ink); }
 .desk-form button:disabled { opacity: 0.6; }
 .desk-card-fields { display: grid; grid-template-columns: 160px 160px; gap: 12px; margin-top: 12px; }
 .desk-card-fields label { display: grid; gap: 6px; font-size: 13px; font-weight: 800; color: var(--muted); }
@@ -290,6 +295,7 @@ img.mk-face { background: #edf1f5; max-width: 100%; }
   .desk h1 { font-size: 32px; }
   .desk-head, .desk-table article, .desk-stats, .desk-card-fields { display: grid; grid-template-columns: minmax(0, 1fr); }
   .desk-stats { grid-template-columns: 1fr; }
+  .desk-code input { max-width: none; }
 }
 
 .mk-account { color: var(--nav); text-decoration: none; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

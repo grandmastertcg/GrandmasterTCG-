@@ -170,7 +170,7 @@ export default function SellerSupportPage() {
           <input value={query} onChange={(event) => setQuery(event.target.value)} autoComplete="off" />
         </label>
         {fresh ? (
-          <label>
+          <label className="desk-code">
             Authenticator code
             <input value={authCode} onChange={(event) => setAuthCode(event.target.value)} inputMode="numeric" autoComplete="one-time-code" />
           </label>

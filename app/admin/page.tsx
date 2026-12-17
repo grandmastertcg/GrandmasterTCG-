@@ -106,6 +106,7 @@ export default function AdminPage() {
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [fresh, setFresh] = useState(false);
+  const [recordsReady, setRecordsReady] = useState(false);
   const [authCode, setAuthCode] = useState("");
 
   useEffect(() => {
@@ -207,6 +208,7 @@ export default function AdminPage() {
       if (!response.ok) throw new Error(body.error || "Transactions could not be loaded.");
       setTransactions(Array.isArray(body.transactions) ? body.transactions : []);
       setParcels(Array.isArray(body.parcels) ? body.parcels : []);
+      setRecordsReady(true);
       const refunds = await fetch("/api/admin/refunds", {
         headers: guardedHeaders(sessionToken, proof, proof ? stepNonce() : ""),
         cache: "no-store"
@@ -305,18 +307,32 @@ export default function AdminPage() {
     return <main className="desk"><p>Sign in to open the shop finances. <a href="/login">Sign in</a></p></main>;
   }
 
+  if (fresh && !recordsReady) {
+    return (
+      <main className="admin-auth join">
+        <form className="join-card" onSubmit={(event) => { event.preventDefault(); void loadTransactions(token); }}>
+          <p className="desk-kicker">GrandmasterTCG</p>
+          <h1>Authenticator</h1>
+          <p>Enter a new code to load the administrator records. The code is not stored.</p>
+          <label>
+            Authenticator code
+            <input value={authCode} onChange={(event) => setAuthCode(event.target.value)} inputMode="numeric" autoComplete="one-time-code" />
+          </label>
+          <button type="submit" disabled={refreshing}>{refreshing ? "Checking..." : "Load records"}</button>
+          {error ? <p>{error}</p> : null}
+          <nav>
+            <a href="/admin/products">Shop cards</a>
+            <a href="/admin/catalogue">Catalogue</a>
+            <a href="/admin/sealed">Sealed catalogue</a>
+            <a href="/admin/moderation">Moderation</a>
+            <a href="/admin/support">Seller support</a>
+          </nav>
+        </form>
+      </main>
+    );
+  }
+
   return (
-    <>
-    {fresh ? (
-      <form className="desk" onSubmit={(event) => { event.preventDefault(); void loadTransactions(token); }}>
-        <label>
-          Authenticator code
-          <input value={authCode} onChange={(event) => setAuthCode(event.target.value)} inputMode="numeric" autoComplete="one-time-code" />
-        </label>
-        <button type="submit">Load records</button>
-        {error ? <p>{error}</p> : null}
-      </form>
-    ) : null}
     <TransactionsScreen
       transactions={transactions}
       parcels={parcels}
@@ -398,6 +414,7 @@ export default function AdminPage() {
       notice={notice}
       error={error}
       refreshing={refreshing}
+      authenticator={fresh ? { value: authCode, onChange: setAuthCode } : null}
       onRefresh={() => loadTransactions()}
       onRetryEmail={async (id) => {
         setNotice("");
@@ -434,7 +451,6 @@ export default function AdminPage() {
         await loadTransactions(token);
       }}
     />
-    </>
   );
 }
 
@@ -467,6 +483,7 @@ function TransactionsScreen({
   notice,
   error,
   refreshing,
+  authenticator,
   onRefresh,
   onRetryEmail,
   onDecide
@@ -499,6 +516,7 @@ function TransactionsScreen({
   notice: string;
   error: string;
   refreshing: boolean;
+  authenticator: { value: string; onChange: (value: string) => void } | null;
   onRefresh: () => void;
   onRetryEmail: (id: string) => void;
   onDecide: (id: string, action: "refund" | "release" | "approve") => void;
@@ -520,6 +538,12 @@ function TransactionsScreen({
           <a href="/admin/sealed">Sealed catalogue</a>
           <a href="/admin/moderation">Moderation</a>
           <a href="/admin/support">Seller support</a>
+          {authenticator ? (
+            <label className="desk-code">
+              Authenticator code
+              <input value={authenticator.value} onChange={(event) => authenticator.onChange(event.target.value)} inputMode="numeric" autoComplete="one-time-code" />
+            </label>
+          ) : null}
           <button type="button" onClick={onRefresh} disabled={refreshing}>
             {refreshing ? "Refreshing..." : "Refresh"}
           </button>
