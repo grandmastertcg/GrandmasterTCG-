@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SALE_CONDITIONS, saleCondition } from "@/lib/catalog";
+import { SEALED_TRADING_CLOSED_MESSAGE, isSealedCondition } from "@/lib/sealed";
+import { listingPackages, sealedPurchaseBlockedIds } from "@/lib/sealed-store";
 import {
   compareBaskets,
   describeOptimiseResult,
@@ -52,6 +54,8 @@ type ListingRow = {
   image_url?: string | null;
   back_image_url?: string | null;
   catalogue_cards?: CatalogueCard | CatalogueCard[] | null;
+  sealed_product_id?: string | null;
+  pack?: { lengthMm: number; widthMm: number; heightMm: number; grams: number } | null;
 };
 
 function unavailable() {
@@ -81,6 +85,7 @@ function requested(row: ListingRow): RequestedCard {
     grade: row.grade,
     bundleSize: row.bundle_size,
     catalogueId: row.catalogue_id,
+    sealedProductId: row.sealed_product_id ?? null,
     catalogueVerified: Boolean(row.catalogue_id && sameCatalogueLanguage(catalogueLanguage, row.language))
   };
 }
@@ -94,13 +99,14 @@ function offerFrom(row: ListingRow, quantity: number): OptimiseOffer {
     quantity,
     unitPricePence: row.price_pence,
     stock: row.stock,
-    graded: saleCondition(row.condition, row.game ?? undefined) == null,
-    cardsInListing: bundleSize(row.bundle_size),
+    graded: isSealedCondition(row.condition) ? false : saleCondition(row.condition, row.game ?? undefined) == null,
+    cardsInListing: isSealedCondition(row.condition) ? 1 : bundleSize(row.bundle_size),
     postageSize: row.postage_size,
     condition: row.condition || "",
     language: row.language || "",
     imageUrl: row.image_url ?? null,
-    backImageUrl: row.back_image_url ?? null
+    backImageUrl: row.back_image_url ?? null,
+    pack: row.pack ?? null
   };
 }
 
@@ -229,6 +235,16 @@ async function planBasket(quantities: Map<string, number>, buyerId: string | nul
     return true;
   }
 
+  const packages = await listingPackages([...candidates.keys()]);
+  for (const row of [...candidates.values(), ...basket]) {
+    row.pack = packages.packs.get(row.id) ?? null;
+    row.sealed_product_id = packages.sealedIds.get(row.id) ?? null;
+  }
+  const sealedGate = await sealedPurchaseBlockedIds([...new Set([...basket.map((row) => row.id), ...candidates.keys()])]);
+  if (sealedGate.error) return NextResponse.json({ error: sealedGate.error }, { status: 503 });
+  if (basket.some((row) => sealedGate.blocked.has(row.id))) return NextResponse.json({ error: SEALED_TRADING_CLOSED_MESSAGE }, { status: 400 });
+  for (const id of sealedGate.blocked) candidates.delete(id);
+
   const demands = basket.map((row) => {
     const quantity = quantities.get(row.id) ?? 0;
     const identity = requested(row);
@@ -239,8 +255,9 @@ async function planBasket(quantities: Map<string, number>, buyerId: string | nul
   });
   if (demands.some((demand) => demand.offers.reduce((sum, offer) => sum + offer.stock, 0) < demand.quantity)) return unavailable();
 
-  const currentLines = basket.map((row) => offerFrom(row, quantities.get(row.id) ?? 0));
+  const currentLines = basket.map((row) => offerFrom(candidates.get(row.id) ?? row, quantities.get(row.id) ?? 0));
   const current = quoteLines(currentLines);
+  if (current.unpriced) return NextResponse.json({ error: "This sealed product is larger or heavier than the postage the shop prices." }, { status: 400 });
   const minimum = await readMinimumOrder();
   const sellerLimits = await sellerCardLimits([...candidates.values()].flatMap((row) => row.seller_id ? [row.seller_id] : []));
   const plan = optimiseDemands(demands, {

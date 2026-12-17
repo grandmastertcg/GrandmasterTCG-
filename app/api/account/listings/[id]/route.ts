@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { userFromRequest } from "@/lib/require-user";
 import { conditionNote, languagesFor, saleCondition, withConditionNote } from "@/lib/catalog";
+import { SEALED_TRADING_CLOSED_MESSAGE, isSealedCondition, sealedCondition } from "@/lib/sealed";
+import { sealedPurchaseBlockedIds } from "@/lib/sealed-store";
 import { normaliseLanguage } from "@/lib/language-normalise";
 import { MAX_CARD_MESSAGE, MAX_CARD_PENCE } from "@/lib/commission";
 import { listingLimitMessage } from "@/lib/risk-store";
@@ -46,8 +48,12 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
     }
     if (!existing) return NextResponse.json({ error: "That listing is not yours." }, { status: 404 });
     if (!existing.active) return NextResponse.json({ error: "This listing has been removed." }, { status: 400 });
+    const sealedGate = await sealedPurchaseBlockedIds([id]);
+    if (sealedGate.error) return NextResponse.json({ error: sealedGate.error }, { status: 503 });
+    if (sealedGate.blocked.has(id)) return NextResponse.json({ error: SEALED_TRADING_CLOSED_MESSAGE }, { status: 403 });
 
-    const graded = Boolean(existing.grader) || !saleCondition(existing.condition);
+    const sealed = isSealedCondition(existing.condition);
+    const graded = !sealed && (Boolean(existing.grader) || !saleCondition(existing.condition));
     const update: { price_pence: number; stock?: number; condition?: string; seller_business?: boolean; language?: string; rarity?: string | null; business_legal_name?: string | null; business_address?: string | null; business_contact?: string | null } = { price_pence: pence };
     if (body.rarity !== undefined) update.rarity = preservedRarity(body.rarity) || null;
     const legalName = String(body.business_legal_name ?? "").trim();
@@ -77,7 +83,14 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
     if (languageOptions.length > 1 && chosenLanguage) {
       update.language = chosenLanguage;
     }
-    if (graded) {
+    if (sealed) {
+      const stock = Number(body.stock);
+      const condition = sealedCondition(String(body.condition ?? existing.condition));
+      if (!condition) return NextResponse.json({ error: "Choose Factory sealed or Packaging damaged." }, { status: 400 });
+      if (!Number.isInteger(stock) || stock < 1 || stock > 99) return NextResponse.json({ error: "Stock must be between 1 and 99." }, { status: 400 });
+      update.stock = stock;
+      update.condition = condition;
+    } else if (graded) {
       update.stock = 1;
       if (existing.game === "Pokémon" && body.condition_note !== undefined) {
         const note = String(body.condition_note ?? "").trim();

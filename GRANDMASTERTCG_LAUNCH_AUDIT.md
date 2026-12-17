@@ -1,6 +1,6 @@
 # GrandmasterTCG launch-readiness audit
 
-9 December 2026. The 15 December 2026 sandbox results are at the end of this file and do not replace the measurements in the earlier sections. A continuation the same evening, covering signed local webhooks and a dispute after a transfer, follows that section. The financial-protection changes prepared after that continuation are in the section before the local verification. The local verification follows it. The deployment checks and the direct-charge proposal follow the local verification. The sandbox proof and the measured charges follow those checks. The 16 December payout section records the £26.00 standard payout, the checks before release, and the rollback for commit `c3d1fa0`. The commercial feasibility review follows that section. The deployment record follows the review and is live on commit `89d90da`. The finance dashboard correction follows that record and is live on commit `c9004e7`. The commercial-launch preparation on 16 December follows that correction. Search Console verification was completed later the same day and is recorded at the end of this file. That verification is not a commercial launch. This is a review of the live site, the source on `main`, the production record in `GRANDMASTERTCG_AUDIT.md`, and the official pages cited below. The interface fixes are live on commit `3d31e36`. The reserved-stock search and the finish-selection screen are live on commit `80de71b`. No payment was taken. The approved English pilot for Destined Rivals and Ascended Heroes is stored. The 44 pending catalogue reviews were not approved or linked, and no extra service was bought.
+9 December 2026. The 15 December 2026 sandbox results are at the end of this file and do not replace the measurements in the earlier sections. A continuation the same evening, covering signed local webhooks and a dispute after a transfer, follows that section. The financial-protection changes prepared after that continuation are in the section before the local verification. The local verification follows it. The deployment checks and the direct-charge proposal follow the local verification. The sandbox proof and the measured charges follow those checks. The 16 December payout section records the £26.00 standard payout, the checks before release, and the rollback for commit `c3d1fa0`. The commercial feasibility review follows that section. The deployment record follows the review and is live on commit `89d90da`. The finance dashboard correction follows that record and is live on commit `c9004e7`. The commercial-launch preparation on 16 December follows that correction. Search Console verification was completed later the same day. A further preparation the same day, covering order email, adviser briefings, data protection, reserves, database backups, and a launch plan, follows that record. Nothing in it authorises a commercial launch. This is a review of the live site, the source on `main`, the production record in `GRANDMASTERTCG_AUDIT.md`, and the official pages cited below. The interface fixes are live on commit `3d31e36`. The reserved-stock search and the finish-selection screen are live on commit `80de71b`. No payment was taken. The approved English pilot for Destined Rivals and Ascended Heroes is stored. The 44 pending catalogue reviews were not approved or linked, and no extra service was bought.
 
 Nothing in this report is a legal opinion, a tax opinion, or a claim that the shop is compliant. Items marked for a solicitor, an accountant, or a data-protection adviser stay open until that person advises.
 
@@ -1612,6 +1612,194 @@ After the deployment, a Googlebot fetch confirmed:
 
 The sitemap error to report is the first “Couldn't fetch” status. Google then processed the same sitemap successfully. No other sitemap error remained on the detail page. The homepage is indexed. The marketplace, listing, and catalogue pages are in the priority crawl queue and are not indexed yet.
 
-Commercial launch remains blocked by the unanswered solicitor, accountant, and data-protection questions, by the unsent order emails, by the free database plan, and by the planning budget. Search Console ownership is verified.
+Commercial launch remains blocked by the unanswered solicitor, accountant, and data-protection questions, by the free database plan, and by the planning budget. The order-email tests were completed later the same day and are recorded as complete below. Search Console ownership is verified.
 
 To roll back the verification tag, remove `GOOGLE_SITE_VERIFICATION` from Vercel Production and deploy commit `bd40431`. Do not change DNS.
+
+## Final commercial-launch preparation, 16 December 2026
+
+This is preparation. No application change was deployed. Commission, postage, refunds, payout timing, risk controls, the minimum order, catalogue imports, and the separate-charge-then-transfer payment path were not changed. No production SQL was run, no live payment was created, no subscription was bought, and no adviser was hired.
+
+### Order email
+
+The isolated local application sent a synthetic £12.90 order through the real mail functions. The recipient was support@grandmastertcg.co.uk. With the sending key absent, the buyer and seller rows were recorded as failed, no request left the computer, and the order total, commission, charge, transfer, and refund identifiers were unchanged.
+
+A temporary Resend key was then created on the existing free plan. It had sending access only and was restricted to grandmastertcg.co.uk. It was not the production-auth key and it was not the production-orders key. Those two keys were left in place, as were the unused shop and Onboarding keys.
+
+The temporary key sent the buyer confirmation, the seller sale notice, the Royal Mail tracking link for the synthetic number, the delivery note dated 30 December from a 16 December delivery, the £12.90 refund notes to the buyer and the seller, and the £12.16 payout note. Resend’s email list showed those seven messages, and a later retry of the separate failed buyer confirmation, as Delivered to support@grandmastertcg.co.uk. Each of the seven workflow messages used the order and parcel references, the reply address support@grandmastertcg.co.uk, the amounts above, and the company footer for GRANDMASTERTCG LTD, company 17621175, 66 Paul Street. A sending-only key cannot read the provider’s event log. That request returned 401, so delivery was read from the Resend email list.
+
+Posting the same buyer message again with the same idempotency key returned HTTP 200 and the same provider id. It did not create another send. Retrying the failed buyer confirmation was accepted. That retry belonged to a different synthetic order, so it was not a second copy of the delivered order. After the failure and after the successful send, the local payment fields were unchanged. A missed or failed email does not undo a payment, a stock change, a tracking number, a refund, or a transfer.
+
+The temporary key was deleted in the Resend dashboard. The local file that held it was removed. No production key was deleted. The synthetic local orders were removed. This pass does not authorise a commercial launch, and it does not change production mail settings.
+
+### Advisers
+
+Fixed-fee briefing notes and quotation emails are in `docs/adviser/`. They ask a solicitor about private and business sellers, company identification, cancellation and refunds, holding customer payments, financial-services regulation, chargebacks, unrecovered processing fees, seller debt, payout limits, buyer protection, catalogue rights, and the Online Safety Act. They ask an accountant about VAT, Corporation Tax, seller funds, fees, refunds, disputes, platform reporting, connected-account charges, reserves, profitability, and unpaid seller debt. The emails ask for a quotation. They do not hire anyone.
+
+### Data protection
+
+The ICO fee pages read on 16 December 2026 put a marketplace outside the narrow exemptions the ICO lists. The official self-assessment was then completed in the browser and was not submitted as a registration or a payment. The answers were: not a public authority; currently using personal information for commercial reasons, with £0 of production takings; not a qualifying not-for-profit; using personal information; using it electronically; deciding how it is used; not providing the listed legal, financial, health, education, childcare, or property services; processing for a listed reason because the shop shares a buyer’s delivery details with the seller of that parcel; ten or fewer staff, counting directors, without a named headcount; not a charity; no earlier registration. The form did not ask for turnover on that path. It stated that the fee is tier 1, £52, or £47 if direct debit is used. Pay now was not clicked. An adviser still has to confirm that reading. The “currently trading” answer follows the ICO’s wording for commercial use of personal information. It is not a statement that trade has started for Corporation Tax. The privacy notice already covers accounts, orders, messages, a six-year order retention, and a support address for access requests. It does not name the one-month response period, and it does not name images.carduploader.com, which hosts accepted seller photographs. No advertising cookie was found. The sign-in session, theme, and basket are browser storage. An adviser still has to say whether a banner is required. No legal wording was changed. The assessment is `docs/adviser/data-protection-assessment.md`.
+
+### Cash and the software limit
+
+Company cash and the £200 software exposure budget are different. The software budget, the £150 warning, the £180 review line, the £50 new-seller limit, and the £5 minimum were not switched on.
+
+| Cash set aside | Measured sandbox exposure of £468.52 | Room beside the current £200 software budget |
+| --- | --- | --- |
+| £200 | Short by £268.52 | None |
+| £500 | Covered, with £31.48 left | £300 |
+| £1,000 | Covered | £800 |
+| £2,000 | Covered | £1,800 |
+| £5,000 | Covered | £4,800 |
+
+One published card fee on a £12.90 refund is 39p. The measured test fees kept by Stripe were 32p and 86p. One measured dispute fee is £20. One dispute fee plus one failed £50 reversal is £70. Three dispute fees plus three failed £50 reversals are £210, which is £10 above the software budget. The narrow monthly model, excluding Connect fees, payout fees, Radar, VAT, and unrecovered dispute fees, crosses zero at £480 of card sales. At £10,000 of card sales it shows £317.72, or £277.72 if the dispute fees stay with the company. Those are illustrations.
+
+£1,000 of company cash is the figure proposed for discussion with the accountant. It has not been set aside. The software limit stays £200, unchanged and switched off, until the adviser agrees a change. £200 of cash is not a launch reserve. £500 covers the measured sandbox pattern but leaves too little for hosting and another dispute fee.
+
+### Database
+
+The local database is 14 MB, with 22 orders, 12 products, 5 accounts, and 8 stored files totalling 560 bytes. A full dump was restored into an empty local database named `gmprepcheck`. The same counts came back. A probe row written only in the restored database did not appear in the source. Three restore errors were Supabase internals and the vault secrets table. The shop tables and the account count were restored. Production was not dumped and was not restored.
+
+Production was last measured at 27.82 MB on 9 December 2026, inside the free plan’s 500 MB database allowance. It was not measured again, because this preparation does not run production SQL. The free plan still pauses after a week of low activity and has no scheduled backups. Supabase’s pricing page, read the same day, lists Pro from $25 a month, a $10 compute credit covering one Micro instance, 8 GB of disk, 250 GB of egress, and daily backups kept for 7 days. Point-in-time recovery is listed at $100 a month for 7 days. At the existing £0.80 assumption, $25 is £20 and the Vercel Pro cycle of $20 is £16. Neither figure includes VAT or an overage. No plan was bought.
+
+Seller photographs that pass the shop’s check are served from images.carduploader.com. A database restore brings back their addresses. It does not bring back those files. The card-photos bucket has to be copied separately if it holds pictures. The recurring plan, including the free-plan and Pro comparison, is `docs/adviser/backup-plan.md`. It is written and it is not running. No production dump was taken.
+
+### Launch plan
+
+The plan is `docs/adviser/launch-plan.md`. Order email is complete. The weekly backup that follows was not yet running when the paragraph below was written. The remaining essential blockers are only those in `docs/adviser/launch-checklist.md`. Financial controls stay switched off until a separate approval, and that approval is not one of those blockers.
+
+Commercial launch is not approved.
+
+## Order email complete, and the recovery checklist, 16 December 2026
+
+Order email is complete. Resend delivered the synthetic buyer confirmation, seller notice, tracking link, delivery note, both refund notes, and the payout note to support@grandmastertcg.co.uk, plus the retry of a separate failed confirmation. The idempotent replay returned the same provider id. A missing key left the payment fields unchanged. The temporary sending key was deleted. production-auth and production-orders remain. Earlier rows in this file that say order email was not verified describe the position before this pass.
+
+The production backup and disaster-recovery procedure is `docs/adviser/backup-plan.md`. It covers an encrypted off-site copy, restore testing into an empty database, the card-photos bucket, photographs on images.carduploader.com, and recovery of the Vercel configuration by name. No production dump was taken. Supabase Pro was not bought. Once live trading begins, the same procedure requires a daily encrypted copy, because Stripe will not rebuild the shop’s orders and stock. That daily copy is not running.
+
+The remaining essential blockers are the solicitor’s advice, the accountant’s advice including the £1,000 cash proposal, confirmation of the £52 self-assessment, a recovery copy that is actually being taken, and a separate launch approval. The checklist is `docs/adviser/launch-checklist.md`. Risk controls and the £5 minimum stay off. Commission, postage, refunds, payouts, the separate-charge-then-transfer path, and catalogue imports were not changed. Nothing was deployed, paid, or purchased.
+
+## Production backup running, 16 December 2026
+
+A read-only production copy was authorised and taken. Production records were not modified. The copy was encrypted before it was placed in the existing OneDrive folder. The encrypted database file is 1,334,822 bytes. OneDrive is managing the file and shows it as available on this device. No quota error was reported, and no extra OneDrive storage was bought. Supabase Pro, at the published $25 a month, and point-in-time recovery, at $100 a month, were not bought.
+
+The encrypted file was decrypted and restored into a new local database only. These counts matched production, and the local database was then removed: 44 listings, 5 accounts, 11,957 catalogue cards, 221 catalogue sets, 44 catalogue reviews, 0 orders, 0 order items, 0 shipments, 1 seller payout account, 0 Stripe events, 0 seller-debt events, and 0 seller-recovery rows. The shop settings still read as risk controls off, the minimum order off, and the software budget £200. Vault secrets were not included. The local Postgres does not have Supabase’s hosted roles, and the restore reported those role errors. The shop counts still matched.
+
+Supabase storage has 2 buckets and 0 files. A separate encrypted note records that. There were no storage files to copy. Seller photographs on images.carduploader.com are not in the backup. A restore brings back their addresses and does not bring back the files.
+
+The weekly task is Ready and runs on Sunday at 03:10, or at the next sign-in if the computer was off. Each run checks the restore and keeps four weekly files. A failure writes an alert on this PC. The daily task is Disabled. It is prepared for 03:40 and 14-day retention, and it is not running. Both tasks run only while the owner is signed in on this PC.
+
+The encryption key and the database password are on this PC, outside OneDrive and outside Git. The owner confirmed that a copy of the key was saved outside OneDrive. Commercial launch is not approved. The remaining blockers are the solicitor, the accountant, confirmation of the £52 self-assessment, and launch approval.
+
+## Backup failure check, 16 December 2026
+
+The weekly task’s last result is 267011, which is Windows code 0x41303, “the task has not yet run.” Task Scheduler history is switched off, so there is no run event. The task is Ready for 20 December 2026 at 03:10. The daily task remains Disabled. Neither task was started during this check.
+
+The backup log’s earlier failure lines were setup errors: an invalid local database name, a read-only password file, and a restore check that treated missing Supabase roles as a failed backup. Those attempts did not leave an encrypted file. The following attempt wrote the encrypted file that is still in OneDrive.
+
+That file was decrypted and restored again into a new local database. The read-only production connection succeeded, and the live counts matched the restored counts: 44 listings, 5 accounts, 11,957 catalogue cards, 0 orders, 0 shipments, 1 seller payout account, 0 Stripe events, and 0 storage files. `pg_restore` exited 1 and ignored 138 errors. 131 were missing hosted roles, including `supabase_auth_admin`, `supabase_storage_admin`, `supabase_admin`, `supabase_realtime_admin`, `dashboard_user`, and `pgbouncer`. The other 7 said the `supabase_vault` extension and the `vault` schema are not on this PC. No shop-data copy failed. The local test database was removed. The encrypted files were not deleted, and production was not modified.
+
+The backup script now records `RESULT=BACKUP_OK` when the counts match, and it keeps those role and vault messages as warnings. A connection failure, an encryption failure, a count mismatch, or any other restore error still fails the task. A successful run no longer re-registers the scheduled task, because re-registering resets the last result to 267011.
+
+The 267011 result in this section is the reading from before the weekly task was run by hand on 16 December 2026. That later run finished with result 0.
+
+## Sealed products, local database only, 16 December 2026
+
+The sealed-product migration was applied only to the local shop database on this PC. Production was not changed. No Stripe payment, refund, transfer, or payout was created. Commission stays 3.5% with a £150 cap. The payout review point stays £500. The listing ceiling stays £2,500. Risk controls and the £5 minimum stay off.
+
+The first draft of the condition check would have rejected a graded label such as “PSA 10”. The migration now allows the grading companies and grades the listing form already saves, including an optional Pokémon note, and it leaves an existing check alone when a stored condition matches neither the card list nor those graded labels. A raw card at £2.90 remains a large letter.
+
+Synthetic products, all named so they could be recognised and removed, were used for the local checks. Seller submission, a second waiting submission, administrator approval, rejection, merging, barcode reuse, and a correction that would copy another approved product were checked. Two sellers were attached to one approved product. Anonymous and signed-in database roles could not insert or change the sealed catalogue or a listing price. Stock for one copy could be taken by only one of two purchases at the same time, and that copy was put back. An unpaid order did not reduce stock, and removing that unpaid order left the stock unchanged. A refund call with no card payment was refused. A seller could change the price and stock of their own sealed listing and could add tracking to an isolated local order. Another seller could not.
+
+One seller’s basket of a near-mint single, a PSA 10 slab, and a sealed box was priced as one small parcel at £3.75, not as a large letter. Two sellers were priced as two parcels at £7.50. Two boxes stayed at the small-parcel price. Three boxes moved to the £5.70 medium price. Combined weight above 2kg used the £7.55 price. A sealed product over £75 used Special Delivery at £11.35. A package over 10kg was refused rather than priced. The order record for two boxes plus one card stored £5.70 of postage, which is £30.79 of seller proceeds after the 91p commission on £26 of goods.
+
+Search, the Pokémon and booster-box filters, and lowest-price sorting returned both sellers while the synthetic rows existed. The product page included the name and the locally stored photograph. The sealed index title and canonical address were present. The local sitemap included `/sealed` and the approved product and did not include account or admin pages. A retired duplicate returned 404. On a 390-pixel-wide screen the sealed index did not overflow and the bottom navigation used six columns. At 1280 pixels the heading stayed inside the page. The synthetic catalogue rows, listings, submissions, users, and photograph were then removed. The 12 listings and 22 orders already in the local shop remained.
+
+The migration was applied to a disposable local database and the rollback removed the sealed tables there. The local shop database still has the sealed tables and no synthetic products. The existing card, graded, and sports lane checks still behave as before: a near-mint card is a single, a PSA 10 matches the graded lane, a football card matches the sports lane, and a sealed box does not enter those lanes.
+
+No official manufacturer or distributor publishes a sealed-product catalogue that this shop is licensed to copy. The Pokémon Center terms allow personal, non-commercial use and require written consent before commercial copying. No fee for that consent is published. Wizards of the Coast’s fan-content policy allows free, non-commercial fan use and does not licence a commercial product database. Konami’s Yu-Gi-Oh! terms prohibit commercial use, systematic downloading, and scraping without written consent. Bandai’s One Piece card site says images, text, and data may not be reproduced without permission. No published fee was found for any of those consents. CardDex, Cardmarket, TCGplayer, and Scryfall are not those manufacturers. CardDex’s own prices are $0 with attribution, €9 or $10 a month, and €49 or $55 a month. Its terms say it is not approved by The Pokémon Company, and its Cardmarket photographs may not be copied into another store. None of those sources were imported or purchased.
+
+Passed: the local workflow, permission, postage, basket, stock, search, photograph, SEO, sitemap, rollback, and existing card-lane checks above, plus the automated check suite and the sealed unit checks. TypeScript reports four existing errors in the untracked direct-charge study script. The shop build completed after that untracked script was held out of the compile and then put back. It was not changed.
+
+Failed: none in the completed run.
+
+Not verified: a Stripe checkout session, a paid webhook, a card refund, and a payout. The seller’s order page was not opened because that page schedules payout settlement. Stock after a Stripe refund was not tested, because that refund is sent through Stripe. A seller whose payouts are already confirmed was not taken through the listing form; the form correctly refused a seller with no payout account, and the listing row was then saved with the shop’s database role.
+
+## Sealed product integration checks, 16 December 2026
+
+These checks used the local shop database and the Stripe sandbox. Production was not changed. No live charge was created. Commission stays 3.5% with a £150 cap. The payout review point stays £500. The listing ceiling stays £2,500. Risk controls and the £5 minimum stay off. Catalogue imports and payout timing were left as they are.
+
+The experimental direct-charge study script now has local types, so the application type check no longer reports the four errors in that file. The study was kept, puppeteer-core was not installed, and the study remains separate from checkout.
+
+A mixed basket of a near-mint single at £2, a PSA 10 slab at £8, and a sealed box at £12 from one seller, plus a sealed box at £15 from a second seller, was saved as two parcels. Commission was 130 pence, which is 3.5% of the £37 of goods. Proceeds were £24.98 for the first seller and £18.22 for the second, including £3.75 postage on each parcel. The £44.50 sandbox payment succeeded with livemode false. A £2 partial refund succeeded, and the remainder was refunded. The declined test card did not succeed. An unpaid sandbox checkout was expired. Every synthetic sandbox charge inspected afterwards was fully refunded.
+
+Stock stayed unchanged until the payment succeeded, and then one sealed copy was taken. After the refund that copy was still off the shelf. Cancelled and declined payments do not take stock. A refund sends the card money back and does not relist the item. That refund behaviour was left unchanged.
+
+A signed `checkout.session.expired` webhook was accepted by the local app. The same event a second time was ignored, and the stored claim also refused a second processor. A paid checkout webhook was not posted into the app, because completing it would retrieve the session with the app secret, and that secret is not a test key. The payment itself was made and refunded through the sandbox CLI.
+
+A sandbox connected account with payouts enabled was linked to the synthetic seller. The listing form was not called, because that form asks Stripe through the app secret. The listing row was saved directly. The seller order list included the order, and tracking was saved from that order route. Stripe refused the separate transfer of the calculated £24.98 because this sandbox account does not accept that transfer call. The amount offered was the calculated proceeds. The payment architecture was not changed, and no transfer was left open.
+
+A sealed box measured at exactly 160mm deep and 2kg is charged £3.75. Adding 5mm and 50g of outer packaging moves the same box to £7.55. Sealed-only parcels do not add an outer mailer or void fill, so postage can be undercharged when the stored size is the product rather than the posted parcel. Two flat items that cannot be stacked can also be cheaper than placing them side by side. Two 1.2kg boxes of low value are charged £7.55. Goods of £900 use Special Delivery at £14.35, with cover up to £1,000. The existing cover steps stop at the £2,500 listing ceiling. There is no separate sealed compensation table. The price table was not changed.
+
+The existing seller-limit calculation includes a sealed product’s price in the same card total as a single. With the proposed schedule treated as on, an £80 sealed order is refused for a new seller whose open-card limit is £50, and a £40 order is allowed. Postage is outside that card limit. The stored risk-control switch was read as off before and after the checks and was not turned on, so checkout does not reserve that exposure yet. There is no separate sealed exposure cap. The £2,500 listing ceiling and the £500 payout review still apply.
+
+`docs/sealed-catalogue-template.csv` is a manual template for sealed catalogue rows. It contains one clearly synthetic example. No catalogue was scraped or purchased, and no external product data was imported.
+
+The synthetic rows were removed. The local database then had 0 synthetic products, 0 synthetic catalogue rows, and 0 synthetic users. Risk controls and the minimum order remained off.
+
+Passed: the sandbox payment, the partial and full refunds, the declined card, the cancelled checkout, the stock timing, the signed duplicate webhook, the proceeds calculation, the seller order list, and tracking. The automated suite passed, including the seller-debt and risk concurrency checks. TypeScript completed with no errors. The production build completed with 58 pages, including the sealed pages. It was not deployed. The payment simulations inside the suite remain simulations.
+
+Failed: none in the completed run.
+
+Not verified: the seller listing form’s own Stripe account check, and delivery of a paid checkout webhook into the app.
+
+Outstanding limitations: sealed postage can undercharge when the catalogue size is the product box rather than the posted parcel; a refund does not put the copy back on the shelf; this sandbox account cannot receive the separate transfer; risk controls remain off, so the seller limit is calculated but not applied at checkout. Commercial launch is not approved.
+
+## Sealed marketplace corrections, 16 December 2026
+
+These corrections are local only. Production was not changed. Commission stays 3.5% with a £150 cap. The payment system stays a charge followed by a separate transfer. The postage price table was not changed. Risk controls and the £5 minimum stay off. Nothing was purchased, and this was not deployed or committed.
+
+Royal Mail's own pages were read on 16 December 2026. Tracked 48 online is Large Letter £2.90, up to 1kg and 353×250×25 mm; Small Parcel £3.75, up to 2kg and 450×350×160 mm; Medium Parcel £5.70 up to 2kg and £7.55 up to 10kg. A 20kg Medium Parcel is £12.25 online. Tracked compensation is £75 or the item value, whichever is lower. The Post Office prices on that page match the shop's stored counter prices, including Large Letter £3.45 and Small Parcel £4.70. Special Delivery Guaranteed by 1pm counter prices also match the shop: £10.35 to 100g, £11.35 to 500g, £12.45 to 1kg, £16.55 to 2kg, and £23.95 to 10kg, with £750 cover. The online prices are 50 pence lower. Extra cover to £1,000 adds £3 and extra cover to £2,500 adds £10, which matches the shop. Royal Mail's maximum extra cover is £2,500. A 20kg Special Delivery price exists and was not added. The shop still has no price above 10kg or above 610×460×460 mm, so those parcels are refused. No new production price was introduced, and the cheaper online Special Delivery prices were not adopted.
+
+Sealed postage now includes protective packaging. A mailer adds 3mm on every side and 35g. More than one unit also gets an outer carton and void fill, adding 4mm on every side and 55g. Units that can be stacked are stacked on the smallest side. Units that cannot be stacked sit side by side. A seller can store a packed length, width, height, and weight. That measurement is used only when every side and the weight are at least the product, and the quote uses the larger of the calculated protected size and the seller's measurement. If the result fits no priced band, weighs more than 10kg, or the goods are worth more than £2,500, the parcel is refused and checkout does not reserve it.
+
+The checked quotes use the existing prices. One raw card stays £2.90. A pack that remains inside the large-letter limit after the mailer stays £2.90. A box deeper than 25mm stays the £3.75 small parcel. Two 200×200×80mm boxes of 500g each are now the £5.70 medium parcel, because the mailer and outer carton make them 174mm deep and 1,090g. A box that already fills 160mm and 2kg becomes the £7.55 medium parcel after the mailer. Two items that cannot be stacked are refused when side by side they exceed 460mm. Goods of £3,000 are refused. A seller measurement smaller than the product does not lower the postage. A larger verified parcel uses the larger existing band. A 1.5kg parcel worth more than £75 now uses the existing £16.55 Special Delivery price, rather than the 500g price. The packed-size columns were applied to the local database only.
+
+An isolated local app was started with the Stripe CLI sandbox credential. That credential is not the application secret and is not a live key. A balance read returned livemode false. A direct sandbox card payment succeeded and was refunded. A hosted Checkout Session for the mixed basket stayed unpaid, because the card fields are inside Stripe frames and confirming the payment page returned an error. A signed checkout.session.completed event was then posted to the local application. The application retrieved the session, refused it because the payment was not complete, and left the sealed stock at 2. The temporary sandbox credential and the checkout address were deleted afterwards.
+
+The earlier £24.98 and £18.22 are the proceeds before Stripe's processing fee. Together they are £43.20, which is the £44.50 payment minus the 130 pence commission. The actual fee is read once from the charge when the payment completes, stored only while the fee column is empty, and split across the sellers. A second pass deducts nothing. A unit check applied a 150 pence fee to those two proceeds, deducted 150 pence once, and deducted nothing on the second pass. That deduction was not observed on a paid application order, because this checkout did not become paid.
+
+The refused transfer was checked with a succeeded sandbox charge. The destination had payouts enabled and listed the transfers capability as active. Stripe still refused the transfer, because those sandbox destinations are Accounts v2 accounts and the shop's transfer call is the existing version 1 call. The charge was refunded. No transfer was left open. The payment architecture was not changed.
+
+A refund still does not put the copy back on sale. Stock is restored only when taking stock fails part way, or when an offer cannot be marked. The earlier sandbox refund already left the copy off the shelf, and that behaviour was kept.
+
+Recovered money is counted once. The unit check recovered £5.00 from £24.98 of proceeds that already included an 80 pence card fee, with the dispute fee already recorded. The remaining exposure was £20.78, which is the unrecovered proceeds plus the card fee. The reserve overlap equalled the unrecovered proceeds and was not added again. The seller-debt and risk concurrency checks passed. Risk controls and the minimum order were read as off afterwards and were not switched on.
+
+An administrator can paste a CSV of sealed products that have been checked independently, preview it, and import only the ready rows. The preview marks each row ready, duplicate, invalid, or skipped. A duplicate matches the identity or the barcode against an approved product or an earlier row in the same file. A web address is rejected as a photograph, and no photograph is downloaded. The template's instruction row and its synthetic example are skipped. No catalogue was scraped or purchased. The preview function accepted one local row and rejected a copied photograph address. The signed-in administrator page was then opened locally. A preview of one valid row and one photograph address reported 1 ready, 0 duplicates, and 1 invalid, and the invalid row said not to paste a photograph address. Nothing was imported. The seller form showed the packed length, width, height, and weight fields, and the cannot-stack box could be ticked. No listing was saved, because the local catalogue has no approved sealed product to list.
+
+Passed: the packaging and refusal quotes, the once-only fee split, the once-only exposure calculation, the catalogue preview, the application's refusal of the unpaid session, and the sandbox balance and refunded direct card payment. The automated suite passed, including the seller-debt and risk concurrency checks. TypeScript completed with no errors. The production build completed with 58 pages. The synthetic rows from the isolated app were removed: 0 synthetic products, 0 synthetic catalogue rows, and 0 synthetic users.
+
+Failed: none in the completed checks. The unpaid checkout is the correct refusal, not a shop failure.
+
+Not verified: a paid checkout webhook accepted by the application; the actual card fee deducted on that paid order; a successful seller transfer; refund reconciliation through the application's refund route on a paid order; and saving a listing with a verified packed size, because the local catalogue has no approved sealed product. Commercial launch is not approved.
+
+## Sandbox transfer and paid checkout, 17 December 2026
+
+This check was local. Production was not changed. Commission, postage prices, payout schedules, risk controls, and the separate-charge transfer call were left as they are. Nothing was purchased or deployed.
+
+One transfer of 1 pence was sent to a sandbox destination that does not have the recipient configuration. Stripe returned `invalid_request_error` with code `insufficient_capabilities_for_transfer`: "Your destination account needs to have at least one of the following capabilities enabled: transfers, crypto_transfers, or legacy_payments. Or, if you use the /v2/core/accounts API, your destination account needs to have the configurations.recipient.capabilities.stripe_balance.stripe_transfers capability enabled." No further transfer was sent to a destination in that state.
+
+Stripe's current Connect testing guide and the separate-charges guide say an Accounts v2 account can receive a v1 transfer when `configuration.recipient.capabilities.stripe_balance.stripe_transfers.status` is `active`. A transfer that names the charge as `source_transaction` can be created before that charge is in the available balance. The shop already requests that recipient capability when it creates a seller account, and its transfer call already sends `source_transaction`. The v1 transfer endpoint was not replaced.
+
+Two sandbox recipients have that capability active. Both have payouts enabled, fees collected by the application, and losses collected by the application. Their country is GB and their currency is gbp. The platform is also GB and gbp. Before this payment its available balance was -£47.59 and its pending balance was -£42.98. The Accounts v2 read used version `2026-11-18.preview`. The transfer itself used Stripe Node 17.7.0, whose API version is `2025-02-24.acacia`.
+
+A sealed listing was saved through the local seller route. The catalogue product is 140 × 90 × 40 mm and 80 g. The seller entered a packed size of 180 × 120 × 60 mm and 160 g. The listing stored those measurements and the existing small-parcel price. The local checkout route created the Checkout Session. It was paid in test mode with a sandbox card, including the billing address and UK shipping address the session collects. A signed `checkout.session.completed` webhook was accepted by the local application, and the same signed event a second time was ignored. The order became paid and one copy was taken, leaving stock at 1.
+
+The card charge was £7.75. Stripe's balance transaction reports a fee of 44 pence. Immediately after the webhook that fee was not yet stored, and the proceeds were still £7.61, which is the £4.00 of goods plus £3.75 postage minus the 14 pence commission. The payout then ran under the existing rule, one hour after receipt. It read the 44 pence fee and deducted it once, leaving proceeds of £7.17. The transfer was £7.17, in test mode, and it was tied to the checkout charge. The application's refund returned £7.75 to the card, reversed the £7.17 transfer, and left the copy off sale. The charge is fully refunded. The available balance stayed -£47.59. The pending balance is now -£43.42, which is 44 pence more negative and matches that fee.
+
+Both capable recipients were already linked to local test users. One link was used for this payout and then restored. The local shop again has those two payout links. Risk controls and the minimum order stayed off. The synthetic listing, catalogue row, order, and photograph were removed.
+
+Passed: the packed-size listing, the paid sandbox checkout, the signed webhook and its duplicate, the stock movement, the single fee deduction at payout, the separate-charge transfer, the refund reconciliation, and restoration of the local payout link.
+
+Failed: none in the shop. The fee is not written in the same instant as the webhook when Stripe has not yet returned the balance transaction. The payout reads it once.
+
+Not deployed. Commercial launch is not approved.

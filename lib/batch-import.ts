@@ -1,5 +1,7 @@
 import type { BatchCard } from "@/lib/batch-csv";
 import { MAX_CARD_PENCE } from "@/lib/commission";
+import { SEALED_TRADING_CLOSED_MESSAGE, sealedPurchaseBlocked } from "@/lib/sealed";
+import { sealedPurchaseBlockedIds } from "@/lib/sealed-store";
 import { postageSize } from "@/lib/shipping";
 import { supabaseAdmin } from "@/lib/supabase";
 
@@ -80,6 +82,9 @@ async function insertCards(cards: BatchCard[], owner: Owner) {
 
 export async function saveBatchListings(cards: BatchCard[], owner: Owner, options?: { shareSku?: boolean }) {
   const priced = cards.filter((card) => card.price_pence <= MAX_CARD_PENCE);
+  if (priced.some((card) => sealedPurchaseBlocked({ condition: card.condition }))) {
+    return { saved: 0, updated: 0, error: SEALED_TRADING_CLOSED_MESSAGE };
+  }
   if (!priced.length) return { saved: 0, updated: 0, error: cards.length ? "Every card in that file is over £2,500. A single card cannot be listed for more than that." : "No cards in that file could be listed." };
   if (options?.shareSku) {
     if (priced.length > LIMIT) return { saved: 0, updated: 0, error: `A batch can list ${LIMIT} cards. This file has ${priced.length}. Split it and upload the rest.` };
@@ -119,6 +124,11 @@ export async function saveBatchListings(cards: BatchCard[], owner: Owner, option
     for (const row of lookup.data ?? []) {
       if (row.sku) known.set(row.sku, row.id);
     }
+  }
+  if (known.size) {
+    const sealedGate = await sealedPurchaseBlockedIds([...known.values()]);
+    if (sealedGate.error) return { saved: 0, updated: 0, error: sealedGate.error };
+    if (sealedGate.blocked.size) return { saved: 0, updated: 0, error: SEALED_TRADING_CLOSED_MESSAGE };
   }
 
   let updated = 0;

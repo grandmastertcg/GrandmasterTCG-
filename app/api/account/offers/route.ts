@@ -20,6 +20,8 @@ import { userFromRequest } from "@/lib/require-user";
 import { offerLimitMessage } from "@/lib/risk-store";
 import { parcelQuote } from "@/lib/shipping";
 import { readMinimumOrder } from "@/lib/shop-settings";
+import { SEALED_TRADING_CLOSED_MESSAGE } from "@/lib/sealed";
+import { sealedPurchaseBlockedIds } from "@/lib/sealed-store";
 import { supabaseAdmin } from "@/lib/supabase";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -133,6 +135,11 @@ async function saveSettings(userId: string, body: { listingId?: unknown; enabled
   if (!UUID.test(listingId)) return json({ error: "Unknown listing." }, 400);
   const listing = await ownedListing(listingId, userId);
   if (!listing) return json({ error: "That listing is not yours." }, 404);
+  if (body.enabled === true) {
+    const sealedGate = await sealedPurchaseBlockedIds([listingId]);
+    if (sealedGate.error) return json({ error: sealedGate.error }, 503);
+    if (sealedGate.blocked.has(listingId)) return json({ error: SEALED_TRADING_CLOSED_MESSAGE }, 403);
+  }
   const minimum = optionalOfferPence(String(body.minimum ?? ""));
   if ("error" in minimum) return json({ error: minimum.error }, 400);
   const autoAccept = optionalOfferPence(String(body.autoAccept ?? ""));
@@ -167,6 +174,9 @@ async function submitOffer(userId: string, body: { listingId?: unknown; amount?:
   if (loaded.error) throw new Error(loaded.error.message);
   const listing = loaded.data;
   if (!listing || !listing.seller_id) return json({ error: "This listing cannot take an offer." }, 400);
+  const sealedGate = await sealedPurchaseBlockedIds([listingId]);
+  if (sealedGate.error) return json({ error: sealedGate.error }, 503);
+  if (sealedGate.blocked.has(listingId)) return json({ error: SEALED_TRADING_CLOSED_MESSAGE }, 403);
   const overSellerLimit = await offerLimitMessage(listing.seller_id, listing.seller_name || "This seller", amount.pence, offerPostage(listing.postage_size, amount.pence));
   if (overSellerLimit) return json({ error: overSellerLimit }, 400);
   const settings = await db.from("listing_offer_settings").select("enabled,minimum_pence,auto_accept_pence,expiry_hours").eq("listing_id", listingId).eq("seller_id", listing.seller_id).maybeSingle();
@@ -258,6 +268,11 @@ async function changeOffer(userId: string, body: { action?: unknown; offerId?: u
   }
   const blocked = offerActionError({ actor, action, status: offer.status, turn: offer.turn, expired: false });
   if (blocked) return json({ error: blocked }, 400);
+  if (action === "accept" || action === "counter") {
+    const sealedGate = await sealedPurchaseBlockedIds([offer.listing_id]);
+    if (sealedGate.error) return json({ error: sealedGate.error }, 503);
+    if (sealedGate.blocked.has(offer.listing_id)) return json({ error: SEALED_TRADING_CLOSED_MESSAGE }, 403);
+  }
   const listing = await db.from("products").select("id,name,price_pence,stock,active,paused").eq("id", offer.listing_id).maybeSingle();
   if (listing.error) throw new Error(listing.error.message);
   const card = listing.data;

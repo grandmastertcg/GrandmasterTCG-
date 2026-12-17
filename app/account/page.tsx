@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase-browser";
 import { POKEMON_NOTES, SALE_GAMES, cardLanguage, conditionLabel, conditionNote, conditionsFor, gbp, languagesFor, saleCondition, setMatchesLanguage } from "@/lib/catalog";
+import { SEALED_TRADING_CLOSED_MESSAGE, sealedPurchaseBlocked } from "@/lib/sealed";
 import { languageLabel } from "@/lib/language-normalise";
 import { DELIVERY_PAYOUT_DAYS, MAX_CARD_MESSAGE, MAX_CARD_PENCE, PAYOUT_REVIEW_PENCE, commissionOnSale } from "@/lib/commission";
 import { PostageRates } from "@/components/postage-rates";
@@ -688,6 +689,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
             <a href="/account/messages">Messages</a>
             <a href="/account/reviews">Reviews</a>
             <a href="/account/inventory">Inventory</a>
+            <a href="/account/sealed">Sealed products</a>
             <a href="/#market">Market</a>
             <a href="/account/analytics">Sales reports</a>
           </nav>
@@ -973,7 +975,9 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
               </div>
               <div>
                 <b>{gbp(listing.price_pence)}</b>
-                {listing.active && (
+                {listing.active && sealedPurchaseBlocked(listing) ? (
+                  <p>{SEALED_TRADING_CLOSED_MESSAGE} <button type="button" onClick={() => removeListing(listing.id)}>Remove</button></p>
+                ) : listing.active && (
                   <form className="track-form" onSubmit={(event) => { event.preventDefault(); saveListing(listing); }}>
                     {languagesFor(listing.game).length > 1 && (
                       <select aria-label={`Language for ${listing.name}`} value={listingDraft(listing).language} onChange={(event) => setEdits({ ...edits, [listing.id]: { ...listingDraft(listing), language: event.target.value } })}>

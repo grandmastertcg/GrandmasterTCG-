@@ -4,8 +4,10 @@ import { stripeClient } from "@/lib/stripe";
 import { userFromRequest } from "@/lib/require-user";
 import { MAX_CARD_MESSAGE, MAX_CARD_PENCE, commissionOnBasket } from "@/lib/commission";
 import { createPendingOrder, sellerKey } from "@/lib/fulfillment";
-import { bundleSize, parcelQuote, postageSize, type ParcelCard } from "@/lib/shipping";
+import { bundleSize, parcelQuote, postageSize, type PackedItem, type ParcelCard } from "@/lib/shipping";
 import { saleCondition } from "@/lib/catalog";
+import { SEALED_TRADING_CLOSED_MESSAGE, isSealedCondition } from "@/lib/sealed";
+import { listingPacks, sealedPurchaseBlockedIds } from "@/lib/sealed-store";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { sellerPayoutsReady } from "@/lib/seller-payout";
 import { holdCount } from "@/lib/offer-store";
@@ -57,7 +59,7 @@ export async function POST(req: NextRequest) {
       ? await db.from("products").select("id,name,condition,price_pence,stock,active,seller_id,seller_name").in("id", ids)
       : withBundle;
     if (loaded.error || !loaded.data) throw loaded.error || new Error("Products unavailable");
-    const products: Array<{ id: string; name: string; condition: string; language: string | null; grader: string | null; grade: string | null; catalogue_id: string | null; price_pence: number; stock: number; active: boolean; paused: boolean; seller_id: string | null; seller_name: string | null; postage_size: string | null; bundle_size: number }> = loaded.data.map((product) => ({
+    const products: Array<{ id: string; name: string; condition: string; language: string | null; grader: string | null; grade: string | null; catalogue_id: string | null; price_pence: number; stock: number; active: boolean; paused: boolean; seller_id: string | null; seller_name: string | null; postage_size: string | null; bundle_size: number; pack: PackedItem | null }> = loaded.data.map((product) => ({
       id: product.id,
       name: product.name,
       condition: product.condition,
@@ -72,8 +74,14 @@ export async function POST(req: NextRequest) {
       seller_id: product.seller_id,
       seller_name: product.seller_name,
       postage_size: "postage_size" in product && typeof product.postage_size === "string" ? product.postage_size : null,
-      bundle_size: "bundle_size" in product && typeof product.bundle_size === "number" ? bundleSize(product.bundle_size) : 1
+      bundle_size: "bundle_size" in product && typeof product.bundle_size === "number" ? bundleSize(product.bundle_size) : 1,
+      pack: null
     }));
+    const packs = await listingPacks(products.map((product) => product.id));
+    for (const product of products) product.pack = packs.get(product.id) ?? null;
+    const sealedGate = await sealedPurchaseBlockedIds(ids);
+    if (sealedGate.error) return NextResponse.json({ error: sealedGate.error }, { status: 503 });
+    if (sealedGate.blocked.size > 0) return NextResponse.json({ error: SEALED_TRADING_CLOSED_MESSAGE }, { status: 400 });
     let offerId = "";
     const requestedOffer = typeof body.offerId === "string" ? body.offerId.trim() : "";
     if (requestedOffer) {
@@ -138,13 +146,14 @@ export async function POST(req: NextRequest) {
       const qty = item.quantity;
       const free = p ? p.stock - (reserved.get(p.id) ?? 0) : 0;
       if (!p || !p.active || p.paused || (p.seller_id && awayIds.has(p.seller_id)) || qty > free) throw new Error("A card is no longer available in that quantity.");
+      if (isSealedCondition(p.condition) && !p.pack) throw new Error("This sealed product does not have a package size yet.");
       const title = p.bundle_size > 1 ? `${p.name} (${p.bundle_size} cards)` : p.name;
-      return { price_data: { currency: "gbp", product_data: { name: `${title} (${p.condition})` }, unit_amount: p.price_pence }, quantity: qty, sellerId: p.seller_id, sellerKey: sellerKey(p.seller_id), sellerName: p.seller_name || "GrandmasterTCG", postageSize: postageSize(p.postage_size).id, graded: saleCondition(p.condition) == null, cardsInListing: p.bundle_size };
+      return { price_data: { currency: "gbp", product_data: { name: `${title} (${p.condition})` }, unit_amount: p.price_pence }, quantity: qty, sellerId: p.seller_id, sellerKey: sellerKey(p.seller_id), sellerName: p.seller_name || "GrandmasterTCG", postageSize: postageSize(p.postage_size).id, graded: isSealedCondition(p.condition) ? false : saleCondition(p.condition) == null, cardsInListing: isSealedCondition(p.condition) ? 1 : p.bundle_size, pack: p.pack };
     });
     const postageGroups = new Map<string, { sellerId: string | null; sellerName: string; cards: ParcelCard[] }>();
     for (const item of cardItems) {
       const current = postageGroups.get(item.sellerKey) ?? { sellerId: item.sellerId, sellerName: item.sellerName, cards: [] as ParcelCard[] };
-      current.cards.push({ postageSize: item.postageSize, quantity: item.quantity, unitPricePence: item.price_data.unit_amount, graded: item.graded, cardsInListing: item.cardsInListing });
+      current.cards.push({ postageSize: item.postageSize, quantity: item.quantity, unitPricePence: item.price_data.unit_amount, graded: item.graded, cardsInListing: item.cardsInListing, pack: item.pack });
       postageGroups.set(item.sellerKey, current);
     }
     const minimum = await readMinimumOrder();
@@ -156,6 +165,10 @@ export async function POST(req: NextRequest) {
       if (minimum.enabled && cards < minimum.minimumPence) {
         return NextResponse.json({ error: minimumOrderMessage(group.sellerName, cards, minimum.minimumPence) }, { status: 400 });
       }
+    }
+    for (const group of postageGroups.values()) {
+      const quote = parcelQuote(group.cards);
+      if (quote.outside) return NextResponse.json({ error: quote.label }, { status: 400 });
     }
     const risk = await reserveCheckout([...postageGroups.values()].map((group) => ({
       sellerId: group.sellerId,

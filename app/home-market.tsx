@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CONDITIONS, GAMES, POKEMON_NOTES, SALE_CONDITIONS, cardLanguage, gameHue, gameLabel, gbp, languagesFor, marketLanguages, saleCondition, setMatchesLanguage, type Product } from "@/lib/catalog";
+import { SEALED_TRADING_CLOSED_MESSAGE, sealedPurchaseBlocked } from "@/lib/sealed";
 import { displayCardName, shownCardNumber } from "@/lib/card-display";
 import { COMPANY_STATEMENT, REGISTERED_OFFICE_NOTE } from "@/lib/company";
 import { RarityBadge } from "@/components/rarity-control";
@@ -481,6 +482,10 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
   }
 
   function add(product: Product) {
+    if (sealedPurchaseBlocked(product)) {
+      setNotice(SEALED_TRADING_CLOSED_MESSAGE);
+      return;
+    }
     setCart((current) => ({
       ...current,
       [product.id]: Math.min((current[product.id] || 0) + 1, product.stock)
@@ -685,6 +690,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
           <nav id="market-menu" className="mk-links" aria-label="Marketplace">
             <button type="button" className={lane === "singles" ? "is-on" : ""} aria-pressed={lane === "singles"} onClick={() => chooseLane("singles")}>Singles</button>
             <button type="button" className={lane === "graded" ? "is-on" : ""} aria-pressed={lane === "graded"} onClick={() => chooseLane("graded")}>Graded cards</button>
+            <a href="/sealed">Sealed</a>
             {sealedListings.length > 0 && <button type="button" className={lane === "sealed" ? "is-on" : ""} aria-pressed={lane === "sealed"} onClick={() => chooseLane("sealed")}>Sealed products</button>}
             <button type="button" className={lane === "sports" ? "is-on" : ""} aria-pressed={lane === "sports"} onClick={() => chooseLane("sports")}>Sports cards</button>
             <a href={userId ? "/account" : "/signup"}>Sell</a>
@@ -803,10 +809,15 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
                 <strong>Graded cards</strong>
                 <span>Open listings</span>
               </button>
+              <a href="/sealed">
+                <i className="mk-cat-mark" aria-hidden="true" />
+                <strong>Sealed products</strong>
+                <span>{sealedListings.length === 0 ? "Catalogue" : sealedListings.length === 1 ? "1 listing" : `${sealedListings.length} listings`}</span>
+              </a>
               {sealedListings.length > 0 && (
                 <button type="button" onClick={() => chooseLane("sealed")}>
                   <i className="mk-cat-mark" aria-hidden="true" />
-                  <strong>Sealed products</strong>
+                  <strong>Sealed in this search</strong>
                   <span>{sealedListings.length === 1 ? "1 listing" : `${sealedListings.length} listings`}</span>
                 </button>
               )}
@@ -1099,14 +1110,14 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
                     <div className="mk-price">{gbp(group.low)}</div>
                     <button
                       className="mk-add"
-                      aria-label={group.sellers === 1 && !group.slug ? `Add ${displayCardName(group.product)} to the basket` : `View ${displayCardName(group.product)}`}
+                      aria-label={group.sellers === 1 && !group.slug && !sealedPurchaseBlocked(group.product) ? `Add ${displayCardName(group.product)} to the basket` : `View ${displayCardName(group.product)}`}
                       onClick={(event) => {
                         event.stopPropagation();
-                        if (group.sellers === 1 && !group.slug) add(group.product);
+                        if (group.sellers === 1 && !group.slug && !sealedPurchaseBlocked(group.product)) add(group.product);
                         else openGroup(group);
                       }}
                     >
-                      {group.sellers === 1 && !group.slug ? "Add" : "View"}
+                      {group.sellers === 1 && !group.slug && !sealedPurchaseBlocked(group.product) ? "Add" : "View"}
                     </button>
                   </article>
                 ))}
@@ -1122,7 +1133,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
                     <p>{group.sellers} seller{group.sellers === 1 ? "" : "s"}</p>
                     <div>
                       <strong className="mk-price">{gbp(group.low)}</strong>
-                      <button className="mk-add" aria-label={group.sellers === 1 && !group.slug ? `Add ${displayCardName(group.product)} to the basket` : `View ${displayCardName(group.product)}`} onClick={(event) => { event.stopPropagation(); if (group.sellers === 1 && !group.slug) add(group.product); else openGroup(group); }}>{group.sellers === 1 && !group.slug ? "Add" : "View"}</button>
+                      <button className="mk-add" aria-label={group.sellers === 1 && !group.slug && !sealedPurchaseBlocked(group.product) ? `Add ${displayCardName(group.product)} to the basket` : `View ${displayCardName(group.product)}`} onClick={(event) => { event.stopPropagation(); if (group.sellers === 1 && !group.slug && !sealedPurchaseBlocked(group.product)) add(group.product); else openGroup(group); }}>{group.sellers === 1 && !group.slug && !sealedPurchaseBlocked(group.product) ? "Add" : "View"}</button>
                     </div>
                   </article>
                 ))}
@@ -1209,7 +1220,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
                 <strong>{gbp(selected.price_pence)}</strong>
                 <small>{selected.stock === 1 ? "Only 1 in stock" : `${selected.stock} available`}</small>
               </div>
-              <button className="mk-add" aria-label={`Add ${displayCardName(selected)} to the basket`} onClick={() => add(selected)}>Add to basket</button>
+              {sealedPurchaseBlocked(selected) ? <p>{SEALED_TRADING_CLOSED_MESSAGE}</p> : <button className="mk-add" aria-label={`Add ${displayCardName(selected)} to the basket`} onClick={() => add(selected)}>Add to basket</button>}
             </div>
             {copies.length > 0 && (
               <div className="mk-copies">

@@ -32,7 +32,8 @@ export default async function GamesPage() {
         </ul>
       )}
       {directory.graded > 0 ? <p><a href="/browse/graded">Graded cards</a> · {directory.graded}</p> : null}
-      {directory.sealed > 0 ? <p><a href="/browse/sealed">Sealed products</a> · {directory.sealed}</p> : null}
+      <p><a href="/sealed">Sealed products</a></p>
+      {directory.sealed > 0 ? <p><a href="/browse/sealed">Sealed listings in the card market</a> · {directory.sealed}</p> : null}
       {directory.sports > 0 ? <p><a href="/browse/sports">Sports cards</a> · {directory.sports}</p> : null}
     </ShopFrame>
   );

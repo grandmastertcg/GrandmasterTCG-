@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { gbp, saleCondition, type Product } from "@/lib/catalog";
+import { SEALED_TRADING_CLOSED_MESSAGE, sealedPurchaseBlocked } from "@/lib/sealed";
 import { chartableBuckets, type CompletedSale } from "@/lib/price-history";
 import { bundleSize, parcelQuote } from "@/lib/shipping";
 import { PostageRates } from "@/components/postage-rates";
@@ -117,6 +118,7 @@ export function CardScreen({ slug, initial = null }: { slug: string; initial?: {
   }, [offers, sort]);
 
   function add(offer: Offer) {
+    if (sealedPurchaseBlocked(offer)) return;
     const basket = readBasket();
     basket[offer.id] = Math.min((basket[offer.id] || 0) + 1, offer.stock);
     localStorage.setItem(BASKET_KEY, JSON.stringify(basket));
@@ -225,7 +227,7 @@ export function CardScreen({ slug, initial = null }: { slug: string; initial?: {
                       </div>
                     </div>
                     <div className="mk-price">{gbp(offer.price_pence)}<small>{gbp(quote.pence)} with postage</small></div>
-                    <button className="mk-add" type="button" aria-label={`Add ${card.name} from ${offer.seller_name || "GrandmasterTCG"} to the basket`} onClick={() => add(offer)}>Add to basket</button>
+                    {sealedPurchaseBlocked(offer) ? <p>{SEALED_TRADING_CLOSED_MESSAGE}</p> : <button className="mk-add" type="button" aria-label={`Add ${card.name} from ${offer.seller_name || "GrandmasterTCG"} to the basket`} onClick={() => add(offer)}>Add to basket</button>}
                   </article>
                 );
               })}

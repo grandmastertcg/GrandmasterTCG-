@@ -1,7 +1,8 @@
 import { MAX_CARD_PENCE } from "@/lib/commission";
 import { saleCondition } from "@/lib/catalog";
 import { normaliseLanguage } from "@/lib/language-normalise";
-import { bundleSize, parcelQuote, type ParcelCard } from "@/lib/shipping";
+import { isSealedCondition } from "@/lib/sealed";
+import { bundleSize, parcelQuote, type PackedItem, type ParcelCard } from "@/lib/shipping";
 
 /** A wider search stops and says the result is not guaranteed. */
 export const OPTIMISE_OFFER_CAP = 12;
@@ -38,6 +39,7 @@ export type RequestedCard = {
   grade: string | null;
   bundleSize: number | null;
   catalogueId: string | null;
+  sealedProductId?: string | null;
   catalogueVerified: boolean;
 };
 
@@ -56,6 +58,7 @@ export type OptimiseOffer = {
   language: string;
   imageUrl: string | null;
   backImageUrl: string | null;
+  pack?: PackedItem | null;
   replacesProductId?: string;
 };
 
@@ -77,6 +80,8 @@ export type PricedBasket = {
   totalPence: number;
   sellerCount: number;
   parcels: PricedParcel[];
+  /** The package is outside the postage this shop already prices. */
+  unpriced?: boolean;
 };
 
 export type PlanItem = {
@@ -138,6 +143,13 @@ export function conditionRank(value: string | null | undefined) {
 /** A blank finish, edition, or printing is not a match. A graded slab and an unverified catalogue link stay on the chosen listing. */
 export function sameRequestedCard(wanted: RequestedCard, offered: RequestedCard, minimumCondition?: string | null) {
   if (wanted.id === offered.id) return true;
+  const wantedSealed = isSealedCondition(wanted.condition);
+  const offeredSealed = isSealedCondition(offered.condition);
+  if (wantedSealed || offeredSealed) {
+    if (!wantedSealed || !offeredSealed || wanted.condition !== offered.condition) return false;
+    if (!wanted.sealedProductId || wanted.sealedProductId !== offered.sealedProductId) return false;
+    return sameLanguage(wanted.language, offered.language) && bundleSize(wanted.bundleSize) === bundleSize(offered.bundleSize);
+  }
   if (bundleSize(wanted.bundleSize) !== bundleSize(offered.bundleSize)) return false;
   if (!sameLanguage(wanted.language, offered.language)) return false;
   if (!conditionAllowed(wanted.condition, offered.condition, minimumCondition)) return false;
@@ -184,16 +196,18 @@ export function quoteLines(lines: OptimiseOffer[]): PricedBasket {
       quantity: line.quantity,
       unitPricePence: line.unitPricePence,
       graded: line.graded,
-      cardsInListing: line.cardsInListing
+      cardsInListing: line.cardsInListing,
+      pack: line.pack
     });
     groups.set(key, group);
   }
   const parcels = [...groups.values()].map((group) => {
     const quote = parcelQuote(group.cards);
-    return { sellerName: group.sellerName, label: quote.label, pence: quote.pence };
+    return { sellerName: group.sellerName, label: quote.label, pence: quote.outside ? 0 : quote.pence, outside: quote.outside === true };
   });
-  const postagePence = parcels.reduce((sum, parcel) => sum + parcel.pence, 0);
-  return { cardPence, postagePence, totalPence: cardPence + postagePence, sellerCount: groups.size, parcels };
+  const unpriced = parcels.some((parcel) => parcel.outside);
+  const postagePence = unpriced ? 0 : parcels.reduce((sum, parcel) => sum + parcel.pence, 0);
+  return { cardPence, postagePence, totalPence: cardPence + postagePence, sellerCount: groups.size, parcels: parcels.map(({ outside: _outside, ...parcel }) => parcel), unpriced };
 }
 
 export function sellerCardsWithinCover(lines: Pick<OptimiseOffer, "sellerId" | "unitPricePence" | "quantity">[]) {
@@ -316,9 +330,11 @@ function withinSellerCardLimits(lines: OptimiseOffer[], limits: ReadonlyMap<stri
 
 function better(candidate: OptimiseOffer[], current: OptimiseOffer[] | null, goal: BasketGoal, preferred: Set<string>, minimumCardPence: number | null | undefined, sellerCardLimits: ReadonlyMap<string, number> | null | undefined) {
   if (!sellerCardsWithinCover(candidate) || !meetsSellerMinimum(candidate, minimumCardPence) || !withinSellerCardLimits(candidate, sellerCardLimits)) return false;
-  if (!current) return true;
   const nextQuote = quoteLines(candidate);
+  if (nextQuote.unpriced) return false;
+  if (!current) return true;
   const currentQuote = quoteLines(current);
+  if (currentQuote.unpriced) return true;
   if (goal === "deliveries" && nextQuote.sellerCount !== currentQuote.sellerCount) return nextQuote.sellerCount < currentQuote.sellerCount;
   if (nextQuote.totalPence !== currentQuote.totalPence) return nextQuote.totalPence < currentQuote.totalPence;
   if (nextQuote.sellerCount !== currentQuote.sellerCount) return nextQuote.sellerCount < currentQuote.sellerCount;
@@ -434,11 +450,13 @@ export function optimiseDemands(demands: OptimiseDemand[], preferences: BasketPr
         return;
       }
       const spent = quoteLines(assigned);
-      if (best.lines) {
+      if (best.lines && !spent.unpriced) {
         const bestQuote = quoteLines(best.lines);
-        const worseDelivery = goal === "deliveries" && spent.sellerCount > bestQuote.sellerCount;
-        const worseCost = goal === "cost" && spent.totalPence >= bestQuote.totalPence;
-        if (worseDelivery || worseCost) return;
+        if (!bestQuote.unpriced) {
+          const worseDelivery = goal === "deliveries" && spent.sellerCount > bestQuote.sellerCount;
+          const worseCost = goal === "cost" && spent.totalPence >= bestQuote.totalPence;
+          if (worseDelivery || worseCost) return;
+        }
       }
       const plans = enumerated[index].plans;
       for (let planIndex = 0; planIndex < plans.length; planIndex += 1) {

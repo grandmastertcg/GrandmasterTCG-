@@ -28,6 +28,7 @@ export type Product = {
   grade?: string | null;
   cert_number?: string | null;
   catalogue_id?: string | null;
+  sealed_product_id?: string | null;
   catalogue_slug?: string | null;
   catalogue_language?: string | null;
   product_type?: string | null;

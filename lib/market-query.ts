@@ -119,7 +119,9 @@ export function poundsToPence(value: string) {
   return Math.min(100_000_000, Math.round(amount * 100));
 }
 
-export function isSealedListing(product: { name?: string | null; description?: string | null; product_type?: string | null }) {
+export function isSealedListing(product: { name?: string | null; description?: string | null; product_type?: string | null; sealed_product_id?: string | null; condition?: string | null }) {
+  if (product.sealed_product_id) return true;
+  if (product.condition === "Factory sealed" || product.condition === "Packaging damaged") return true;
   if (product.product_type === "sealed") return true;
   const text = `${product.name ?? ""} ${product.description ?? ""}`.toLowerCase();
   return /\b(booster box|booster pack|elite trainer box|\betb\b|sealed box|sealed product|blister pack|display box|booster bundle)\b/.test(text);
@@ -132,6 +134,7 @@ export function sameCatalogueLanguage(cardLanguage: string | null | undefined, l
 }
 
 export function groupKeyFor(product: MarketOffer) {
+  if (product.sealed_product_id) return `sealed:${product.sealed_product_id}`;
   if (product.catalogue_id && sameCatalogueLanguage(product.catalogue_language, product.language)) return `card:${product.catalogue_id}`;
   return `listing:${product.id}`;
 }

@@ -5,6 +5,7 @@ import { BackToMarket } from "@/components/site-chrome";
 import { SellerMates } from "@/components/seller-mates";
 import { JsonLd } from "@/components/json-ld";
 import { conditionLabel, gbp, saleCondition } from "@/lib/catalog";
+import { SEALED_TRADING_CLOSED_MESSAGE, sealedPurchaseBlocked } from "@/lib/sealed";
 import { displayCardName, shownCardNumber } from "@/lib/card-display";
 import { bundleSize, parcelQuote } from "@/lib/shipping";
 import { ListingPurchase } from "@/components/listing-purchase";
@@ -30,7 +31,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const title = listingTitle(shown);
   const description = listingDescription(shown);
   const path = listingCanonicalPath(listing);
-  const forSale = listing.forSale !== false && listing.stock > 0;
+  const forSale = listing.forSale !== false && listing.stock > 0 && !sealedPurchaseBlocked(listing);
   const index = forSale && path === listingPath(listing.id);
   return {
     title,
@@ -50,7 +51,8 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
   ]);
   if (!listing) notFound();
   const path = listingPath(listing.id);
-  const forSale = listing.forSale !== false && listing.stock > 0;
+  const sealedClosed = sealedPurchaseBlocked(listing);
+  const forSale = listing.forSale !== false && listing.stock > 0 && !sealedClosed;
   const canonical = listingCanonicalPath(listing);
   const card = canonical === path ? null : canonical;
   const shownName = displayCardName(listing);
@@ -103,14 +105,14 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
             <div><dt>Stock</dt><dd className={forSale ? (listing.stock === 1 ? "mk-stock-low" : "mk-stock-ok") : "mk-stock-off"}>{forSale ? (listing.stock === 1 ? "Only 1 in stock" : `${listing.stock} available`) : "None for sale"}</dd></div>
           </dl>
           <section className="mk-purchase" aria-label="Buy this card">
-          <p className="mk-price">{forSale ? gbp(listing.price_pence) : listing.saleNote || "This listing is no longer in stock."}</p>
+          <p className="mk-price">{forSale ? gbp(listing.price_pence) : sealedClosed ? SEALED_TRADING_CLOSED_MESSAGE : listing.saleNote || "This listing is no longer in stock."}</p>
           <p>{seller ? `Sold by ${seller}${listing.seller_business ? ", a business seller" : ", a private seller"}.` : "This listing does not name its seller."} GrandmasterTCG runs the marketplace{seller === "GrandmasterTCG" ? " and is the seller named here." : " and is not the seller of this card."} GrandmasterTCG does not authenticate cards and does not guarantee this seller.</p>
           <ListingPurchase
             id={listing.id}
             name={shownName}
             stock={listing.stock}
             forSale={forSale}
-            saleNote={listing.saleNote || ""}
+            saleNote={sealedClosed ? SEALED_TRADING_CLOSED_MESSAGE : listing.saleNote || ""}
             sellerId={listing.sellerId ?? null}
             postageLabel={postage.label}
             postagePence={postage.pence}

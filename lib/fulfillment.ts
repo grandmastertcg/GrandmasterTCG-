@@ -6,6 +6,7 @@ import { commitSellerDebt } from "@/lib/seller-debt-store";
 import { recordedSellerDebt } from "@/lib/shop-settings";
 import { sendArrivalEmail, sendDeliveredEmail, sendPaidEmail, sendSaleEmails, sendUnpostedRefundEmail } from "@/lib/mail";
 import { gbp, saleCondition } from "@/lib/catalog";
+import { isSealedCondition } from "@/lib/sealed";
 import { saleFacts } from "@/lib/price-history";
 import { bundleSize, deliveryMoment, lookupTracking, parcelQuote } from "@/lib/shipping";
 import { supabaseAdmin } from "@/lib/supabase";
@@ -73,6 +74,7 @@ type ProductRow = {
   grader?: string | null;
   grade?: string | null;
   catalogue_id?: string | null;
+  pack?: { lengthMm: number; widthMm: number; heightMm: number; grams: number } | null;
 };
 
 export async function createPendingOrder(input: {
@@ -148,8 +150,9 @@ export async function createPendingOrder(input: {
           postageSize: product?.postage_size,
           quantity: line.quantity,
           unitPricePence: line.unit_price_pence,
-          graded: saleCondition(product?.condition) == null,
-          cardsInListing: bundleSize(product?.bundle_size)
+          graded: isSealedCondition(product?.condition) ? false : saleCondition(product?.condition) == null,
+          cardsInListing: isSealedCondition(product?.condition) ? 1 : bundleSize(product?.bundle_size),
+          pack: product?.pack ?? null
         };
       });
     group.proceeds += parcelQuote(cards).pence;
@@ -730,6 +733,7 @@ export async function noteDeliveries() {
   }
 }
 
+/** Refunds the card payment. The copy stays off sale until the seller confirms it can be listed again. */
 export async function refundShipment(shipmentId: string) {
   const db = supabaseAdmin();
   const { data: shipment, error } = await db.from("shipments").select("id,seller_key,proceeds_pence,commission_pence,stripe_fee_pence,transfer_id,payout_error,refunded_at,hold_at,order_id").eq("id", shipmentId).maybeSingle();

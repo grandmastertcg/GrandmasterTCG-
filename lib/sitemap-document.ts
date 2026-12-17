@@ -3,6 +3,7 @@ import { readSellerPaths } from "@/lib/seller-store";
 import { planSitemaps, type SitemapPart } from "@/lib/sitemap-plan";
 import { absoluteUrl, cardPath, isPrivatePath, listingPath, pageCount } from "@/lib/seo";
 import { siteOrigin } from "@/lib/indexing";
+import { readSealedPaths } from "@/lib/sealed-store";
 
 type Item = { path: string; lastModified?: string | null };
 export type SitemapModel = { header: Item[]; products: Item[]; parts: SitemapPart[] };
@@ -22,13 +23,16 @@ export async function loadSitemapModel(): Promise<SitemapModel> {
   }
   if (directory.graded > 0) header.push({ path: "/browse/graded" });
   if (directory.sealed > 0) header.push({ path: "/browse/sealed" });
+  header.push({ path: "/sealed" });
   if (directory.sports > 0) header.push({ path: "/browse/sports" });
   header.push(...sellers);
   const homePages = pageCount(directory.games.reduce((sum, game) => sum + game.count, 0));
   for (let page = 2; page <= Math.min(homePages, 20); page += 1) header.push({ path: `/?page=${page}` });
+  const sealed = await readSealedPaths();
   const products: Item[] = [
     ...cards.map((card) => ({ path: cardPath(card.slug), lastModified: card.created_at })),
-    ...listings.filter((listing) => listing.indexable).map((listing) => ({ path: listingPath(listing.id), lastModified: listing.created_at }))
+    ...listings.filter((listing) => listing.indexable).map((listing) => ({ path: listingPath(listing.id), lastModified: listing.created_at })),
+    ...sealed
   ];
   return { header, products, parts: planSitemaps(header.length, products.length) };
 }

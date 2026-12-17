@@ -5,6 +5,8 @@ import { enforceRateLimit } from "@/lib/rate-limit";
 import { applyInventoryFilter } from "@/lib/seller-inventory";
 import { commissionOnSale } from "@/lib/commission";
 import { listingLimitMessage, readRiskControls } from "@/lib/risk-store";
+import { SEALED_TRADING_CLOSED_MESSAGE } from "@/lib/sealed";
+import { sealedPurchaseBlockedIds } from "@/lib/sealed-store";
 import { BULK_LIMIT, parseInventoryFilter, proposedPrice, proposedStock, type PriceChange, type StockChange } from "@/lib/seller-tools";
 
 type Owned = { id: string; name: string; price_pence: number; stock: number; active: boolean; paused: boolean; grader: string | null };
@@ -85,12 +87,18 @@ export async function POST(request: NextRequest) {
   if (kind === "price" && !change) return NextResponse.json({ error: "Enter the price change." }, { status: 400 });
   if (kind === "stock" && !quantity) return NextResponse.json({ error: "Enter the quantity change." }, { status: 400 });
 
+  const sealedGate = await sealedPurchaseBlockedIds(selected.rows.map((row) => row.id));
+  if (sealedGate.error && kind !== "pause") return NextResponse.json({ error: sealedGate.error }, { status: 503 });
   const results = [];
   const risk = kind === "price" ? await readRiskControls() : null;
   for (const chosen of selected.rows) {
     const row = mine.get(chosen.id);
     if (!row) {
       results.push({ id: chosen.id, name: "Listing", ok: false, error: "That listing is not yours." });
+      continue;
+    }
+    if (kind !== "pause" && sealedGate.blocked.has(row.id)) {
+      results.push({ id: row.id, name: row.name, ok: false, error: SEALED_TRADING_CLOSED_MESSAGE });
       continue;
     }
     if (kind === "price" && change) {

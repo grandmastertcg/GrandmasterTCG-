@@ -27,7 +27,8 @@ export function ListingPurchase({
   saleNote,
   sellerId,
   postageLabel,
-  postagePence
+  postagePence,
+  postageNoun = "card"
 }: {
   id: string;
   name: string;
@@ -37,6 +38,7 @@ export function ListingPurchase({
   sellerId: string | null;
   postageLabel: string;
   postagePence: number;
+  postageNoun?: string;
 }) {
   const [quantity, setQuantity] = useState(1);
   const [inBasket, setInBasket] = useState(0);
@@ -65,7 +67,7 @@ export function ListingPurchase({
       <p className={forSale ? (cap === 1 ? "mk-stock-low" : "mk-stock-ok") : "mk-stock-off"}>
         {forSale ? (cap === 1 ? "Only 1 in stock" : `${cap} available`) : saleNote || "This listing is no longer in stock."}
       </p>
-      <p className="mk-fine">Postage for this card on its own is {postageLabel}, {gbp(postagePence)}. It is charged once for this seller at checkout.</p>
+      <p className="mk-fine">Postage for this {postageNoun} on its own is {postageLabel}, {gbp(postagePence)}. It is charged once for this seller at checkout.</p>
       {forSale && own ? <p className="mk-yours">This is your listing. You cannot buy it.</p> : null}
       {forSale && !own ? (
         <div className="mk-buy-row">

@@ -58,6 +58,7 @@ export function BottomNav() {
     <nav className="mk-dock" aria-label="Primary">
       <a href="/">Home</a>
       <a href="/#market">Market</a>
+      <a href="/sealed">Sealed</a>
       <a href="/account">Sell</a>
       <a href="/account/collection">Collection</a>
       <a href="/account">Account</a>
@@ -68,6 +69,7 @@ export function BottomNav() {
 function ShopLinks() {
   return (
     <>
+      <a href="/sealed">Sealed</a>
       <a href="/account">Sell</a>
       <a href="/account/collection">Collection</a>
       <details className="mk-more">
