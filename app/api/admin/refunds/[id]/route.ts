@@ -1,18 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase";
-import { userFromRequest } from "@/lib/require-user";
+import { requireFreshAuth, requireShopAdmin } from "@/lib/admin-guard";
+import { refundStepAction } from "@/lib/admin-mfa";
 import { approvePayout, paySeller, refundShipment, releaseHold } from "@/lib/fulfillment";
 
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
-  const user = await userFromRequest(request);
-  if (!user) return NextResponse.json({ error: "Please sign in as the shop." }, { status: 401 });
-  const { data: admin } = await supabaseAdmin().from("admin_users").select("user_id").eq("user_id", user.id).maybeSingle();
-  if (!admin) return NextResponse.json({ error: "Please sign in as the shop." }, { status: 403 });
+  const admin = await requireShopAdmin(request);
+  if (!admin.ok) return admin.response;
 
   const { id } = await context.params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "Unknown parcel." }, { status: 400 });
   const body = await request.json();
   const action = String(body.action ?? "");
+  const step = refundStepAction(action);
+  if (!step) return NextResponse.json({ error: "Unknown action." }, { status: 400 });
+  const confirmed = await requireFreshAuth(request, admin, step);
+  if (!confirmed.ok) return confirmed.response;
 
   try {
     if (action === "refund") {

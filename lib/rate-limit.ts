@@ -36,7 +36,8 @@ export const RATE_RULES = {
   "support-read": { limit: 40, windowSeconds: 300, scope: "user" },
   "support-write": { limit: 10, windowSeconds: 600, scope: "user" },
   "support-recovery": { limit: 3, windowSeconds: 3600, scope: "user" },
-  "support-verify": { limit: 3, windowSeconds: 3600, scope: "user" }
+  "support-verify": { limit: 3, windowSeconds: 3600, scope: "user" },
+  "mfa-step": { limit: 8, windowSeconds: 600, scope: "user" }
 } as const;
 
 export type RateAction = keyof typeof RATE_RULES;

@@ -1,17 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { languagesFor, saleCondition } from "@/lib/catalog";
 import { MAX_CARD_MESSAGE, MAX_CARD_PENCE } from "@/lib/commission";
+import { requireShopAdmin } from "@/lib/admin-guard";
 import { enforceRateLimit } from "@/lib/rate-limit";
-import { userFromRequest } from "@/lib/require-user";
 import { supabaseAdmin } from "@/lib/supabase";
 import { createClient } from "@supabase/supabase-js";
 
 export async function GET(request: NextRequest) {
-  const user = await userFromRequest(request);
-  if (!user) return NextResponse.json({ error: "Please sign in." }, { status: 401 });
+  const admin = await requireShopAdmin(request);
+  if (!admin.ok) return admin.response;
   const db = supabaseAdmin();
-  const { data: admin } = await db.from("admin_users").select("user_id").eq("user_id", user.id).maybeSingle();
-  if (!admin) return NextResponse.json({ error: "Administrator access required." }, { status: 403 });
 
   const shop = await db.from("products").select("id,name,game,set_name,condition,price_pence,stock,active,seller_name").is("seller_id", null).order("created_at", { ascending: false }).limit(500);
   const withoutActive = shop.error && /active/.test(shop.error.message)
@@ -42,57 +40,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const admin = await requireShopAdmin(request);
+    if (!admin.ok) return admin.response;
     const supabase = createClient(url, key, {
       auth: {
         persistSession: false,
         autoRefreshToken: false,
       },
     });
-
-    // Check the logged-in user's access token.
-    const header = request.headers.get("authorization");
-
-    if (!header?.startsWith("Bearer ")) {
-      return NextResponse.json(
-        { error: "Please sign in." },
-        { status: 401 }
-      );
-    }
-
-    const token = header.slice(7);
-
-    const { data: userData, error: userError } =
-      await supabase.auth.getUser(token);
-
-    if (userError || !userData.user) {
-      return NextResponse.json(
-        { error: "Invalid login session." },
-        { status: 401 }
-      );
-    }
-
-    // Only users in admin_users can add products.
-    const { data: admin, error: adminError } =
-      await supabase
-        .from("admin_users")
-        .select("user_id")
-        .eq("user_id", userData.user.id)
-        .maybeSingle();
-
-    if (adminError) {
-      return NextResponse.json(
-        { error: "Admin verification failed." },
-        { status: 500 }
-      );
-    }
-
-    if (!admin) {
-      return NextResponse.json(
-        { error: "Administrator access required." },
-        { status: 403 }
-      );
-    }
-    const limited = await enforceRateLimit(request, "listing-create", userData.user.id);
+    const limited = await enforceRateLimit(request, "listing-create", admin.id);
     if (limited) return limited;
 
     const body = await request.json();

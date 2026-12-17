@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { freshAuth, stepHeaders, stepNonce } from "@/lib/fresh-auth";
+import { supportStepAction } from "@/lib/admin-mfa";
 import { supabase } from "@/lib/supabase-browser";
 
 type Match = { userId: string; email: string; displayName: string };
@@ -73,16 +75,39 @@ export default function SellerSupportPage() {
   const [status, setStatus] = useState("");
   const [note, setNote] = useState("");
   const [phrase, setPhrase] = useState("");
+  const [fresh, setFresh] = useState(false);
+  const [authCode, setAuthCode] = useState("");
 
-  async function authorised(path: string, init?: RequestInit) {
-    const token = await accessToken();
+  useEffect(() => {
+    void (async () => {
+      const token = await accessToken();
+      if (!token) return;
+      const response = await fetch("/api/admin/check", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+      const body = await response.json().catch(() => ({})) as { fresh?: boolean };
+      setFresh(body.fresh === true);
+    })();
+  }, []);
+
+  async function proofFor(action: string) {
+    if (!fresh) return null;
+    const proof = await freshAuth(action, authCode);
+    if ("error" in proof) {
+      setStatus(proof.error ?? "That authenticator code was not accepted.");
+      return "stop" as const;
+    }
+    setAuthCode("");
+    return proof;
+  }
+
+  async function authorised(path: string, init?: RequestInit, proof?: { token: string; grantId: string; nonce: string } | null) {
+    const token = proof?.token || await accessToken();
     if (!token) {
       setStatus("Sign in as an administrator.");
       return null;
     }
     const response = await fetch(path, {
       ...init,
-      headers: { Authorization: `Bearer ${token}`, ...(init?.headers ?? {}) },
+      headers: { Authorization: `Bearer ${token}`, ...(proof ? stepHeaders({ ...proof, nonce: proof.nonce || stepNonce() }) : {}), ...(init?.headers ?? {}) },
       cache: "no-store"
     });
     const body = await response.json().catch(() => ({}));
@@ -108,7 +133,9 @@ export default function SellerSupportPage() {
   }
 
   async function openAccount(userId: string) {
-    const body = await authorised(`/api/admin/support?user=${encodeURIComponent(userId)}`);
+    const proof = await proofFor("support-record");
+    if (proof === "stop") return;
+    const body = await authorised(`/api/admin/support?user=${encodeURIComponent(userId)}`, undefined, proof);
     if (!body) return;
     setRecord(body.record ?? null);
     setPhrase("");
@@ -116,11 +143,14 @@ export default function SellerSupportPage() {
 
   async function act(action: string) {
     if (!record) return;
+    const step = supportStepAction(action);
+    const proof = step ? await proofFor(step) : null;
+    if (proof === "stop") return;
     const response = await authorised("/api/admin/support", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action, userId: record.account.userId, phrase, note })
-    });
+    }, proof);
     if (!response) return;
     setPhrase("");
     setNote("");
@@ -139,6 +169,12 @@ export default function SellerSupportPage() {
           Username, email, seller ID or Stripe account ID
           <input value={query} onChange={(event) => setQuery(event.target.value)} autoComplete="off" />
         </label>
+        {fresh ? (
+          <label>
+            Authenticator code
+            <input value={authCode} onChange={(event) => setAuthCode(event.target.value)} inputMode="numeric" autoComplete="one-time-code" />
+          </label>
+        ) : null}
         <button type="submit">Search</button>
       </form>
       {status ? <p>{status}</p> : null}

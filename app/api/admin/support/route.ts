@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireFreshAuth, requireShopAdmin } from "@/lib/admin-guard";
+import { supportStepAction } from "@/lib/admin-mfa";
 import { enforceRateLimit } from "@/lib/rate-limit";
-import { userFromRequest } from "@/lib/require-user";
-import { containsSensitive, supportHttpStatus } from "@/lib/support-centre";
+import { containsSensitive } from "@/lib/support-centre";
 import { applySupportAction, loadSupportRecord, searchSupportAccounts, supportStorageMissing } from "@/lib/support-store";
-import { supabaseAdmin } from "@/lib/supabase";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -19,13 +19,9 @@ function privateHeaders() {
 }
 
 async function requireAdmin(request: NextRequest) {
-  const user = await userFromRequest(request);
-  const admin = user
-    ? await supabaseAdmin().from("admin_users").select("user_id").eq("user_id", user.id).maybeSingle()
-    : { data: null, error: null };
-  const status = supportHttpStatus(user, Boolean(user && admin.data && !admin.error));
-  if (status !== 200 || !user) return { response: json({ error: "Administrator access required." }, status) };
-  return { user };
+  const admin = await requireShopAdmin(request);
+  if (!admin.ok) return { response: admin.response };
+  return { user: { id: admin.id }, fresh: admin.fresh };
 }
 
 export async function GET(request: NextRequest) {
@@ -38,6 +34,8 @@ export async function GET(request: NextRequest) {
   try {
     if (userId) {
       if (!UUID.test(userId)) return json({ error: "That account could not be found." }, 400);
+      const opened = await requireFreshAuth(request, { id: admin.user.id, fresh: admin.fresh }, "support-record");
+      if (!opened.ok) return opened.response;
       const loaded = await loadSupportRecord(admin.user.id, userId);
       if ("error" in loaded) return json({ error: loaded.error }, loaded.status);
       return json({ record: loaded.record });
@@ -60,6 +58,11 @@ export async function POST(request: NextRequest) {
   if (limited) return limited;
   const body = await request.json().catch(() => null) as Record<string, unknown> | null;
   if (!body) return json({ error: "That account change could not be read." }, 400);
+  const step = supportStepAction(String(body.action ?? ""));
+  if (step) {
+    const confirmed = await requireFreshAuth(request, { id: admin.user.id, fresh: admin.fresh }, step);
+    if (!confirmed.ok) return confirmed.response;
+  }
   try {
     const saved = await applySupportAction(admin.user.id, request, body);
     if ("response" in saved) return saved.response;

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireFreshAuth, requireShopAdmin } from "@/lib/admin-guard";
 import { supabaseAdmin } from "@/lib/supabase";
-import { userFromRequest } from "@/lib/require-user";
 
 type Address = { line1?: string; line2?: string; city?: string; state?: string; postal_code?: string; country?: string };
 
@@ -53,16 +53,11 @@ function parcelState(shipment: ShipmentRow) {
   return `In the post${shipment.carrier ? ` with ${shipment.carrier}` : ""}. ${pay}`;
 }
 
-async function requireAdmin(request: NextRequest) {
-  const user = await userFromRequest(request);
-  if (!user) return null;
-  const { data } = await supabaseAdmin().from("admin_users").select("user_id").eq("user_id", user.id).maybeSingle();
-  return data ? user : null;
-}
-
 export async function GET(request: NextRequest) {
-  const admin = await requireAdmin(request);
-  if (!admin) return NextResponse.json({ error: "Please sign in as the shop." }, { status: 401 });
+  const admin = await requireShopAdmin(request);
+  if (!admin.ok) return admin.response;
+  const opened = await requireFreshAuth(request, admin, "sensitive-export");
+  if (!opened.ok) return opened.response;
 
   const db = supabaseAdmin();
   const first = await db.from("orders").select("id,customer_email,total_pence,commission_pence,shipping_name,shipping_address,paid_at,created_at").eq("status", "paid").order("paid_at", { ascending: false }).limit(1000);

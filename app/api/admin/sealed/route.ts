@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { enforceRateLimit } from "@/lib/rate-limit";
-import { userFromRequest } from "@/lib/require-user";
+import { requireShopAdmin } from "@/lib/admin-guard";
 import { previewSealedCsv } from "@/lib/sealed-import";
 import { readSealedDraft, sealedIdentityKey, sealedSlug } from "@/lib/sealed";
 import { sealedStorageMissing } from "@/lib/sealed-store";
@@ -9,10 +9,9 @@ import { supabaseAdmin } from "@/lib/supabase";
 export const dynamic = "force-dynamic";
 
 async function requireAdmin(request: NextRequest) {
-  const user = await userFromRequest(request);
-  if (!user) return null;
-  const { data } = await supabaseAdmin().from("admin_users").select("user_id").eq("user_id", user.id).maybeSingle();
-  return data ? user : null;
+  const admin = await requireShopAdmin(request);
+  if (!admin.ok) return admin.response;
+  return { id: admin.id };
 }
 
 async function spareSlug(slug: string) {
@@ -28,7 +27,7 @@ async function spareSlug(slug: string) {
 
 export async function GET(request: NextRequest) {
   const admin = await requireAdmin(request);
-  if (!admin) return NextResponse.json({ error: "Please sign in as the shop." }, { status: 401 });
+  if (admin instanceof NextResponse) return admin;
   const limited = await enforceRateLimit(request, "catalogue-admin", admin.id);
   if (limited) return limited;
   const db = supabaseAdmin();
@@ -43,7 +42,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   const admin = await requireAdmin(request);
-  if (!admin) return NextResponse.json({ error: "Please sign in as the shop." }, { status: 401 });
+  if (admin instanceof NextResponse) return admin;
   const limited = await enforceRateLimit(request, "catalogue-admin", admin.id);
   if (limited) return limited;
   const body = await request.json().catch(() => null);

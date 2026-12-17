@@ -1,13 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireShopAdmin } from "@/lib/admin-guard";
 import { supabaseAdmin } from "@/lib/supabase";
-import { userFromRequest } from "@/lib/require-user";
 import { trackingUnavailable } from "@/lib/stripe-events";
 
 export async function GET(request: NextRequest) {
-  const user = await userFromRequest(request);
-  if (!user) return NextResponse.json({ error: "Please sign in as the shop." }, { status: 401 });
-  const { data: admin } = await supabaseAdmin().from("admin_users").select("user_id").eq("user_id", user.id).maybeSingle();
-  if (!admin) return NextResponse.json({ error: "Please sign in as the shop." }, { status: 403 });
+  const admin = await requireShopAdmin(request);
+  if (!admin.ok) return admin.response;
 
   const { data, error } = await supabaseAdmin()
     .from("stripe_events")

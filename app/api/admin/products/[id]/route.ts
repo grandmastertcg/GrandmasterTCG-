@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireShopAdmin } from "@/lib/admin-guard";
 import { createClient } from "@supabase/supabase-js";
 
 type RouteContext = {
@@ -10,14 +11,11 @@ async function verifyAdmin(request: NextRequest) {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
   if (!url || !key) {
-    return { error: "Server configuration missing", status: 500 };
+    return { response: NextResponse.json({ error: "Server configuration missing" }, { status: 500 }) };
   }
 
-  const header = request.headers.get("authorization");
-
-  if (!header?.startsWith("Bearer ")) {
-    return { error: "Please sign in", status: 401 };
-  }
+  const admin = await requireShopAdmin(request);
+  if (!admin.ok) return { response: admin.response };
 
   const supabase = createClient(url, key, {
     auth: {
@@ -25,28 +23,6 @@ async function verifyAdmin(request: NextRequest) {
       autoRefreshToken: false,
     },
   });
-
-  const token = header.slice(7);
-
-  const { data, error } = await supabase.auth.getUser(token);
-
-  if (error || !data.user) {
-    return { error: "Invalid login", status: 401 };
-  }
-
-  const { data: admin, error: adminError } = await supabase
-    .from("admin_users")
-    .select("user_id")
-    .eq("user_id", data.user.id)
-    .maybeSingle();
-
-  if (adminError) {
-    return { error: "Admin check failed", status: 500 };
-  }
-
-  if (!admin) {
-    return { error: "Access denied", status: 403 };
-  }
 
   return { supabase };
 }
@@ -58,12 +34,7 @@ export async function PATCH(
   try {
     const auth = await verifyAdmin(request);
 
-    if (!auth.supabase) {
-      return NextResponse.json(
-        { error: auth.error },
-        { status: auth.status ?? 500 }
-      );
-    }
+    if ("response" in auth) return auth.response;
 
     const { id } = await context.params;
 

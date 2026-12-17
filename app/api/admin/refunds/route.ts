@@ -1,19 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireFreshAuth, requireShopAdmin } from "@/lib/admin-guard";
 import { PAYOUT_REVIEW_PENCE } from "@/lib/commission";
 import { supabaseAdmin } from "@/lib/supabase";
-import { userFromRequest } from "@/lib/require-user";
 import { holdUnpostedSales } from "@/lib/fulfillment";
 
-async function requireAdmin(request: NextRequest) {
-  const user = await userFromRequest(request);
-  if (!user) return null;
-  const { data } = await supabaseAdmin().from("admin_users").select("user_id").eq("user_id", user.id).maybeSingle();
-  return data ? user : null;
-}
-
 export async function GET(request: NextRequest) {
-  const admin = await requireAdmin(request);
-  if (!admin) return NextResponse.json({ error: "Please sign in as the shop." }, { status: 401 });
+  const admin = await requireShopAdmin(request);
+  if (!admin.ok) return admin.response;
+  const opened = await requireFreshAuth(request, admin, "sensitive-export");
+  if (!opened.ok) return opened.response;
 
   try {
     await holdUnpostedSales();

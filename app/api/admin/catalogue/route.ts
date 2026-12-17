@@ -8,16 +8,15 @@ import { catalogueImportStatus, catalogueSets, importTcgdexBatch, pauseCatalogue
 import { TCGDEX_LANGUAGES, type TcgdexCode } from "@/lib/tcgdex-languages";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { marketplaceQuery } from "@/lib/search-text";
-import { userFromRequest } from "@/lib/require-user";
+import { requireShopAdmin } from "@/lib/admin-guard";
 import { supabaseAdmin } from "@/lib/supabase";
 
 export const maxDuration = 60;
 
 async function requireAdmin(request: NextRequest) {
-  const user = await userFromRequest(request);
-  if (!user) return null;
-  const { data } = await supabaseAdmin().from("admin_users").select("user_id").eq("user_id", user.id).maybeSingle();
-  return data ? user : null;
+  const admin = await requireShopAdmin(request);
+  if (!admin.ok) return admin.response;
+  return { id: admin.id };
 }
 
 async function uniqueSlug(card: Parameters<typeof catalogueSlug>[0], key: string) {
@@ -31,7 +30,7 @@ async function uniqueSlug(card: Parameters<typeof catalogueSlug>[0], key: string
 
 export async function GET(request: NextRequest) {
   const admin = await requireAdmin(request);
-  if (!admin) return NextResponse.json({ error: "Please sign in as the shop." }, { status: 401 });
+  if (admin instanceof NextResponse) return admin;
   const limited = await enforceRateLimit(request, "catalogue-search", admin.id);
   if (limited) return limited;
   const db = supabaseAdmin();
@@ -118,7 +117,7 @@ function magicCode(value: unknown): ScryfallCode | null {
 
 export async function POST(request: NextRequest) {
   const admin = await requireAdmin(request);
-  if (!admin) return NextResponse.json({ error: "Please sign in as the shop." }, { status: 401 });
+  if (admin instanceof NextResponse) return admin;
   const limited = await enforceRateLimit(request, "catalogue-admin", admin.id);
   if (limited) return limited;
   const body = await request.json().catch(() => null);

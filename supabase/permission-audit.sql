@@ -146,6 +146,16 @@ begin
     end loop;
   end;
 
+  if to_regprocedure('public.consume_admin_step_up(uuid,uuid,text,text)') is not null then
+    if has_function_privilege('anon', 'public.consume_admin_step_up(uuid,uuid,text,text)', 'EXECUTE')
+       or has_function_privilege('authenticated', 'public.consume_admin_step_up(uuid,uuid,text,text)', 'EXECUTE') then
+      raise exception 'Shop permission audit failed: a public role can execute consume_admin_step_up';
+    end if;
+    if not has_function_privilege('service_role', 'public.consume_admin_step_up(uuid,uuid,text,text)', 'EXECUTE') then
+      raise exception 'Shop permission audit failed: service_role cannot execute consume_admin_step_up';
+    end if;
+  end if;
+
   if to_regprocedure('public.support_lookup(text,text)') is not null then
     if has_function_privilege('anon', 'public.support_lookup(text,text)', 'EXECUTE')
        or has_function_privilege('authenticated', 'public.support_lookup(text,text)', 'EXECUTE') then

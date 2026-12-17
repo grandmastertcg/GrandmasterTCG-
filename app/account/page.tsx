@@ -692,6 +692,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
             <a href="/account/sealed">Sealed products</a>
             <a href="/#market">Market</a>
             <a href="/account/analytics">Sales reports</a>
+            <a href="/account/security">Authenticator</a>
           </nav>
         </div>
         <div>

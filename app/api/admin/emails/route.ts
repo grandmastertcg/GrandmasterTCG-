@@ -1,18 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { retryAllowed } from "@/lib/email-delivery";
 import { retryFailedEmail } from "@/lib/mail";
-import { userFromRequest } from "@/lib/require-user";
+import { requireShopAdmin } from "@/lib/admin-guard";
 import { supabaseAdmin } from "@/lib/supabase";
 
-async function requireAdmin(request: NextRequest) {
-  const user = await userFromRequest(request);
-  if (!user) return null;
-  const { data: admin } = await supabaseAdmin().from("admin_users").select("user_id").eq("user_id", user.id).maybeSingle();
-  return admin ? user : null;
-}
-
 export async function GET(request: NextRequest) {
-  if (!(await requireAdmin(request))) return NextResponse.json({ error: "Please sign in as the shop." }, { status: 401 });
+  const admin = await requireShopAdmin(request);
+  if (!admin.ok) return admin.response;
   const { data, error } = await supabaseAdmin()
     .from("email_deliveries")
     .select("id,kind,ref_id,status,http_status,provider_id,created_at,updated_at")
@@ -35,7 +29,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  if (!(await requireAdmin(request))) return NextResponse.json({ error: "Please sign in as the shop." }, { status: 401 });
+  const admin = await requireShopAdmin(request);
+  if (!admin.ok) return admin.response;
   const body = await request.json().catch(() => null);
   const id = body && typeof body.id === "string" ? body.id : "";
   if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "That email record was not found." }, { status: 400 });

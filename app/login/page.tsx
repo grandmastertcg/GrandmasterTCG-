@@ -13,6 +13,8 @@ export default function LoginPage() {
   const [message, setMessage] = useState("");
   const [tone, setTone] = useState<"error" | "ok">("error");
   const [loading, setLoading] = useState(false);
+  const [authenticator, setAuthenticator] = useState(false);
+  const [code, setCode] = useState("");
 
   function show(next: string, kind: "error" | "ok") {
     setTone(kind);
@@ -38,15 +40,59 @@ export default function LoginPage() {
         show("Check your email to confirm this account, then sign in.", "error");
         return;
       }
-      const access = await fetch("/api/admin/check", { headers: { Authorization: `Bearer ${token}` } });
-      const body = access.ok ? await access.json() : { admin: false };
-      const next = new URLSearchParams(window.location.search).get("next");
-      router.push(next === "/" ? "/?basket=saved" : body.admin ? "/admin" : "/account");
+      setPassword("");
+      const level = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (level.data?.nextLevel === "aal2" && level.data.currentLevel !== "aal2") {
+        setAuthenticator(true);
+        show("Enter the code from your authenticator app.", "ok");
+        return;
+      }
+      await continueAfterSignIn(token);
     } catch (error) {
       show(accountServiceMessage(error instanceof Error ? error : null, "Sign-in failed."), "error");
     } finally {
       setLoading(false);
     }
+  }
+
+  async function continueAfterSignIn(token: string) {
+    const access = await fetch("/api/admin/check", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+    const body = await access.json().catch(() => ({ admin: false })) as { admin?: boolean; code?: string };
+    const next = new URLSearchParams(window.location.search).get("next");
+    if (body.code === "mfa_required") router.push("/account/security");
+    else router.push(next === "/" ? "/?basket=saved" : body.admin ? "/admin" : "/account");
+  }
+
+  async function confirmAuthenticator(event: FormEvent) {
+    event.preventDefault();
+    setLoading(true);
+    setMessage("");
+    const listed = await supabase.auth.mfa.listFactors();
+    const factor = listed.data?.totp.find((item) => item.status === "verified");
+    if (!factor) {
+      setLoading(false);
+      show("Set up an authenticator app from your account.", "error");
+      return;
+    }
+    const challenge = await supabase.auth.mfa.challenge({ factorId: factor.id });
+    if (challenge.error || !challenge.data) {
+      setLoading(false);
+      show("The authenticator could not be checked.", "error");
+      return;
+    }
+    const verified = await supabase.auth.mfa.verify({ factorId: factor.id, challengeId: challenge.data.id, code: code.replace(/\s/g, "") });
+    setLoading(false);
+    if (verified.error) {
+      show("That authenticator code was not accepted.", "error");
+      return;
+    }
+    const token = verified.data?.access_token ?? (await supabase.auth.getSession()).data.session?.access_token ?? "";
+    if (!token) {
+      show("Sign in again.", "error");
+      return;
+    }
+    setCode("");
+    await continueAfterSignIn(token);
   }
 
   async function forgot() {
@@ -76,7 +122,16 @@ export default function LoginPage() {
         <a href="/">GrandmasterTCG</a>
         <h1>Sign in</h1>
         <p>Buy from the market, or open your account to sell cards.</p>
-        <form onSubmit={login} noValidate>
+        {authenticator ? (
+          <form onSubmit={confirmAuthenticator}>
+            <label>
+              Authenticator code
+              <input value={code} onChange={(event) => setCode(event.target.value)} inputMode="numeric" autoComplete="one-time-code" />
+            </label>
+            <button type="submit" disabled={loading}>{loading ? "Checking..." : "Continue"}</button>
+          </form>
+        ) : null}
+        <form onSubmit={login} noValidate hidden={authenticator}>
           <label>
             Email
             <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" required />

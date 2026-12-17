@@ -1,46 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { requireShopAdmin } from "@/lib/admin-guard";
+import { userFromRequest } from "@/lib/require-user";
+import { supabaseAdmin } from "@/lib/supabase";
 
 export async function GET(request: NextRequest) {
   const header = request.headers.get("authorization");
-
-  if (!header?.startsWith("Bearer ")) {
-    return NextResponse.json({ admin: false }, { status: 401 });
-  }
-
-  const token = header.slice(7);
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-  if (!url || !key) {
-    return NextResponse.json(
-      { error: "Server configuration missing" },
-      { status: 500 }
-    );
-  }
-
-  const supabase = createClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false }
-  });
-
-  const { data, error } = await supabase.auth.getUser(token);
-
-  if (error || !data.user) {
-    return NextResponse.json({ admin: false }, { status: 401 });
-  }
-
-  const { data: admin, error: adminError } = await supabase
-    .from("admin_users")
-    .select("user_id")
-    .eq("user_id", data.user.id)
-    .maybeSingle();
-
-  if (adminError) {
-    return NextResponse.json(
-      { error: "Admin verification failed" },
-      { status: 500 }
-    );
-  }
-
-  return NextResponse.json({ admin: Boolean(admin) });
+  if (!header?.startsWith("Bearer ")) return NextResponse.json({ admin: false }, { status: 401 });
+  const user = await userFromRequest(request);
+  if (!user) return NextResponse.json({ admin: false }, { status: 401 });
+  const membership = await supabaseAdmin().from("admin_users").select("user_id").eq("user_id", user.id).maybeSingle();
+  if (membership.error) return NextResponse.json({ error: "Admin verification failed" }, { status: 500 });
+  if (!membership.data) return NextResponse.json({ admin: false });
+  const admin = await requireShopAdmin(request);
+  if (!admin.ok) return admin.response;
+  return NextResponse.json({ admin: true, enforced: admin.enforced, fresh: admin.fresh, assurance: admin.aal, mfaRequired: false });
 }

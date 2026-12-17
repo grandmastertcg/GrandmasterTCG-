@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { withTimeout } from "@/lib/auth-feedback";
+import { freshAuth, stepNonce } from "@/lib/fresh-auth";
 import { supabase } from "../../lib/supabase-browser";
 import { gbp } from "@/lib/catalog";
 import { DELIVERY_PAYOUT_DAYS } from "@/lib/commission";
@@ -104,6 +105,8 @@ export default function AdminPage() {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+  const [fresh, setFresh] = useState(false);
+  const [authCode, setAuthCode] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -131,6 +134,11 @@ export default function AdminPage() {
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store"
       });
+      const accessBody = await access.json().catch(() => ({})) as { code?: string; fresh?: boolean };
+      if (accessBody.code === "mfa_required") {
+        router.replace("/account/security");
+        return;
+      }
       if (!access.ok) {
         if (!cancelled) setLoading(false);
         router.replace("/login");
@@ -139,7 +147,9 @@ export default function AdminPage() {
 
       if (cancelled) return;
       setAuthorized(true);
+      setFresh(accessBody.fresh === true);
       setLoading(false);
+      if (accessBody.fresh === true) return;
       await loadTransactions(token);
     }
 
@@ -148,6 +158,29 @@ export default function AdminPage() {
       cancelled = true;
     };
   }, [router]);
+
+  async function exportProof() {
+    if (!fresh) return null;
+    const proof = await freshAuth("sensitive-export", authCode);
+    if ("error" in proof) throw new Error(proof.error);
+    setAuthCode("");
+    return proof;
+  }
+
+  async function actionProof(action: "finance-settings" | "refund-approve" | "payout-release") {
+    if (!fresh) return null;
+    const proof = await freshAuth(action, authCode);
+    if ("error" in proof) throw new Error(proof.error);
+    setAuthCode("");
+    return proof;
+  }
+
+  function guardedHeaders(sessionToken: string, proof: { token: string; grantId: string; nonce: string } | null, nonce = "") {
+    return {
+      Authorization: `Bearer ${proof?.token || sessionToken}`,
+      ...(proof ? { "X-Step-Up": proof.grantId, "X-Step-Nonce": nonce || proof.nonce } : {})
+    };
+  }
 
   async function loadTransactions(token?: string) {
     setRefreshing(true);
@@ -165,8 +198,9 @@ export default function AdminPage() {
         router.replace("/login");
         return;
       }
+      const proof = await exportProof();
       const response = await fetch("/api/admin/transactions", {
-        headers: { Authorization: `Bearer ${sessionToken}` },
+        headers: guardedHeaders(sessionToken, proof),
         cache: "no-store"
       });
       const body = await response.json();
@@ -174,7 +208,7 @@ export default function AdminPage() {
       setTransactions(Array.isArray(body.transactions) ? body.transactions : []);
       setParcels(Array.isArray(body.parcels) ? body.parcels : []);
       const refunds = await fetch("/api/admin/refunds", {
-        headers: { Authorization: `Bearer ${sessionToken}` },
+        headers: guardedHeaders(sessionToken, proof, proof ? stepNonce() : ""),
         cache: "no-store"
       });
       const refundBody = await refunds.json();
@@ -198,7 +232,7 @@ export default function AdminPage() {
         setEmailDeliveries(Array.isArray(emailBody.deliveries) ? emailBody.deliveries : []);
       }
       const financeResponse = await fetch("/api/admin/finance", {
-        headers: { Authorization: `Bearer ${sessionToken}` },
+        headers: guardedHeaders(sessionToken, proof, proof ? stepNonce() : ""),
         cache: "no-store"
       });
       const financeBody = await financeResponse.json();
@@ -272,6 +306,17 @@ export default function AdminPage() {
   }
 
   return (
+    <>
+    {fresh ? (
+      <form className="desk" onSubmit={(event) => { event.preventDefault(); void loadTransactions(token); }}>
+        <label>
+          Authenticator code
+          <input value={authCode} onChange={(event) => setAuthCode(event.target.value)} inputMode="numeric" autoComplete="one-time-code" />
+        </label>
+        <button type="submit">Load records</button>
+        {error ? <p>{error}</p> : null}
+      </form>
+    ) : null}
     <TransactionsScreen
       transactions={transactions}
       parcels={parcels}
@@ -294,9 +339,11 @@ export default function AdminPage() {
       riskLines={riskLines}
       riskReviews={riskReviews}
       onSaveMinimum={async (enabled, minimumPence) => {
+        let proof: { token: string; grantId: string; nonce: string } | null = null;
+        try { proof = await actionProof("finance-settings"); } catch (reason) { setError(reason instanceof Error ? reason.message : "Enter a new authenticator code."); return; }
         const response = await fetch("/api/admin/finance", {
           method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          headers: { "Content-Type": "application/json", ...guardedHeaders(token, proof) },
           body: JSON.stringify({ enabled, minimumPence })
         });
         const body = await response.json();
@@ -309,9 +356,11 @@ export default function AdminPage() {
         await loadTransactions(token);
       }}
       onDecideRisk={async (id, decision) => {
+        let proof: { token: string; grantId: string; nonce: string } | null = null;
+        try { proof = await actionProof("finance-settings"); } catch (reason) { setError(reason instanceof Error ? reason.message : "Enter a new authenticator code."); return; }
         const response = await fetch("/api/admin/finance", {
           method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          headers: { "Content-Type": "application/json", ...guardedHeaders(token, proof) },
           body: JSON.stringify({ reviewId: id, reviewDecision: decision })
         });
         const body = await response.json();
@@ -324,9 +373,11 @@ export default function AdminPage() {
         await loadTransactions(token);
       }}
       onSaveRisk={async (enabled, budgetPounds, sellerId, approved) => {
+        let proof: { token: string; grantId: string; nonce: string } | null = null;
+        try { proof = await actionProof("finance-settings"); } catch (reason) { setError(reason instanceof Error ? reason.message : "Enter a new authenticator code."); return; }
         const response = await fetch("/api/admin/finance", {
           method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          headers: { "Content-Type": "application/json", ...guardedHeaders(token, proof) },
           body: JSON.stringify({
             riskEnabled: enabled,
             budgetPence: Math.round(budgetPounds * 100),
@@ -367,9 +418,11 @@ export default function AdminPage() {
       onDecide={async (id, action) => {
         setNotice("");
         setError("");
+        let proof: { token: string; grantId: string; nonce: string } | null = null;
+        try { proof = await actionProof(action === "refund" ? "refund-approve" : "payout-release"); } catch (reason) { setError(reason instanceof Error ? reason.message : "Enter a new authenticator code."); return; }
         const response = await fetch(`/api/admin/refunds/${id}`, {
           method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          headers: { "Content-Type": "application/json", ...guardedHeaders(token, proof) },
           body: JSON.stringify({ action })
         });
         const body = await response.json();
@@ -381,6 +434,7 @@ export default function AdminPage() {
         await loadTransactions(token);
       }}
     />
+    </>
   );
 }
 

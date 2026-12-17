@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { enforceRateLimit } from "@/lib/rate-limit";
-import { userFromRequest } from "@/lib/require-user";
+import { requireShopAdmin } from "@/lib/admin-guard";
 import { supabaseAdmin } from "@/lib/supabase";
 import { loadModerationQueue, loadReportedConversation, moderate } from "@/lib/trust-store";
 import { trustStorageMissing } from "@/lib/trust";
@@ -12,16 +12,14 @@ function json(body: unknown, status = 200) {
 }
 
 async function requireAdmin(request: NextRequest) {
-  const user = await userFromRequest(request);
-  if (!user) return null;
-  const { data, error } = await supabaseAdmin().from("admin_users").select("user_id").eq("user_id", user.id).maybeSingle();
-  if (error || !data) return null;
-  return user;
+  const admin = await requireShopAdmin(request);
+  if (!admin.ok) return admin.response;
+  return { id: admin.id };
 }
 
 export async function GET(request: NextRequest) {
   const admin = await requireAdmin(request);
-  if (!admin) return json({ error: "Administrator access required." }, 403);
+  if (admin instanceof NextResponse) return admin;
   const limited = await enforceRateLimit(request, "moderation-read", admin.id);
   if (limited) return limited;
   const conversationId = request.nextUrl.searchParams.get("conversation") ?? "";
@@ -42,7 +40,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   const admin = await requireAdmin(request);
-  if (!admin) return json({ error: "Administrator access required." }, 403);
+  if (admin instanceof NextResponse) return admin;
   const limited = await enforceRateLimit(request, "moderation-write", admin.id);
   if (limited) return limited;
   const body = await request.json().catch(() => null) as Record<string, unknown> | null;

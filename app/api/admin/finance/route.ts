@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { shopFinance } from "@/lib/finance-report";
 import { reconcileReversalBooks } from "@/lib/fulfillment";
 import { combinedFeeScenario, dashboardLines, DEFAULT_MODEL, feeScenarios, HOSTING_ASSUMPTION, minimumComparison, pounds, PROPOSED_MINIMUM_ORDER_PENCE, recordedMoney, reserveStress, sensitivityModel, volumeModel } from "@/lib/loss-prevention";
-import { userFromRequest } from "@/lib/require-user";
+import { requireFreshAuth, requireShopAdmin } from "@/lib/admin-guard";
 import { debtKindLabel } from "@/lib/seller-debt";
 import { budgetMark, normaliseSchedule, riskStress, STRIPE_DIRECT_CHARGE_STUDY, STRIPE_PRICING_FINDING } from "@/lib/risk-controls";
 import { decideRiskReview, pendingRiskReviews, readRiskControls, riskSnapshot, writeRiskControls, writeSellerApproval } from "@/lib/risk-store";
@@ -12,10 +12,7 @@ import { stripeClient } from "@/lib/stripe";
 import { supabaseAdmin } from "@/lib/supabase";
 
 async function requireAdmin(request: NextRequest) {
-  const user = await userFromRequest(request);
-  if (!user) return null;
-  const { data: admin } = await supabaseAdmin().from("admin_users").select("user_id").eq("user_id", user.id).maybeSingle();
-  return admin ? user : null;
+  return requireShopAdmin(request);
 }
 
 function gbpBalance(rows: { amount: number; currency: string }[] | null | undefined) {
@@ -23,7 +20,10 @@ function gbpBalance(rows: { amount: number; currency: string }[] | null | undefi
 }
 
 export async function GET(request: NextRequest) {
-  if (!(await requireAdmin(request))) return NextResponse.json({ error: "Please sign in as the shop." }, { status: 401 });
+  const admin = await requireAdmin(request);
+  if (!admin.ok) return admin.response;
+  const opened = await requireFreshAuth(request, admin, "sensitive-export");
+  if (!opened.ok) return opened.response;
   const db = supabaseAdmin();
   const { data, error } = await db.from("shipments").select("id,refunded_at,stripe_fee_pence,commission_pence,proceeds_pence,transfer_id,payout_error,hold_kind");
   if (error) return NextResponse.json({ error: "The financial report could not be loaded." }, { status: 500 });
@@ -144,7 +144,10 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  if (!(await requireAdmin(request))) return NextResponse.json({ error: "Please sign in as the shop." }, { status: 401 });
+  const admin = await requireAdmin(request);
+  if (!admin.ok) return admin.response;
+  const confirmed = await requireFreshAuth(request, admin, "finance-settings");
+  if (!confirmed.ok) return confirmed.response;
   const body = await request.json().catch(() => null) as {
     enabled?: unknown;
     minimumPence?: unknown;
