@@ -1,6 +1,7 @@
 import { readFileSync } from "fs";
 import { CAMERA_CONSTRAINTS, CAMERA_FALLBACK, cameraFailure, collectionPayload, duplicateOf, listingDraft, normaliseScanQuery, rankMatches, readCardText, type ConfirmedScan, type ScanMatch } from "../lib/card-scan";
-import { cropRaster, fittedSize, rotateRaster, scanImageError } from "../lib/scan-image";
+import { cardCrop, cropRaster, fittedSize, rotateRaster, scanImageError } from "../lib/scan-image";
+import { EXTERNAL_CARD_RECOGNITION_ENABLED } from "../lib/scan-provider";
 import { OCR_FILES } from "../lib/scan-ocr";
 import { RATE_RULES } from "../lib/rate-limit";
 import { SCRYFALL_CATALOGUE_USE_PERMITTED } from "../lib/scryfall";
@@ -81,6 +82,8 @@ assert(CAMERA_CONSTRAINTS.audio === false && CAMERA_FALLBACK.audio === false && 
 assert(/upload a photograph/.test(cameraFailure("NotAllowedError")), "A denied camera permission leaves the photograph and typing paths open.");
 assert(scanImageError(9 * 1024 * 1024).includes("8 MB") && scanImageError(1000) === "", "Photographs over 8 MB are refused.");
 assert(fittedSize(3200, 1600).width === 1600 && fittedSize(800, 400).width === 800, "Large photographs are reduced and smaller ones keep their size.");
+const frame = cardCrop(1000, 1000);
+assert(frame.width > 0 && frame.height > frame.width && frame.left >= 0 && frame.top >= 0 && frame.left + frame.width <= 100 && frame.top + frame.height <= 100, "The crop frame stays inside the photograph and has a card shape.");
 const pixel = { width: 2, height: 1, rgba: Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8]) };
 const turned = rotateRaster(pixel, 1);
 assert(turned.width === 1 && turned.height === 2 && turned.rgba[0] === 1 && turned.rgba[4] === 5, "Rotation keeps both pixels in the turned image.");
@@ -93,6 +96,10 @@ const ocr = readFileSync(`${root}/lib/scan-ocr.ts`, "utf8");
 const home = readFileSync(`${root}/app/home-market.tsx`, "utf8");
 assert(route.includes("userFromRequest") && route.includes("scan-search") && route.includes('card.provider === "tcgdex"') && !route.includes("catalogue/import") && !route.includes('.from("products")'), "Scan search is signed in, rate limited, and does not import cards or create listings.");
 assert(scanner.includes("I confirm this printing") && scanner.includes("Prepare a listing") && scanner.includes("Add to my collection") && scanner.includes("audio: false") === false, "The scanner asks for confirmation before collection or listing.");
+assert(scanner.includes("Use camera") && scanner.includes("Upload a photograph") && scanner.includes("Fit the card inside the frame") && !scanner.includes("Crop left"), "The scanner offers the camera and a photograph, and it does not ask for crop percentages.");
+assert(scanner.includes("Leave this blank if you are not sure") && scanner.includes("does not choose normal, holo or reverse holo"), "The scanner leaves the finish blank when it is uncertain.");
+const provider = readFileSync(`${root}/lib/scan-provider.ts`, "utf8");
+assert(EXTERNAL_CARD_RECOGNITION_ENABLED === false && provider.includes("neosatoshi") && !provider.includes("fetch(") && !provider.includes("https://"), "External card recognition stays switched off and has no service address.");
 assert(!scanner.includes("Near Mint (NM)") || scanner.includes("Choose a condition"), "The scanner does not preselect Near Mint.");
 assert(ocr.includes(OCR_FILES.workerPath) && ocr.includes("workerBlobURL: false") && !ocr.includes("cdn.jsdelivr.net"), "The text reader uses the local worker and does not point at a CDN.");
 assert(!home.includes("tesseract") && !home.includes("scan-ocr"), "The marketplace homepage does not load the scanner.");

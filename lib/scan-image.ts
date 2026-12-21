@@ -9,6 +9,26 @@ export function scanImageError(bytes: number) {
   return "";
 }
 
+export function cardCrop(width: number, height: number) {
+  const safeWidth = Math.max(1, width);
+  const safeHeight = Math.max(1, height);
+  const ratio = 63 / 88;
+  const maxWidth = safeWidth * 0.84;
+  const maxHeight = safeHeight * 0.84;
+  let frameWidth = maxWidth;
+  let frameHeight = frameWidth / ratio;
+  if (frameHeight > maxHeight) {
+    frameHeight = maxHeight;
+    frameWidth = frameHeight * ratio;
+  }
+  return {
+    left: ((safeWidth - frameWidth) / 2 / safeWidth) * 100,
+    top: ((safeHeight - frameHeight) / 2 / safeHeight) * 100,
+    width: (frameWidth / safeWidth) * 100,
+    height: (frameHeight / safeHeight) * 100
+  };
+}
+
 export function fittedSize(width: number, height: number, edge = SCAN_MAX_EDGE) {
   const longest = Math.max(width, height, 1);
   const scale = Math.min(1, edge / longest);

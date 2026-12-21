@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase-browser";
 
-const Scanner = dynamic(() => import("./scanner"), { ssr: false, loading: () => <p>Loading the scanner…</p> });
+const Scanner = dynamic(() => import("./scanner"), { ssr: false, loading: () => <main className="account scan-page"><p className="scan-status" role="status">Loading the scanner…</p></main> });
 
 export default function ScanPage() {
   const router = useRouter();
@@ -23,6 +23,6 @@ export default function ScanPage() {
     });
   }, [router]);
 
-  if (!ready) return <main className="account"><p>Checking your account...</p></main>;
+  if (!ready) return <main className="account scan-page"><p className="scan-status" role="status">Checking your account...</p></main>;
   return <Scanner token={token} />;
 }
