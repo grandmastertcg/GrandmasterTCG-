@@ -2192,3 +2192,23 @@ There is one administrator account, and that account has a confirmed authenticat
 After the switch, an anonymous policy read, an anonymous support read, and an anonymous support change were refused with “Administrator access required.” A catalogue import call and a payout call without the scheduler secret were refused with “Unauthorized.” and did not run. A Stripe webhook without a signature was refused as an invalid signature and did not change a payment. The catalogue import was still unpaused and had no stored error. The catalogue held 12,180 cards, up from 12,168 at the authenticator migration, so the import had continued. Orders remained 0. Risk controls stayed off, the £5 minimum stayed off, and the software budget stayed at £200. Sealed sales stay closed: the public sealed page still says no approved product matches. Commercial trading is not approved. Commission, postage, Stripe, risk limits and payout schedules were not changed.
 
 The recovery procedure in `docs/security/admin-mfa-recovery.md` is unchanged in substance. If the authenticator is lost, the owner removes that factor in the Supabase dashboard this project already uses, enrols a new app, and signs in again with the new code. Do not restore a backup over production to remove a factor. `supabase/admin-mfa-rollback.sql` still removes only the confirmation tables and the consumption function, and it still requires a separate approval. It does not remove an authenticator factor.
+
+## Card scanner redesign, 21 December 2026
+
+The card scanner at `/account/scan` was redesigned. The heading stays on its own line. Primary controls use the gold theme. The camera stays off until Use camera is chosen, and the microphone stays off. A signed-out visit is sent to sign-in. The camera permission is limited to this page.
+
+The camera guide is a card shape, taller than it is wide, and it stays inside the picture at a 320 pixel width. A landscape photograph and a portrait photograph keep the crop frame and its handles inside the picture. Rotating a photograph swaps the width and height. The finish field stays blank after a photograph is chosen. The page says it does not choose normal, holo or reverse holo. A finish is recorded only when the user types one or confirms a catalogue match.
+
+The same heading rule keeps the Collection, Inventory and Sales titles on their own line. Account, collection, inventory and sales buttons use the gold theme. A selected collection tab stays gold with dark text. Remove on a listing stays the danger style.
+
+External card recognition stays switched off. The published scanner script contains the on-device reader and does not contain a NeoSatoshi address. NeoSatoshi stays disabled until commercial usage permission is confirmed.
+
+No database change was made, so no new backup was taken. Commission, postage, Stripe, risk limits, payout schedules, the catalogue import and commercial trading were not changed. Sealed sales stay closed. Mandatory administrator authenticator sign-in stays on.
+
+The automated check suite passed, including the card scanner checks and the scanner reading checks. TypeScript completed with no errors. A clean production build completed.
+
+The release commit is `ecd2aa3`. Vercel deployment `dpl_ArVemJAwA9ieV37T5JrF4EpneS2B` is Ready and aliased to https://grandmastertcg.co.uk. The live page serves the new scanner stylesheet and the new scanner script. A signed-out visit shows “Checking your account...” and is then sent to the sign-in page. The response allows the camera only on this page, and it keeps the microphone and location off.
+
+Layout was measured in the browser at 320, 390, 412, 768 and 1280 pixels in light and dark. None of those widths overflowed. Light text is dark on cream. Dark text is light on near-black. Gold buttons keep dark text. A physical iPhone, Android phone and tablet were not used. The camera permission prompt and a real camera capture on those devices remain outstanding. Permission denied and a missing camera were checked with a stand-in camera, not a handset. Photograph upload, rotation and cropping were checked with generated pictures, not a handset camera.
+
+Rollback of the application is `git revert ecd2aa3` and a push, or a deployment of parent `103560f`. There is no database rollback because no SQL was run. Do not restore a backup over production.
