@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { SALE_CONDITIONS, SALE_GAMES, languagesFor } from "@/lib/catalog";
 import { RaritySelect } from "@/components/rarity-control";
-import { CAMERA_CONSTRAINTS, CAMERA_FALLBACK, LISTING_DRAFT_KEY, OCR_TEXT_FLOOR, SCAN_BATCH_CAP, cameraFailure, collectionPayload, duplicateOf, listingDraft, rankMatches, readCardText, scanKey, type ConfirmedScan, type ScanMatch } from "@/lib/card-scan";
+import { CAMERA_CONSTRAINTS, CAMERA_FALLBACK, LISTING_DRAFT_KEY, OCR_TEXT_FLOOR, SCAN_BATCH_CAP, authorisedScanImage, cameraFailure, collectionPayload, duplicateOf, finishOptions, knownFinish, listingDraft, penceFromPounds, rankMatches, readCardText, scanKey, type ConfirmedScan, type ScanMatch } from "@/lib/card-scan";
 import { SCAN_MAX_EDGE, cardCrop, scanImageError } from "@/lib/scan-image";
+import { EXTERNAL_MARKET_PRICES_ENABLED, MARKET_PRICE_SOURCES } from "@/lib/scan-prices";
 import { cancelCardRecognition, recogniseCard } from "@/lib/scan-provider";
 
 type QueueItem = ConfirmedScan & { id: string; status: string; duplicate: boolean; allowDuplicate: boolean };
@@ -12,6 +13,14 @@ type CropBox = { left: number; top: number; width: number; height: number };
 type CameraState = "off" | "starting" | "live" | "denied" | "missing" | "failed";
 type ReadState = "idle" | "reading" | "success" | "failed";
 type DragMode = "move" | "nw" | "ne" | "sw" | "se";
+
+const CONDITION_HELP: Record<string, string> = {
+  "Near Mint (NM)": "Looks unmarked and unplayed.",
+  "Lightly Played (LP)": "A few small marks from careful play.",
+  "Moderately Played (MP)": "Clear wear, and still fully readable.",
+  "Heavily Played (HP)": "Heavy wear, creases or scuffing.",
+  "Damaged (DMG)": "A tear, crease or other serious damage."
+};
 
 const emptyCard = (): ConfirmedScan => ({
   catalogueId: null,
@@ -53,6 +62,12 @@ export default function Scanner({ token }: { token: string }) {
   const [warnings, setWarnings] = useState<string[]>([]);
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [saving, setSaving] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [completed, setCompleted] = useState(false);
+  const [priceText, setPriceText] = useState("");
+  const saveLock = useRef(false);
+  const lastSaved = useRef("");
   const reading = readState === "reading";
 
   useEffect(() => {
@@ -275,30 +290,43 @@ export default function Scanner({ token }: { token: string }) {
   }
 
   async function search() {
+    if (searching) return;
+    setSearching(true);
     setMessage("");
     setMatchNote("");
-    const response = await fetch("/api/account/scan", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ game: card.game, name: card.name, setName: card.setName, cardNumber: card.cardNumber, language: card.language })
-    });
-    const body = await response.json();
-    if (!response.ok) {
+    try {
+      const response = await fetch("/api/account/scan", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ game: card.game, name: card.name, setName: card.setName, cardNumber: card.cardNumber, language: card.language })
+      });
+      const body = await response.json();
+      if (!response.ok) {
+        setMatches([]);
+        setReadState("failed");
+        setMessage(body.error || "The card search failed.");
+        return;
+      }
+      const found = Array.isArray(body.matches) ? body.matches as ScanMatch[] : [];
+      const ranked = rankMatches(card, found);
+      setMatches(ranked.ranked.map((item) => item.match));
+      setSelected("");
+      setSaved(false);
+      setCard((current) => ({ ...current, catalogueId: null, confirmed: false }));
+      setReadState("idle");
+      setMatchNote(body.manual ? "This game has no connected catalogue provider. Choose a match from the shop catalogue, or keep what you typed." : ranked.reason);
+    } catch {
       setMatches([]);
       setReadState("failed");
-      setMessage(body.error || "The card search failed.");
-      return;
+      setMessage("The card search failed.");
+    } finally {
+      setSearching(false);
     }
-    const found = Array.isArray(body.matches) ? body.matches as ScanMatch[] : [];
-    const ranked = rankMatches(card, found);
-    setMatches(ranked.ranked.map((item) => item.match));
-    setSelected("");
-    setCard((current) => ({ ...current, catalogueId: null, confirmed: false }));
-    setMatchNote(body.manual ? "This game has no connected catalogue provider. Choose a match from the shop catalogue, or keep what you typed." : ranked.reason);
   }
 
   function chooseMatch(match: ScanMatch | null) {
     setSelected(match ? matchLabel(match) : "typed");
+    setSaved(false);
     setCard((current) => match ? {
       ...current,
       catalogueId: match.catalogueId,
@@ -308,10 +336,17 @@ export default function Scanner({ token }: { token: string }) {
       cardNumber: match.cardNumber,
       language: match.language,
       edition: match.edition,
-      finish: match.finish,
-      rarity: match.rarity ?? "",
+      finish: knownFinish(match.game, match.finish),
+      rarity: match.rarity?.trim() ? match.rarity : "",
       confirmed: false
     } : { ...current, catalogueId: null, confirmed: false });
+  }
+
+  function priceOf(target: ConfirmedScan): { error: string } | { card: ConfirmedScan } {
+    if (target !== card) return { card: target };
+    const parsed = penceFromPounds(priceText);
+    if ("error" in parsed) return parsed;
+    return { card: { ...target, purchasePence: parsed.pence } };
   }
 
   function queueCard() {
@@ -319,7 +354,13 @@ export default function Scanner({ token }: { token: string }) {
       setMessage(`The review queue holds ${SCAN_BATCH_CAP} cards. Save or remove one before adding another.`);
       return;
     }
-    const item: QueueItem = { ...card, id: `${Date.now()}`, status: card.confirmed ? "Ready to review" : "Needs confirmation", duplicate: duplicateOf(card, queue), allowDuplicate: false };
+    const priced = priceOf(card);
+    if ("error" in priced) {
+      setReadState("failed");
+      setMessage(priced.error);
+      return;
+    }
+    const item: QueueItem = { ...priced.card, id: `${Date.now()}`, status: priced.card.confirmed ? "Ready to review" : "Needs confirmation", duplicate: duplicateOf(priced.card, queue), allowDuplicate: false };
     setQueue((current) => [...current, item]);
     setCard(emptyCard());
     setMatches([]);
@@ -334,16 +375,31 @@ export default function Scanner({ token }: { token: string }) {
   }
 
   async function saveCollection(target: ConfirmedScan & { id?: string }, allowDuplicate: boolean) {
+    if (saveLock.current) return;
+    const priced = priceOf(target);
+    if ("error" in priced) {
+      setReadState("failed");
+      setMessage(priced.error);
+      return;
+    }
+    const ready = priced.card;
     const others = queue.filter((item) => item.id !== target.id);
-    if (duplicateOf(target, others) && !allowDuplicate) {
+    if (duplicateOf(ready, others) && !allowDuplicate) {
       setMessage("This printing is already in the review queue. Confirm that you want another copy before saving.");
       return;
     }
-    const payload = collectionPayload(target);
+    const payload = collectionPayload(ready);
     if ("error" in payload) {
+      setReadState("failed");
       setMessage(payload.error);
       return;
     }
+    const fingerprint = JSON.stringify(payload.body);
+    if (lastSaved.current === fingerprint) {
+      setMessage("This card has already been added. Use Scan next card before saving it again.");
+      return;
+    }
+    saveLock.current = true;
     setSaving(true);
     try {
       const response = await fetch("/api/account/collection", {
@@ -353,13 +409,37 @@ export default function Scanner({ token }: { token: string }) {
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "The card was not added to your collection.");
+      lastSaved.current = fingerprint;
+      setSaved(true);
+      setCompleted(true);
+      setReadState("success");
       setMessage("Added to your collection. It is not listed for sale.");
-      setQueue((current) => current.map((item) => scanKey(item) === scanKey(target) && item.name === target.name ? { ...item, status: "Saved to the collection" } : item));
+      setQueue((current) => current.map((item) => scanKey(item) === scanKey(ready) && item.name === ready.name ? { ...item, status: "Saved to the collection" } : item));
     } catch (error) {
+      setReadState("failed");
       setMessage(error instanceof Error ? error.message : "The card was not added to your collection.");
     } finally {
+      saveLock.current = false;
       setSaving(false);
     }
+  }
+
+  function scanNext() {
+    lastSaved.current = "";
+    setSaved(false);
+    setCompleted(false);
+    setPriceText("");
+    setCard(emptyCard());
+    setMatches([]);
+    setSelected("");
+    setConfidence(null);
+    setWarnings([]);
+    setMatchNote("");
+    setReadState("idle");
+    setMessage("");
+    sourceRef.current = null;
+    setHasImage(false);
+    document.getElementById("scan-photograph")?.scrollIntoView({ block: "start" });
   }
 
   function leaveScanner(event: { preventDefault(): void }) {
@@ -369,7 +449,13 @@ export default function Scanner({ token }: { token: string }) {
   }
 
   function prepareListing(target: ConfirmedScan) {
-    const draft = listingDraft(target);
+    const priced = priceOf(target);
+    if ("error" in priced) {
+      setReadState("failed");
+      setMessage(priced.error);
+      return;
+    }
+    const draft = listingDraft(priced.card);
     if ("error" in draft) {
       setMessage(draft.error);
       return;
@@ -380,6 +466,17 @@ export default function Scanner({ token }: { token: string }) {
   }
 
   const statusClass = readState === "success" ? "scan-status is-ok" : camera === "denied" || camera === "missing" || camera === "failed" || readState === "failed" ? "scan-status is-bad" : "scan-status";
+  const finishes = finishOptions(card.game);
+  const finishValue = knownFinish(card.game, card.finish);
+  const finishList = finishValue && !finishes.some((item) => item.value === finishValue) ? [...finishes, { value: finishValue, label: finishValue }] : finishes;
+  const chosen = matches.find((match) => matchLabel(match) === selected) ?? null;
+  const picture = authorisedScanImage(chosen?.imageUrl);
+  const sourceList = MARKET_PRICE_SOURCES.length > 1 ? `${MARKET_PRICE_SOURCES.slice(0, -1).join(", ")} and ${MARKET_PRICE_SOURCES[MARKET_PRICE_SOURCES.length - 1]}` : MARKET_PRICE_SOURCES[0] ?? "";
+
+  function changeCard(next: Partial<ConfirmedScan>, clearMatch = false) {
+    setSaved(false);
+    setCard((current) => ({ ...current, ...next, ...(clearMatch ? { catalogueId: null, confirmed: false } : {}) }));
+  }
 
   return (
     <main className="account scan-page">
@@ -388,9 +485,15 @@ export default function Scanner({ token }: { token: string }) {
         <h1>Card scanner <span className="scan-beta">Beta</span></h1>
         <p>Check every card yourself. The photograph stays on this device unless you later attach your own picture to a listing.</p>
         <p>The scanner does not authenticate a card, detect a counterfeit, or decide a professional grade. It does not choose normal, holo or reverse holo.</p>
+        <nav className="scan-stages" aria-label="Scanner stages">
+          <a href="#scan-photograph">1 Photograph</a>
+          <a href="#scan-identify">2 Identify</a>
+          <a href="#scan-confirm">3 Confirm</a>
+        </nav>
       </header>
       {message ? <p className={statusClass} role={readState === "success" ? "status" : "alert"}>{message}</p> : null}
-      <section className="account-panel scan-panel">
+      {completed ? <div className="scan-actions"><button type="button" onClick={scanNext}>Scan next card</button></div> : null}
+      <section className="account-panel scan-panel" id="scan-photograph">
         <h2>Photograph</h2>
         <p>Use the camera or upload a photograph. English text is the measured reading language. Other languages can be typed afterwards. The camera starts only when you ask, and it does not use the microphone or your location.</p>
         <div className="scan-actions">
@@ -457,36 +560,104 @@ export default function Scanner({ token }: { token: string }) {
         {confidence != null ? <p>Text recognition confidence: {confidence}. This is not a grade and it is not proof of the printing.</p> : null}
         {warnings.map((warning) => <p key={warning}>{warning}</p>)}
       </section>
-      <section className="account-panel scan-panel">
-        <h2>Check the card</h2>
-        <p>Correct anything the reading missed. The finish stays blank until you type it or choose a confirmed printing.</p>
-        <div className="collection-form">
-          <label>Game<select value={card.game} onChange={(event) => setCard({ ...card, game: event.target.value, confirmed: false, catalogueId: null })}>{SALE_GAMES.map((game) => <option key={game}>{game}</option>)}</select></label>
-          <label>Name<input value={card.name} onChange={(event) => setCard({ ...card, name: event.target.value, confirmed: false, catalogueId: null })} /></label>
-          <label>Set<input value={card.setName} onChange={(event) => setCard({ ...card, setName: event.target.value, confirmed: false, catalogueId: null })} /></label>
-          <label>Number<input value={card.cardNumber} onChange={(event) => setCard({ ...card, cardNumber: event.target.value, confirmed: false, catalogueId: null })} /></label>
-          <label>Language<select value={card.language} onChange={(event) => setCard({ ...card, language: event.target.value, confirmed: false, catalogueId: null })}><option value="">Choose</option>{languagesFor(card.game).map((language) => <option key={language}>{language}</option>)}</select></label>
-          <label>Edition<input value={card.edition} onChange={(event) => setCard({ ...card, edition: event.target.value, confirmed: false })} /></label>
-          <label>Finish<input value={card.finish} placeholder="Leave this blank if you are not sure" onChange={(event) => setCard({ ...card, finish: event.target.value, confirmed: false })} /></label>
-          <RaritySelect game={card.game} value={card.rarity} onChange={(rarity) => setCard({ ...card, rarity })} />
-          <label>Condition<select value={card.condition} onChange={(event) => setCard({ ...card, condition: event.target.value })}><option value="">Choose a condition</option>{SALE_CONDITIONS.map((condition) => <option key={condition}>{condition}</option>)}</select></label>
-          <label>Quantity<input type="number" min={1} max={9999} value={card.quantity} onChange={(event) => setCard({ ...card, quantity: Number(event.target.value) })} /></label>
-          <label>Purchase price in pence<input value={card.purchasePence ?? ""} onChange={(event) => setCard({ ...card, purchasePence: event.target.value === "" ? null : Number(event.target.value) })} /></label>
-          <label>Notes<input value={card.notes} onChange={(event) => setCard({ ...card, notes: event.target.value })} /></label>
+      <section className="account-panel scan-panel" id="scan-identify">
+        <h2>Identify</h2>
+        <p>Correct anything the reading missed. Search the shop catalogue, then choose the printing yourself.</p>
+        <div className="scan-fields">
+          <label className="scan-field">Game<select value={card.game} onChange={(event) => changeCard({ game: event.target.value }, true)}>{SALE_GAMES.map((game) => <option key={game}>{game}</option>)}</select></label>
+          <label className="scan-field">Card name<input value={card.name} autoComplete="off" onChange={(event) => changeCard({ name: event.target.value }, true)} /></label>
+          <label className="scan-field">Set<input value={card.setName} autoComplete="off" onChange={(event) => changeCard({ setName: event.target.value }, true)} /></label>
+          <label className="scan-field">Collector number<input value={card.cardNumber} autoComplete="off" onChange={(event) => changeCard({ cardNumber: event.target.value }, true)} /></label>
+          <label className="scan-field">Language<select value={card.language} onChange={(event) => changeCard({ language: event.target.value }, true)}><option value="">Choose a language</option>{languagesFor(card.game).map((language) => <option key={language}>{language}</option>)}</select></label>
         </div>
-        <div className="scan-actions">
-          <button type="button" className="scan-quiet" onClick={() => void search()}>Search</button>
+        <div className="scan-actions scan-find">
+          <button type="button" disabled={searching} onClick={() => void search()}>{searching ? "Searching the catalogue…" : "Find matching cards"}</button>
         </div>
-        {matchNote ? <p>{matchNote}</p> : null}
-        {matches.length > 0 ? <div className="scan-matches">{matches.map((match) => <label key={matchLabel(match)} className="scan-match"><input type="radio" name="scan-match" checked={selected === matchLabel(match)} onChange={() => chooseMatch(match)} /><span>{match.name} · {match.setName} · {match.cardNumber} · {match.language} {match.edition} {match.finish} · {match.catalogueId ? "Shop catalogue" : "TCGdex, not imported"}</span></label>)}</div> : null}
-        <label className="scan-match"><input type="radio" name="scan-match" checked={selected === "typed"} onChange={() => chooseMatch(null)} /><span>None of these. Keep what I typed.</span></label>
-        <label className="check-row"><input type="checkbox" checked={card.confirmed} onChange={(event) => setCard({ ...card, confirmed: event.target.checked })} />I confirm this printing, including its language, edition and finish.</label>
+        {searching ? <p className="scan-status" role="status">Searching the catalogue…</p> : null}
+        {matchNote ? <p role="status">{matchNote}</p> : null}
+        {matches.length > 0 ? <div className="scan-results">{matches.map((match) => {
+          const matchPicture = authorisedScanImage(match.imageUrl);
+          const label = matchLabel(match);
+          return (
+            <button type="button" key={label} className={selected === label ? "scan-result is-selected" : "scan-result"} aria-pressed={selected === label} onClick={() => chooseMatch(match)}>
+              {matchPicture ? <img src={matchPicture} alt="" width={52} height={72} /> : <span className="scan-portrait is-small">No authorised photograph</span>}
+              <span>
+                <strong>{match.name}</strong>
+                <small>{[match.setName, match.cardNumber, match.language, match.finish || "Finish not recorded"].filter(Boolean).join(" · ")}</small>
+                <small>{match.catalogueId ? "Shop catalogue" : "Not in the shop catalogue"}</small>
+              </span>
+            </button>
+          );
+        })}</div> : null}
+        <button type="button" className={selected === "typed" ? "scan-result is-plain is-selected" : "scan-result is-plain"} aria-pressed={selected === "typed"} onClick={() => chooseMatch(null)}>
+          <span>None of these. Keep what I typed.</span>
+        </button>
+      </section>
+      <section className="account-panel scan-panel" id="scan-confirm">
+        <h2>Confirm</h2>
+        <p>The finish stays blank until you choose it or a confirmed printing already records it. Leave this blank if you are not sure.</p>
+        <div className="scan-selected">
+          <div className="scan-portrait">
+            {picture ? <img src={picture} alt={`${chosen?.name ?? "Selected card"}${chosen?.setName ? `, ${chosen.setName}` : ""}`} width={168} height={234} /> : <span>No authorised photograph</span>}
+          </div>
+          <div>
+            <h3>{card.name || "No card selected"}</h3>
+            <p>{[card.game, card.setName, card.cardNumber, card.language].filter(Boolean).join(" · ") || "Choose a printing, or type the card."}</p>
+            <p>{card.catalogueId ? "This printing is in the shop catalogue." : "This has not been linked to a shop catalogue printing."}</p>
+          </div>
+        </div>
+        <div className="scan-fields">
+          <label className="scan-field">Finish
+            <select value={finishValue} onChange={(event) => changeCard({ finish: event.target.value, confirmed: false })}>
+              <option value="">Not selected</option>
+              {finishList.map((finish) => <option key={finish.value} value={finish.value}>{finish.label}</option>)}
+            </select>
+          </label>
+          <RaritySelect variant="combo" game={card.game} value={card.rarity} onChange={(rarity) => changeCard({ rarity })} />
+          <label className="scan-field">Condition
+            <select value={card.condition} aria-describedby="scan-condition-help" onChange={(event) => changeCard({ condition: event.target.value })}>
+              <option value="">Choose a condition</option>
+              {SALE_CONDITIONS.map((condition) => <option key={condition} value={condition}>{condition}</option>)}
+            </select>
+            <small id="scan-condition-help">{card.condition ? CONDITION_HELP[card.condition] : "Choose a condition. The scanner does not decide one."}</small>
+          </label>
+          <div className="scan-field">
+            <span id="scan-quantity-label">Quantity</span>
+            <div className="scan-qty">
+              <button type="button" aria-label="Decrease quantity" onClick={() => changeCard({ quantity: Math.max(1, card.quantity - 1) })}>−</button>
+              <input aria-labelledby="scan-quantity-label" type="number" min={1} max={9999} inputMode="numeric" value={card.quantity} onChange={(event) => changeCard({ quantity: Number(event.target.value) })} />
+              <button type="button" aria-label="Increase quantity" onClick={() => changeCard({ quantity: Math.min(9999, card.quantity + 1) })}>+</button>
+            </div>
+          </div>
+          <label className="scan-field scan-span">Purchase price
+            <input inputMode="decimal" autoComplete="off" placeholder="£2.50" value={priceText} onChange={(event) => { setSaved(false); setPriceText(event.target.value); }} />
+            <small>Enter pounds and pence, such as £2.50. Leave this blank if you do not want to record a price.</small>
+          </label>
+        </div>
+        <ul className="scan-condition-list">
+          {SALE_CONDITIONS.map((condition) => <li key={condition}><strong>{condition}.</strong> {CONDITION_HELP[condition]}</li>)}
+        </ul>
+        <details className="scan-extra">
+          <summary>Additional details</summary>
+          <div className="scan-fields">
+            <label className="scan-field">Edition<input value={card.edition} autoComplete="off" onChange={(event) => changeCard({ edition: event.target.value, confirmed: false })} /></label>
+            <label className="scan-field">Notes<textarea value={card.notes} onChange={(event) => changeCard({ notes: event.target.value })} /></label>
+          </div>
+        </details>
+        <label className="check-row"><input type="checkbox" checked={card.confirmed} onChange={(event) => changeCard({ confirmed: event.target.checked })} />I confirm this printing, including its language, edition and finish.</label>
         <div className="scan-actions scan-decide">
-          <button type="button" disabled={saving} onClick={() => void saveCollection(card, false)}>Add to my collection</button>
-          <button type="button" onClick={() => prepareListing(card)}>Prepare a listing</button>
-          <button type="button" className="scan-quiet" onClick={queueCard}>Add to the review queue</button>
+          <button type="button" disabled={saving} onClick={() => void saveCollection(card, false)}>{saving ? "Adding to your collection…" : "Add to my collection"}</button>
+          <button type="button" disabled={saving} onClick={() => prepareListing(card)}>Prepare a listing</button>
+          {card.catalogueId ? null : <button type="button" className="scan-quiet" onClick={queueCard}>Submit for review</button>}
         </div>
-        <p>Preparing a listing fills the existing form and does not publish it. You still choose the condition, price, quantity and your own front and back photographs. A catalogue picture is not used as the listing photo.</p>
+        {saved ? <p className="scan-status is-ok" role="status">Saved. You can scan the next card.</p> : null}
+        <p>Preparing a listing fills the existing form and does not publish it. You still choose the condition, price, quantity and your own front and back photographs. Seller checks still apply. A catalogue picture is not used as the listing photo.</p>
+        {EXTERNAL_MARKET_PRICES_ENABLED ? (
+          <section className="scan-prices" aria-label="Market prices">
+            <h3>Market prices</h3>
+            <p>{sourceList} prices are not shown. No licensed price source is connected, and the scanner does not invent a price.</p>
+          </section>
+        ) : null}
       </section>
       <section className="account-panel scan-panel">
         <h2>Review queue</h2>

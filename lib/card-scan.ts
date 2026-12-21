@@ -36,7 +36,60 @@ export type ScanMatch = {
   edition: string;
   finish: string;
   rarity?: string;
+  imageUrl?: string | null;
 };
+
+export type FinishChoice = { value: string; label: string };
+
+const POKEMON_FINISHES: FinishChoice[] = [
+  { value: "Normal", label: "Normal" },
+  { value: "Holofoil", label: "Holo" },
+  { value: "Reverse Holofoil", label: "Reverse Holo" }
+];
+
+const MAGIC_FINISHES: FinishChoice[] = [
+  { value: "Non-foil", label: "Non-foil" },
+  { value: "Foil", label: "Foil" },
+  { value: "Etched", label: "Etched" }
+];
+
+export function finishOptions(game: string): FinishChoice[] {
+  return game === "Magic: The Gathering" ? MAGIC_FINISHES : POKEMON_FINISHES;
+}
+
+/** A blank finish stays blank. A known printing name is kept, and it is never replaced with a guess. */
+export function knownFinish(game: string, value: string | null | undefined) {
+  const text = (value ?? "").trim();
+  if (!text) return "";
+  const options = finishOptions(game);
+  const named = options.find((option) => option.value.toLowerCase() === text.toLowerCase() || option.label.toLowerCase() === text.toLowerCase());
+  if (named) return named.value;
+  if (/reverse/i.test(text)) return options.find((option) => /reverse/i.test(option.value))?.value ?? text;
+  if (/^holo(foil)?$/i.test(text) || /^holo$/i.test(text)) return options.find((option) => option.value === "Holofoil")?.value ?? text;
+  return text;
+}
+
+export function penceFromPounds(value: string): { error: string } | { pence: number | null } {
+  const text = value.replace(/£/g, "").replace(/,/g, "").trim();
+  if (!text) return { pence: null };
+  if (!/^\d+(\.\d{1,2})?$/.test(text)) return { error: "Enter the purchase price in pounds and pence, such as £2.50, or leave it blank." };
+  const [pounds, fraction = ""] = text.split(".");
+  const pence = Number(pounds) * 100 + Number((fraction + "00").slice(0, 2));
+  if (!Number.isInteger(pence) || pence < 0) return { error: "Enter the purchase price in pounds and pence, such as £2.50, or leave it blank." };
+  return { pence };
+}
+
+export function poundsFromPence(pence: number | null) {
+  if (pence == null) return "";
+  return (pence / 100).toFixed(2);
+}
+
+export function authorisedScanImage(url: string | null | undefined) {
+  if (!url) return null;
+  if (url.includes("assets.tcgdex.net") || /scryfall\.(com|io)/i.test(url)) return null;
+  if (!url.startsWith("/") && !url.startsWith("https://")) return null;
+  return url;
+}
 
 export type ConfirmedScan = {
   catalogueId: string | null;
@@ -207,7 +260,7 @@ function checkConfirmed(card: ConfirmedScan): { ok: false; error: string } | { o
   if (options.length > 1 && !options.includes(card.language)) return { ok: false, error: `Choose a language for ${card.game}.` };
   if (!card.condition.trim() || !(SALE_CONDITIONS as readonly string[]).includes(card.condition)) return { ok: false, error: "Choose a condition. The scan does not decide one." };
   if (!Number.isInteger(card.quantity) || card.quantity < 1 || card.quantity > 9999) return { ok: false, error: "Quantity must be a whole number from 1 to 9999." };
-  if (card.purchasePence != null && (!Number.isInteger(card.purchasePence) || card.purchasePence < 0)) return { ok: false, error: "Enter the purchase price in pence, or leave it blank." };
+  if (card.purchasePence != null && (!Number.isInteger(card.purchasePence) || card.purchasePence < 0)) return { ok: false, error: "Enter the purchase price in pounds and pence, such as £2.50, or leave it blank." };
   const catalogueId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(card.catalogueId ?? "") ? card.catalogueId : "";
   return { ok: true, card: { ...card, catalogueId } };
 }

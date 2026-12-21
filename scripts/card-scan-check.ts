@@ -1,5 +1,6 @@
 import { readFileSync } from "fs";
-import { CAMERA_CONSTRAINTS, CAMERA_FALLBACK, cameraFailure, collectionPayload, duplicateOf, listingDraft, normaliseScanQuery, rankMatches, readCardText, type ConfirmedScan, type ScanMatch } from "../lib/card-scan";
+import { CAMERA_CONSTRAINTS, CAMERA_FALLBACK, authorisedScanImage, cameraFailure, collectionPayload, duplicateOf, finishOptions, knownFinish, listingDraft, normaliseScanQuery, penceFromPounds, rankMatches, readCardText, type ConfirmedScan, type ScanMatch } from "../lib/card-scan";
+import { EXTERNAL_MARKET_PRICES_ENABLED } from "../lib/scan-prices";
 import { cardCrop, cropRaster, fittedSize, rotateRaster, scanImageError } from "../lib/scan-image";
 import { EXTERNAL_CARD_RECOGNITION_ENABLED } from "../lib/scan-provider";
 import { OCR_FILES } from "../lib/scan-ocr";
@@ -98,6 +99,14 @@ assert(route.includes("userFromRequest") && route.includes("scan-search") && rou
 assert(scanner.includes("I confirm this printing") && scanner.includes("Prepare a listing") && scanner.includes("Add to my collection") && scanner.includes("audio: false") === false, "The scanner asks for confirmation before collection or listing.");
 assert(scanner.includes("Use camera") && scanner.includes("Upload a photograph") && scanner.includes("Fit the card inside the frame") && !scanner.includes("Crop left"), "The scanner offers the camera and a photograph, and it does not ask for crop percentages.");
 assert(scanner.includes("Leave this blank if you are not sure") && scanner.includes("does not choose normal, holo or reverse holo"), "The scanner leaves the finish blank when it is uncertain.");
+assert(scanner.includes("Find matching cards") && scanner.includes("Scan next card") && scanner.includes("Submit for review") && scanner.includes("EXTERNAL_MARKET_PRICES_ENABLED ? (") && scanner.includes("does not invent a price"), "The scanner keeps market prices hidden until a licensed source is connected, and it does not invent a price.");
+const pounds = penceFromPounds("£2.50");
+const blankPrice = penceFromPounds("");
+assert("pence" in pounds && pounds.pence === 250 && "pence" in blankPrice && blankPrice.pence === null && "error" in penceFromPounds("2.555"), "A purchase price is stored as whole pence and an incomplete amount is refused.");
+assert(knownFinish("Pokémon", "") === "" && knownFinish("Pokémon", "Reverse Holo") === "Reverse Holofoil" && finishOptions("Pokémon").some((option) => option.label === "Holo") && !finishOptions("Magic: The Gathering").some((option) => option.label === "Holo"), "A blank finish stays blank, and finish choices follow the game.");
+assert(authorisedScanImage("https://assets.tcgdex.net/en/card.png") === null && authorisedScanImage("https://cards.scryfall.io/normal.jpg") === null, "Unlicensed catalogue artwork is not shown on a match.");
+const prices = readFileSync(`${root}/lib/scan-prices.ts`, "utf8");
+assert(EXTERNAL_MARKET_PRICES_ENABLED === false && !prices.includes("fetch(") && !prices.includes("https://"), "Market prices stay switched off and have no service address.");
 const provider = readFileSync(`${root}/lib/scan-provider.ts`, "utf8");
 assert(EXTERNAL_CARD_RECOGNITION_ENABLED === false && provider.includes("neosatoshi") && !provider.includes("fetch(") && !provider.includes("https://"), "External card recognition stays switched off and has no service address.");
 assert(!scanner.includes("Near Mint (NM)") || scanner.includes("Choose a condition"), "The scanner does not preselect Near Mint.");

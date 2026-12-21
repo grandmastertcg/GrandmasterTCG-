@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { fold } from "@/lib/catalogue";
-import { normaliseScanQuery, type ScanMatch } from "@/lib/card-scan";
+import { authorisedScanImage, normaliseScanQuery, type ScanMatch } from "@/lib/card-scan";
 import { searchProviders } from "@/lib/catalogue-providers";
+import { displayableImage } from "@/lib/tcgdex";
 import { tcgdexCode } from "@/lib/tcgdex-languages";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { userFromRequest } from "@/lib/require-user";
@@ -9,7 +10,7 @@ import { supabaseAdmin } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
 
-const columns = "id,game,name,set_name,card_number,language,edition,finish,rarity";
+const columns = "id,game,name,set_name,card_number,language,edition,finish,rarity,image_url";
 
 function json(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: { "X-Robots-Tag": "noindex, nofollow", "Cache-Control": "private, no-store" } });
@@ -54,7 +55,8 @@ async function localMatches(query: { game: string; name: string; setName: string
     language: String(row.language ?? ""),
     edition: String(row.edition ?? ""),
     finish: String(row.finish ?? ""),
-    rarity: String(row.rarity ?? "")
+    rarity: String(row.rarity ?? ""),
+    imageUrl: authorisedScanImage(displayableImage(typeof row.image_url === "string" ? row.image_url : null))
   }));
   return { matches, error: "", status: 200 };
 }
@@ -72,7 +74,8 @@ async function providerMatches(query: { game: string; name: string; setName: str
       language: card.language ?? "",
       edition: card.edition ?? "",
       finish: card.finish ?? "",
-      rarity: card.rarity ?? ""
+      rarity: card.rarity ?? "",
+      imageUrl: null
     }));
   } catch {
     return [];
