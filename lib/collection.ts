@@ -10,6 +10,9 @@ export const COLLECTION_IMPORT_CAP = 10_000;
 export const COLLECTION_ROW_CAP = 20_000;
 export const VALUATION_MIN_SALES = 3;
 export const ALERT_BATCH_CAP = 20;
+/** Market valuation stays hidden until an approved pricing provider is connected. This switch does not call a price service. */
+export const COLLECTION_MARKET_VALUATION_READY = false;
+export const COLLECTION_REMOVE_PHRASE = "REMOVE MY COLLECTION";
 
 export type CollectionCard = {
   id: string;
@@ -111,13 +114,14 @@ export function dashboardFrom(cards: CollectionCard[]) {
       pricedCards += card.quantity;
     }
   }
-  const duplicates = [...printings.values()].filter((quantity) => quantity > 1).length;
+  const duplicateKeys = [...printings.entries()].filter(([, quantity]) => quantity > 1).map(([key]) => key);
   const recent = [...cards].sort((left, right) => right.createdAt.localeCompare(left.createdAt)).slice(0, 8);
   return {
     totalCards,
     uniqueCards: printings.size,
     sets: sets.size,
-    duplicates,
+    duplicates: duplicateKeys.length,
+    duplicateKeys,
     recent,
     recordedPence,
     pricedCards,

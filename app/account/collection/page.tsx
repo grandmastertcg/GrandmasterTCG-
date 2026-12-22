@@ -1,15 +1,19 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { SALE_CONDITIONS, SALE_GAMES, gbp, languagesFor } from "@/lib/catalog";
+import { SALE_CONDITIONS, SALE_GAMES, conditionsFor, gbp, languagesFor, marketLanguages } from "@/lib/catalog";
+import { authorisedScanImage, finishOptions, penceFromPounds, poundsFromPence } from "@/lib/card-scan";
+import { COLLECTION_REMOVE_PHRASE, printingKey } from "@/lib/collection";
 import { RarityBadge, RaritySelect } from "@/components/rarity-control";
 import { rarityOptions } from "@/lib/rarities";
 import { supabase } from "@/lib/supabase-browser";
+import AddCardPanel from "./add-card";
 
 const BASKET_KEY = "gmtcg-basket";
-const TABS = ["Collection", "Sets", "Wishlist", "Alerts", "Duplicates", "Import"] as const;
+const TABS = ["Collection", "Add", "Sets", "Wishlist", "Alerts", "Duplicates", "Import", "Settings"] as const;
 type Tab = (typeof TABS)[number];
+type ViewMode = "grid" | "list";
 
 type Card = {
   id: string;
@@ -26,18 +30,21 @@ type Card = {
   grade: string | null;
   quantity: number;
   purchasePence: number | null;
+  purchaseDate?: string | null;
   notes: string;
   intent: "keep" | "sell";
   listingId: string | null;
   linkedQuantity: number;
   catalogueVerified: boolean;
   catalogueId: string | null;
+  imageUrl?: string | null;
 };
 
 type Offer = { productId: string; sellerName: string; pricePence: number; stock: number; condition: string; language: string; edition: string; finish: string };
 type Preview = { current?: { cardPence: number; postagePence: number; totalPence: number; sellerCount: number }; reason?: string; same?: boolean; items?: { productId: string; quantity: number }[]; error?: string };
+type Filters = { q: string; game: string; set: string; language: string; condition: string; finish: string; rarity: string; graded: string; sort: string };
 
-const blank = { catalogueId: "", game: "Pokémon", name: "", setName: "", cardNumber: "", language: "English", edition: "", finish: "", rarity: "", condition: "Near Mint (NM)", grader: "", grade: "", quantity: "1", purchasePence: "", purchaseDate: "", notes: "" };
+const emptyFilters: Filters = { q: "", game: "", set: "", language: "", condition: "", finish: "", rarity: "", graded: "", sort: "added" };
 
 export default function CollectionPage() {
   const router = useRouter();
@@ -45,24 +52,25 @@ export default function CollectionPage() {
   const [ready, setReady] = useState(false);
   const [tab, setTab] = useState<Tab>("Collection");
   const [message, setMessage] = useState("");
+  const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
   const [storageReady, setStorageReady] = useState(true);
-  const [form, setForm] = useState(blank);
-  const [matches, setMatches] = useState<{ id: string; name: string; set_name: string; card_number: string; language: string; edition: string; finish: string; rarity?: string | null }[]>([]);
-  const [wishGame, setWishGame] = useState("Pokémon");
-  const [wishRarity, setWishRarity] = useState("");
+  const [view, setView] = useState<ViewMode>("grid");
   const [cards, setCards] = useState<Card[]>([]);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
-  const [filters, setFilters] = useState({ q: "", game: "", language: "", condition: "", sort: "added" });
-  const [stats, setStats] = useState<{ totalCards: number; uniqueCards: number; sets: number; duplicates: number; recordedPence: number; pricedCards: number; unpricedCards: number; recent: Card[] } | null>(null);
+  const [filters, setFilters] = useState<Filters>(emptyFilters);
+  const [applied, setApplied] = useState<Filters>(emptyFilters);
+  const [stats, setStats] = useState<{ totalCards: number; uniqueCards: number; sets: number; duplicates: number; duplicateKeys?: string[]; recordedPence: number; pricedCards: number; unpricedCards: number; recent: Card[]; marketValuationReady?: boolean } | null>(null);
   const [goals, setGoals] = useState<{ game: string; set_name: string; language: string; edition: string; finish: string; mode: string }[]>([]);
   const [activeGoal, setActiveGoal] = useState<{ game: string; set_name: string; language: string; edition: string; finish: string; mode: string } | null>(null);
-  const [goal, setGoal] = useState({ game: "Pokémon", setName: "", language: "English", edition: "", finish: "", mode: "standard" });
+  const [goal, setGoal] = useState({ game: "Pokémon", setName: "", language: "", edition: "", finish: "", mode: "standard" });
   const [progress, setProgress] = useState<{ coverage?: string; percent?: number | null; ownedSlots?: number; catalogueSlots?: number; reason?: string } | null>(null);
   const [offers, setOffers] = useState<{ slot: string; cardNumber: string; sellers: Offer[] }[]>([]);
   const [picked, setPicked] = useState<string[]>([]);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [wishes, setWishes] = useState<{ id: string; name: string; game?: string; set_name: string; rarity?: string | null; condition: string; quantity: number; target_pence: number | null; sellers: Offer[] }[]>([]);
+  const [wishGame, setWishGame] = useState("Pokémon");
+  const [wishRarity, setWishRarity] = useState("");
   const [wishPick, setWishPick] = useState<string[]>([]);
   const [alerts, setAlerts] = useState<{ id: string; title: string; body: string; read_at: string | null }[]>([]);
   const [settings, setSettings] = useState({ alertsEnabled: true, emailOptIn: false, emailNote: "" });
@@ -71,8 +79,18 @@ export default function CollectionPage() {
   const [importIssues, setImportIssues] = useState<{ line: number; message: string }[]>([]);
   const [importText, setImportText] = useState("");
   const [mergeLines, setMergeLines] = useState<number[]>([]);
-  const [sellId, setSellId] = useState("");
-  const [values, setValues] = useState<Record<string, string>>({});
+  const [editing, setEditing] = useState<Card | null>(null);
+  const [editPrice, setEditPrice] = useState("");
+  const [removeId, setRemoveId] = useState("");
+  const [removePhrase, setRemovePhrase] = useState("");
+  const [removeChecked, setRemoveChecked] = useState(false);
+  const writeLock = useRef(false);
+
+  const duplicateKeys = useMemo(() => new Set(stats?.duplicateKeys ?? []), [stats]);
+  function isDuplicate(card: Card) {
+    return duplicateKeys.has(printingKey(card));
+  }
+  const filtersActive = Object.entries(applied).some(([key, value]) => key !== "sort" && Boolean(value));
 
   async function call(path: string, init?: RequestInit) {
     const response = await fetch(path, { ...init, headers: { Authorization: `Bearer ${token}`, ...(init?.body ? { "Content-Type": "application/json" } : {}), ...init?.headers }, cache: "no-store" });
@@ -81,18 +99,24 @@ export default function CollectionPage() {
     return body;
   }
 
-  async function loadCards(access = token, nextPage = page, nextFilters = filters) {
+  async function loadCards(access = token, nextPage = page, nextFilters = applied) {
+    setLoadState("loading");
     const params = new URLSearchParams({ view: "items", page: String(nextPage), sort: nextFilters.sort });
     if (nextFilters.q) params.set("q", nextFilters.q);
     if (nextFilters.game) params.set("game", nextFilters.game);
+    if (nextFilters.set) params.set("set", nextFilters.set);
     if (nextFilters.language) params.set("language", nextFilters.language);
     if (nextFilters.condition) params.set("condition", nextFilters.condition);
+    if (nextFilters.finish) params.set("finish", nextFilters.finish);
+    if (nextFilters.rarity) params.set("rarity", nextFilters.rarity);
+    if (nextFilters.graded) params.set("graded", nextFilters.graded);
     const body = await call(`/api/account/collection?${params}`, { headers: { Authorization: `Bearer ${access}` } });
     setCards(body.cards ?? []);
     setTotal(body.total ?? 0);
     setPage(body.page ?? nextPage);
     const dash = await call("/api/account/collection?view=dashboard", { headers: { Authorization: `Bearer ${access}` } });
     setStats(dash);
+    setLoadState("ready");
   }
 
   useEffect(() => {
@@ -111,9 +135,10 @@ export default function CollectionPage() {
     const requested = new URLSearchParams(window.location.search).get("tab");
     loadCards(token).catch((error: Error) => {
       setMessage(error.message);
+      setLoadState("error");
       if (error.message.includes("not ready")) setStorageReady(false);
     });
-    if (requested && (TABS as readonly string[]).includes(requested) && requested !== "Collection") {
+    if (requested === "Add" || requested === "Settings" || (requested && (TABS as readonly string[]).includes(requested) && requested !== "Collection")) {
       void openTab(requested as Tab);
     }
   }, [token]);
@@ -131,103 +156,94 @@ export default function CollectionPage() {
         setSettings({ alertsEnabled: body.settings?.alertsEnabled !== false, emailOptIn: body.settings?.emailOptIn === true, emailNote: body.emailNote ?? "" });
       }
       if (next === "Duplicates") setGroups((await call("/api/account/collection?view=duplicates")).groups ?? []);
+      if (next === "Collection") await loadCards();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "The collection could not be loaded.");
+      setLoadState("error");
     }
   }
 
-  async function searchCatalogue(name: string) {
-    setForm((current) => ({ ...current, name, catalogueId: "" }));
-    if (name.trim().length < 2) {
-      setMatches([]);
+  function applyFilters(event: FormEvent) {
+    event.preventDefault();
+    setApplied(filters);
+    setPage(1);
+    loadCards(token, 1, filters).catch((error: Error) => {
+      setMessage(error.message);
+      setLoadState("error");
+    });
+  }
+
+  function resetFilters() {
+    setFilters(emptyFilters);
+    setApplied(emptyFilters);
+    setPage(1);
+    loadCards(token, 1, emptyFilters).catch((error: Error) => {
+      setMessage(error.message);
+      setLoadState("error");
+    });
+  }
+
+  async function saveEdit(event: FormEvent) {
+    event.preventDefault();
+    if (!editing) return;
+    const price = penceFromPounds(editPrice);
+    if ("error" in price) {
+      setMessage(price.error);
       return;
     }
-    const body = await call(`/api/account/collection?view=catalogue&q=${encodeURIComponent(name)}`);
-    setMatches(body.cards ?? []);
-  }
-
-  async function addCard(event: FormEvent) {
-    event.preventDefault();
     setMessage("");
+    if (writeLock.current) return;
+    writeLock.current = true;
     try {
-      await call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "create", ...form, quantity: Number(form.quantity), purchasePence: form.purchasePence === "" ? null : Number(form.purchasePence) }) });
-      setForm(blank);
-      setMatches([]);
-      setMessage("Added to your collection. It is not listed for sale.");
+      await call("/api/account/collection", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "update",
+          id: editing.id,
+          quantity: editing.quantity,
+          condition: editing.condition,
+          notes: editing.notes,
+          purchasePence: price.pence,
+          purchaseDate: editing.purchaseDate ?? "",
+          rarity: editing.rarity ?? "",
+          graded: Boolean(editing.grader),
+          grader: editing.grader ?? "",
+          grade: editing.grade ?? ""
+        })
+      });
+      setEditing(null);
+      setMessage("The collection card was updated.");
       await loadCards();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "The card could not be saved.");
+    } finally {
+      writeLock.current = false;
     }
   }
 
-  async function changeQuantity(card: Card, quantity: number) {
+  async function removeCard(card: Card) {
     setMessage("");
     try {
-      await call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "update", id: card.id, quantity, condition: card.condition, notes: card.notes, purchasePence: card.purchasePence }) });
+      await call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "delete", id: card.id }) });
+      setRemoveId("");
+      setMessage("The card was removed from your collection.");
       await loadCards();
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "The quantity could not be saved.");
+      setMessage(error instanceof Error ? error.message : "The card could not be removed.");
     }
   }
 
-  async function showValue(id: string) {
-    const body = await call(`/api/account/collection?view=value&id=${id}`);
-    const valuation = body.valuation;
-    setValues((current) => ({
-      ...current,
-      [id]: valuation?.available ? `${gbp(valuation.medianPence)} from ${valuation.sales} completed sales, valued ${valuation.valuedOn}` : "Valuation unavailable"
-    }));
-  }
-
-  async function sell(event: FormEvent<HTMLFormElement>, card: Card) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    if (data.get("confirm") !== "yes") {
-      setMessage("Confirm the price, quantity, condition and photographs before creating a listing.");
-      return;
-    }
+  async function prepareDraft(card: Card) {
     setMessage("");
+    if (writeLock.current) return;
+    writeLock.current = true;
     try {
-      async function upload(field: string) {
-        const file = data.get(field);
-        const body = new FormData();
-        body.set("photo", file as Blob);
-        const response = await fetch("/api/account/photos", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body });
-        const saved = await response.json();
-        if (!response.ok) throw new Error(saved.error || "The photo could not be saved.");
-        return String(saved.url);
-      }
-      const imageUrl = await upload("front");
-      const backImageUrl = await upload("back");
-      const listing = await call("/api/account/listings", {
-        method: "POST",
-        body: JSON.stringify({
-          name: card.name,
-          game: card.game,
-          set_name: card.setName,
-          card_number: card.cardNumber,
-          language: card.language,
-          condition: String(data.get("condition") || card.condition),
-          graded: data.get("graded") === "yes",
-          grader: String(data.get("grader") || ""),
-          grade: String(data.get("grade") || ""),
-          price: String(data.get("price") || ""),
-          stock: Number(data.get("stock") || 1),
-          image_url: imageUrl,
-          back_image_url: backImageUrl,
-          seller_business: String(data.get("seller") || ""),
-          business_legal_name: String(data.get("legal") || ""),
-          business_address: String(data.get("address") || ""),
-          business_contact: String(data.get("contact") || ""),
-          catalogue_id: card.catalogueVerified ? card.catalogueId ?? "" : ""
-        })
-      });
-      await call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "link", id: card.id, listingId: listing.listing.id, linkedQuantity: Number(data.get("stock") || 1), confirm: true }) });
-      setSellId("");
-      setMessage("The listing was created after your confirmation and linked to this collection card.");
-      await loadCards();
+      await call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "draft", id: card.id, quantity: 1 }) });
+      setMessage("A listing draft was saved. It is not for sale until you confirm it in the Bulk Upload Centre. Seller checks still apply.");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "The listing was not created.");
+      setMessage(error instanceof Error ? error.message : "The listing draft could not be saved.");
+    } finally {
+      writeLock.current = false;
     }
   }
 
@@ -279,141 +295,131 @@ export default function CollectionPage() {
     setPreview(null);
   }
 
-  if (!ready) return <main className="account"><p>Checking your account...</p></main>;
+  async function exportCsv() {
+    const response = await fetch("/api/account/collection?view=export", { headers: { Authorization: `Bearer ${token}` } });
+    if (!response.ok) {
+      setMessage("The collection could not be exported.");
+      return;
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "my-collection.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  if (!ready) return <main className="account collection-page"><p className="collection-status" role="status">Checking your account...</p></main>;
 
   const pages = Math.max(1, Math.ceil(total / 24));
+  const languageChoices = filters.game ? languagesFor(filters.game) : marketLanguages("");
+  const finishChoices = finishOptions(filters.game || "Pokémon");
+
   return (
-    <main className="account">
+    <main className="account collection-page">
       <header className="account-top">
         <div>
           <a href="/account">Account</a>
           <h1>My collection</h1>
-          <p>Cards you add here stay in your collection. Adding a card does not list it for sale. A valuation is shown only when you ask, and only when completed sales of that printing exist. Set completion is shown only when the catalogue covers that set.</p>
-          <nav className="account-nav" aria-label="Collection">
-            <a href="/account/scan" onClick={openScanner}>Scan a card</a>
-            <a href="/account/bulk?tab=import">Bulk upload</a>
-            <a href="/account/collection?tab=Wishlist">Wishlist</a>
-            <a href="/account/collection?tab=Alerts">Stock alerts</a>
-            <a href="/account/collection?tab=Sets">Missing cards</a>
-            <a href="/">Market</a>
-          </nav>
+          <p>Cards you add here stay in your collection. Adding a card does not list it for sale. Recorded purchase spend is the total of the prices you entered. Market valuation stays hidden until an approved pricing provider is connected. Set completion is shown only when the catalogue covers that set.</p>
         </div>
       </header>
-      {message && <p className="join-error" role="status">{message}</p>}
+      {message && <p className="collection-status" role="status">{message}</p>}
       {!storageReady && <section className="account-panel"><h2>Collection storage is not ready yet.</h2><p>Cards cannot be added until the collection tables are in place. Nothing is listed for sale from this page.</p></section>}
       {storageReady && <>
+      <div className="collection-actions">
+        <a className="collection-action" href="/account/scan">Scan a card</a>
+        <button type="button" className="collection-action" onClick={() => openTab("Add")}>Add manually</button>
+        <a className="collection-action" href="/account/bulk?tab=import">Bulk import</a>
+      </div>
       <div className="collection-tabs" role="tablist">
-        {TABS.map((item) => <button key={item} type="button" role="tab" aria-selected={tab === item} onClick={() => openTab(item)}>{item}</button>)}
+        {TABS.map((item) => <button key={item} type="button" role="tab" aria-selected={tab === item} onClick={() => openTab(item)}>{item === "Add" ? "Add a card" : item === "Settings" ? "Collection settings" : item}</button>)}
       </div>
 
       {tab === "Collection" && <section className="account-panel">
-        {stats && <div className="collection-stats">
-          <div><strong>{stats.totalCards}</strong> Cards owned</div>
-          <div><strong>{stats.uniqueCards}</strong> Unique cards</div>
-          <div><strong>{stats.sets}</strong> Sets being collected</div>
-          <div><strong>{stats.duplicates}</strong> Duplicate printings</div>
-          <div><strong>{gbp(stats.recordedPence)}</strong> Recorded spend on {stats.pricedCards} cards{stats.unpricedCards > 0 ? `. ${stats.unpricedCards} cards have no purchase price.` : ""}</div>
+        {loadState === "loading" && <p className="collection-status" role="status">Loading your collection…</p>}
+        {loadState === "error" && <div className="collection-empty">
+          <h2>The collection could not be loaded.</h2>
+          <p>{message || "Try again in a moment."}</p>
+          <button type="button" onClick={() => loadCards().catch((error: Error) => { setMessage(error.message); setLoadState("error"); })}>Try again</button>
         </div>}
+        {loadState !== "error" && stats && <div className="collection-stats">
+          <div><strong>{stats.totalCards}</strong> Total cards owned</div>
+          <div><strong>{stats.uniqueCards}</strong> Unique printings</div>
+          <div><strong>{stats.sets}</strong> Sets collected</div>
+          <div><strong>{stats.duplicates}</strong> Duplicates</div>
+          <div><strong>{gbp(stats.recordedPence)}</strong> Recorded purchase spend on {stats.pricedCards} cards{stats.unpricedCards > 0 ? `. ${stats.unpricedCards} cards have no purchase price.` : ""}</div>
+        </div>}
+        {loadState !== "error" && <p className="collection-note">Market valuation stays hidden until an approved pricing provider is connected. No estimated market value is shown.</p>}
         {stats && stats.recent.length > 0 && <p>Recently added: {stats.recent.map((card) => card.name).join(", ")}</p>}
-        <form className="collection-form" onSubmit={(event) => { event.preventDefault(); setPage(1); loadCards(token, 1, filters).catch((error: Error) => setMessage(error.message)); }}>
+        <form className="collection-filters" onSubmit={applyFilters}>
           <label>Search<input value={filters.q} onChange={(event) => setFilters({ ...filters, q: event.target.value })} /></label>
-          <label>Game<select value={filters.game} onChange={(event) => setFilters({ ...filters, game: event.target.value })}><option value="">Any</option>{SALE_GAMES.map((game) => <option key={game}>{game}</option>)}</select></label>
-          <label>Language<input value={filters.language} onChange={(event) => setFilters({ ...filters, language: event.target.value })} /></label>
-          <label>Condition<select value={filters.condition} onChange={(event) => setFilters({ ...filters, condition: event.target.value })}><option value="">Any</option>{SALE_CONDITIONS.map((condition) => <option key={condition}>{condition}</option>)}</select></label>
-          <label>Sort<select value={filters.sort} onChange={(event) => setFilters({ ...filters, sort: event.target.value })}><option value="added">Recently added</option><option value="name">Name</option><option value="quantity">Quantity</option><option value="price">Purchase price</option></select></label>
-          <button type="submit">Apply</button>
+          <label>Game<select value={filters.game} onChange={(event) => setFilters({ ...filters, game: event.target.value, language: "", rarity: "" })}><option value="">Any game</option>{SALE_GAMES.map((game) => <option key={game}>{game}</option>)}</select></label>
+          <label>Set<input value={filters.set} onChange={(event) => setFilters({ ...filters, set: event.target.value })} /></label>
+          <label>Language<select value={filters.language} onChange={(event) => setFilters({ ...filters, language: event.target.value })}><option value="">Any language</option>{languageChoices.map((language) => <option key={language}>{language}</option>)}</select></label>
+          <label>Condition<select value={filters.condition} onChange={(event) => setFilters({ ...filters, condition: event.target.value })}><option value="">Any condition</option>{(filters.game ? conditionsFor(filters.game) : SALE_CONDITIONS).map((condition) => <option key={condition}>{condition}</option>)}</select></label>
+          <label>Finish<select value={filters.finish} onChange={(event) => setFilters({ ...filters, finish: event.target.value })}><option value="">Any finish</option>{finishChoices.map((finish) => <option key={finish.value} value={finish.value}>{finish.label}</option>)}</select></label>
+          <label>Rarity<select value={filters.rarity} onChange={(event) => setFilters({ ...filters, rarity: event.target.value })}><option value="">Any rarity</option>{(filters.game ? rarityOptions(filters.game) : []).map((item) => <option key={item}>{item}</option>)}</select></label>
+          <label>Graded<select value={filters.graded} onChange={(event) => setFilters({ ...filters, graded: event.target.value })}><option value="">Any</option><option value="yes">Graded</option><option value="no">Ungraded</option></select></label>
+          <label>Sort<select value={filters.sort} onChange={(event) => setFilters({ ...filters, sort: event.target.value })}><option value="added">Recently added</option><option value="name">Name</option><option value="set">Set</option><option value="quantity">Quantity</option><option value="price">Purchase price</option></select></label>
+          <div className="collection-filter-actions">
+            <button type="submit">Apply filters</button>
+            <button type="button" className="collection-quiet" onClick={resetFilters}>Reset filters</button>
+          </div>
         </form>
-        <div className="collection-scroll">
-          <table>
-            <thead><tr><th>Card</th><th>Printing</th><th>Owned</th><th>Value</th><th></th></tr></thead>
-            <tbody>
-              {cards.map((card) => <tr key={card.id}>
-                <td><span className="collection-label">Card</span>{card.name}<br />{card.game}</td>
-                <td><span className="collection-label">Printing</span>{card.setName} {card.cardNumber}<br />{card.language} {card.edition} {card.finish} <RarityBadge game={card.game} rarity={card.rarity} /><br />{card.condition}</td>
-                <td><span className="collection-label">Owned</span>
-                  <input aria-label={`Quantity for ${card.name}`} type="number" min={1} max={9999} defaultValue={card.quantity} onBlur={(event) => changeQuantity(card, Number(event.target.value))} />
-                  {card.linkedQuantity > 0 && <span> {card.linkedQuantity} linked to a listing</span>}
-                </td>
-                <td><span className="collection-label">Value</span>{values[card.id] ?? <button type="button" onClick={() => showValue(card.id)}>Show valuation</button>}</td>
-                <td><span className="collection-label">Actions</span>
-                  <button type="button" onClick={() => call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "intent", id: card.id, intent: card.intent === "sell" ? "keep" : "sell" }) }).then(() => loadCards())}>{card.intent === "sell" ? "Marked to sell" : "Keep"}</button>
-                  <button type="button" onClick={() => setSellId(sellId === card.id ? "" : card.id)}>Sell</button>
-                  <button type="button" onClick={() => call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "delete", id: card.id }) }).then(() => loadCards())}>Remove</button>
-                  {sellId === card.id && <form onSubmit={(event) => sell(event, card)}>
-                    <p>This creates a listing only after you confirm. The shop still requires seller verification, a price, a quantity, a condition and photographs of the front and back.</p>
-                    <label>Price in pounds<input name="price" required /></label>
-                    <label>Quantity<input name="stock" type="number" min={1} max={card.quantity - card.linkedQuantity} defaultValue={1} required /></label>
-                    <label>Condition<select name="condition" defaultValue={SALE_CONDITIONS.includes(card.condition as (typeof SALE_CONDITIONS)[number]) ? card.condition : "Near Mint (NM)"}>{SALE_CONDITIONS.map((condition) => <option key={condition}>{condition}</option>)}</select></label>
-                    <label><input name="graded" type="checkbox" value="yes" defaultChecked={Boolean(card.grader)} /> Graded slab</label>
-                    <label>Grading company<input name="grader" defaultValue={card.grader ?? ""} /></label>
-                    <label>Grade<input name="grade" defaultValue={card.grade ?? ""} /></label>
-                    <label>Front photograph<input name="front" type="file" accept="image/jpeg,image/png,image/webp" required /></label>
-                    <label>Back photograph<input name="back" type="file" accept="image/jpeg,image/png,image/webp" required /></label>
-                    <label>Seller<select name="seller" defaultValue="private"><option value="private">Private seller</option><option value="business">Business</option></select></label>
-                    <label>Legal name, if a business<input name="legal" /></label>
-                    <label>Postal address, if a business<input name="address" /></label>
-                    <label>Contact email, if a business<input name="contact" type="email" /></label>
-                    <label><input name="confirm" type="checkbox" value="yes" /> I confirm this price, quantity, condition and these photographs.</label>
-                    <button type="submit">Create listing</button>
-                  </form>}
-                </td>
-              </tr>)}
-            </tbody>
-          </table>
+        <div className="collection-toolbar">
+          <div className="collection-view" role="group" aria-label="Collection view">
+            <button type="button" className={view === "grid" ? "is-on" : "collection-quiet"} aria-pressed={view === "grid"} onClick={() => setView("grid")}>Grid</button>
+            <button type="button" className={view === "list" ? "is-on" : "collection-quiet"} aria-pressed={view === "list"} onClick={() => setView("list")}>List</button>
+          </div>
+          <button type="button" className="collection-quiet" onClick={() => void exportCsv()}>Export CSV</button>
         </div>
-        <p>
-          <button type="button" disabled={page <= 1} onClick={() => loadCards(token, page - 1)}>Previous</button>
-          Page {page} of {pages}
-          <button type="button" disabled={page >= pages} onClick={() => loadCards(token, page + 1)}>Next</button>
-          <button type="button" onClick={async () => {
-            const response = await fetch("/api/account/collection?view=export", { headers: { Authorization: `Bearer ${token}` } });
-            if (!response.ok) {
-              setMessage("The collection could not be exported.");
-              return;
-            }
-            const blob = await response.blob();
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement("a");
-            link.href = url;
-            link.download = "my-collection.csv";
-            link.click();
-            URL.revokeObjectURL(url);
-          }}>Export CSV</button>
-          <button type="button" onClick={async () => {
-            if (!window.confirm("Remove every card, wishlist entry, set goal and alert in this collection? This cannot be undone.")) return;
-            await call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "remove-all", confirm: true }) });
-            setMessage("Your collection information has been removed.");
-            await loadCards();
-          }}>Remove my collection</button>
-        </p>
-        <h2>Add a card</h2>
-        <form className="collection-form" onSubmit={addCard}>
-          <label>Catalogue match<input value={form.name} onChange={(event) => searchCatalogue(event.target.value)} placeholder="Search the shop catalogue" /></label>
-          {matches.map((match) => <button type="button" key={match.id} onClick={() => { setForm({ ...form, catalogueId: match.id, name: match.name, setName: match.set_name, cardNumber: match.card_number, language: match.language, edition: match.edition, finish: match.finish, rarity: match.rarity ?? "" }); setMatches([]); }}>Use {match.name} {match.set_name} {match.card_number} {match.language} {match.finish}</button>)}
-          <label>Game<select value={form.game} onChange={(event) => setForm({ ...form, game: event.target.value })}>{SALE_GAMES.map((game) => <option key={game}>{game}</option>)}</select></label>
-          <label>Set<input value={form.setName} onChange={(event) => setForm({ ...form, setName: event.target.value, catalogueId: "" })} /></label>
-          <label>Number<input value={form.cardNumber} onChange={(event) => setForm({ ...form, cardNumber: event.target.value, catalogueId: "" })} /></label>
-          <label>Language{languagesFor(form.game).length > 1 ? <select value={form.language} onChange={(event) => setForm({ ...form, language: event.target.value, catalogueId: "" })}>{languagesFor(form.game).map((language) => <option key={language}>{language}</option>)}</select> : <input value={form.language} onChange={(event) => setForm({ ...form, language: event.target.value, catalogueId: "" })} />}</label>
-          <label>Edition<input value={form.edition} onChange={(event) => setForm({ ...form, edition: event.target.value, catalogueId: "" })} /></label>
-          <label>Finish<input value={form.finish} onChange={(event) => setForm({ ...form, finish: event.target.value, catalogueId: "" })} /></label>
-          <RaritySelect game={form.game} value={form.rarity} onChange={(rarity) => setForm({ ...form, rarity })} />
-          <label>Condition<select value={form.condition} onChange={(event) => setForm({ ...form, condition: event.target.value })}>{SALE_CONDITIONS.map((condition) => <option key={condition}>{condition}</option>)}</select></label>
-          <label>Grader<input value={form.grader} onChange={(event) => setForm({ ...form, grader: event.target.value })} /></label>
-          <label>Grade<input value={form.grade} onChange={(event) => setForm({ ...form, grade: event.target.value })} /></label>
-          <label>Quantity owned<input value={form.quantity} onChange={(event) => setForm({ ...form, quantity: event.target.value })} /></label>
-          <label>Purchase price in pence<input value={form.purchasePence} onChange={(event) => setForm({ ...form, purchasePence: event.target.value })} /></label>
-          <label>Purchase date<input type="date" value={form.purchaseDate} onChange={(event) => setForm({ ...form, purchaseDate: event.target.value })} /></label>
-          <label>Notes<input value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} /></label>
-          <button type="submit">Add to my collection</button>
-        </form>
-        <p>Leave the catalogue blank for a card the shop catalogue does not list. A manual card is not a verified catalogue printing.</p>
+        {loadState === "ready" && stats?.totalCards === 0 && !filtersActive && <div className="collection-empty">
+          <h2>Your collection is empty</h2>
+          <p>Scan a card, add one manually, or import a spreadsheet. Nothing is listed for sale from this page.</p>
+        </div>}
+        {loadState === "ready" && cards.length === 0 && (filtersActive || (stats?.totalCards ?? 0) > 0) && <div className="collection-empty">
+          <h2>No cards match these filters</h2>
+          <p>Reset the filters to see the rest of your collection.</p>
+        </div>}
+        {loadState === "ready" && cards.length > 0 && view === "grid" && <div className="collection-grid">
+          {cards.map((card) => <CollectionTile key={card.id} card={card} duplicate={isDuplicate(card)} onEdit={() => { setEditing(card); setEditPrice(poundsFromPence(card.purchasePence)); }} onDraft={() => void prepareDraft(card)} onRemove={() => setRemoveId(card.id)} confirming={removeId === card.id} onConfirmRemove={() => void removeCard(card)} onCancelRemove={() => setRemoveId("")} />)}
+        </div>}
+        {loadState === "ready" && cards.length > 0 && view === "list" && <div className="collection-list">
+          {cards.map((card) => <CollectionTile key={card.id} list card={card} duplicate={isDuplicate(card)} onEdit={() => { setEditing(card); setEditPrice(poundsFromPence(card.purchasePence)); }} onDraft={() => void prepareDraft(card)} onRemove={() => setRemoveId(card.id)} confirming={removeId === card.id} onConfirmRemove={() => void removeCard(card)} onCancelRemove={() => setRemoveId("")} />)}
+        </div>}
+        {editing && <form className="collection-fields collection-edit" onSubmit={(event) => void saveEdit(event)}>
+          <h2>Edit {editing.name}</h2>
+          <label>Quantity owned<input type="number" min={1} max={9999} value={editing.quantity} onChange={(event) => setEditing({ ...editing, quantity: Number(event.target.value) })} /></label>
+          <label>Condition<select value={editing.condition} onChange={(event) => setEditing({ ...editing, condition: event.target.value })}><option value="">Choose a condition</option>{conditionsFor(editing.game).map((condition) => <option key={condition}>{condition}</option>)}</select></label>
+          <label>Purchase price<input inputMode="decimal" value={editPrice} onChange={(event) => setEditPrice(event.target.value)} placeholder="£2.50" /><small>Enter pounds and pence, such as £2.50.</small></label>
+          <label className="collection-span">Notes<textarea value={editing.notes} onChange={(event) => setEditing({ ...editing, notes: event.target.value })} /></label>
+          {editing.grader ? <>
+            <label>Grading company<input value={editing.grader} onChange={(event) => setEditing({ ...editing, grader: event.target.value })} /></label>
+            <label>Grade<input value={editing.grade ?? ""} onChange={(event) => setEditing({ ...editing, grade: event.target.value })} /></label>
+          </> : null}
+          <div className="collection-filter-actions">
+            <button type="submit">Save changes</button>
+            <button type="button" className="collection-quiet" onClick={() => setEditing(null)}>Cancel</button>
+          </div>
+        </form>}
+        <nav className="collection-pager" aria-label="Collection pages">
+          <button type="button" className="collection-quiet" disabled={page <= 1} onClick={() => loadCards(token, page - 1).catch((error: Error) => { setMessage(error.message); setLoadState("error"); })}>Previous</button>
+          <span>Page {page} of {pages}</span>
+          <button type="button" className="collection-quiet" disabled={page >= pages} onClick={() => loadCards(token, page + 1).catch((error: Error) => { setMessage(error.message); setLoadState("error"); })}>Next</button>
+        </nav>
       </section>}
 
+      {tab === "Add" && <AddCardPanel token={token} onSaved={async () => { await loadCards(); }} />}
+
       {tab === "Sets" && <section className="account-panel">
-        <form className="collection-form" onSubmit={saveGoal}>
-          <label>Game<select value={goal.game} onChange={(event) => setGoal({ ...goal, game: event.target.value })}>{SALE_GAMES.map((game) => <option key={game}>{game}</option>)}</select></label>
+        <h2>Set completion</h2>
+        <p>A completion percentage is shown only when the catalogue covers that set, language and edition.</p>
+        <form className="collection-fields" onSubmit={saveGoal}>
+          <label>Game<select value={goal.game} onChange={(event) => setGoal({ ...goal, game: event.target.value, language: "" })}>{SALE_GAMES.map((game) => <option key={game}>{game}</option>)}</select></label>
           <label>Set<input value={goal.setName} onChange={(event) => setGoal({ ...goal, setName: event.target.value })} required /></label>
-          <label>Language<input value={goal.language} onChange={(event) => setGoal({ ...goal, language: event.target.value })} /></label>
+          <label>Language<select value={goal.language} onChange={(event) => setGoal({ ...goal, language: event.target.value })}><option value="">Choose a language</option>{languagesFor(goal.game).map((language) => <option key={language}>{language}</option>)}</select></label>
           <label>Edition<input value={goal.edition} onChange={(event) => setGoal({ ...goal, edition: event.target.value })} /></label>
           <label>Finish<input value={goal.finish} onChange={(event) => setGoal({ ...goal, finish: event.target.value })} /></label>
           <label>Completion<select value={goal.mode} onChange={(event) => setGoal({ ...goal, mode: event.target.value })}><option value="standard">Standard set</option><option value="master">Master set</option></select></label>
@@ -445,7 +451,7 @@ export default function CollectionPage() {
       </section>}
 
       {tab === "Wishlist" && <section className="account-panel">
-        <form className="collection-form" onSubmit={async (event) => {
+        <form className="collection-fields" onSubmit={async (event) => {
           event.preventDefault();
           const data = new FormData(event.currentTarget);
           try {
@@ -460,11 +466,11 @@ export default function CollectionPage() {
           <label>Name<input name="name" required /></label>
           <label>Set<input name="set" required /></label>
           <label>Number<input name="number" required /></label>
-          <label>Language<input name="language" defaultValue="English" required /></label>
+          <label>Language{languagesFor(wishGame).length > 0 ? <select name="language" defaultValue="" required><option value="">Choose a language</option>{languagesFor(wishGame).map((language) => <option key={language}>{language}</option>)}</select> : <input name="language" required />}</label>
           <label>Edition<input name="edition" required /></label>
           <label>Finish<input name="finish" required /></label>
           <label>Rarity<select value={wishRarity} onChange={(event) => setWishRarity(event.target.value)}><option value="">Choose a rarity</option>{rarityOptions(wishGame).map((item) => <option key={item}>{item}</option>)}</select></label>
-          <label>Condition<select name="condition">{SALE_CONDITIONS.map((condition) => <option key={condition}>{condition}</option>)}</select></label>
+          <label>Condition<select name="condition" defaultValue=""><option value="">Choose a condition</option>{SALE_CONDITIONS.map((condition) => <option key={condition}>{condition}</option>)}</select></label>
           <label>Quantity<input name="quantity" type="number" min={1} defaultValue={1} /></label>
           <label>Target price in pence<input name="target" /></label>
           <button type="submit">Save to wishlist</button>
@@ -477,7 +483,7 @@ export default function CollectionPage() {
             {seller.sellerName} {gbp(seller.pricePence)} {seller.condition} stock {seller.stock}
           </label>)}
           {wish.sellers[0] && <button type="button" onClick={() => rememberBasket([{ productId: wish.sellers[0].productId, quantity: wish.quantity }])}>Add this seller to my basket</button>}
-          <button type="button" onClick={() => call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "wishlist-delete", id: wish.id }) }).then(() => openTab("Wishlist"))}>Remove</button>
+          <button type="button" className="collection-danger" onClick={() => call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "wishlist-delete", id: wish.id }) }).then(() => openTab("Wishlist"))}>Remove</button>
         </article>)}
         {wishPick.length > 0 && <button type="button" onClick={() => previewCost(wishPick.map((productId) => ({ productId, quantity: 1 })))}>Preview selected wishlist cards</button>}
         {preview?.current && wishPick.length > 0 && <div>
@@ -506,19 +512,20 @@ export default function CollectionPage() {
       </section>}
 
       {tab === "Duplicates" && <section className="account-panel">
-        <p>Duplicates are extra copies of the same verified printing. A different finish, edition, language or condition stays in its own group.</p>
+        <p>Duplicates are extra copies of the same verified printing. A different finish, edition, language or condition stays in its own group. Owned cards with one copy are not duplicates.</p>
         {groups.length === 0 && <p>No duplicate printings.</p>}
         {groups.map((group) => <article key={group.key}>
           <h2>{group.quantity} copies</h2>
           {group.rows.map((row) => <p key={row.id}>{row.name} {row.language} {row.edition} {row.finish} {row.condition} × {row.quantity}
             <button type="button" onClick={() => call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "intent", id: row.id, intent: "keep" }) }).then(() => openTab("Duplicates"))}>Keep</button>
-            <button type="button" onClick={() => call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "intent", id: row.id, intent: "sell" }) }).then(() => openTab("Duplicates"))}>Sell</button>
+            <button type="button" onClick={() => call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "intent", id: row.id, intent: "sell" }) }).then(() => openTab("Duplicates"))}>Mark to sell</button>
           </p>)}
         </article>)}
       </section>}
 
       {tab === "Import" && <section className="account-panel">
-        <p>This import updates your collection only. It does not create marketplace listings. Review every row before saving.</p>
+        <p>This import updates your collection only. It does not create marketplace listings. Review every row before saving. You can also use Bulk import for a larger spreadsheet.</p>
+        <p><a href="/account/bulk?tab=import">Open Bulk import</a></p>
         <input type="file" accept=".csv,text/csv" onChange={async (event) => {
           const file = event.target.files?.[0];
           if (!file) return;
@@ -535,18 +542,89 @@ export default function CollectionPage() {
           <tbody>{importRows.map((row) => <tr key={row.line}><td><span className="collection-label">Line</span>{row.line}</td><td><span className="collection-label">Card</span>{row.name}</td><td><span className="collection-label">Result</span>{row.reason}</td><td><span className="collection-label">Merge</span>{row.action === "review" && <input type="checkbox" aria-label={`Merge line ${row.line}`} onChange={(event) => setMergeLines(event.target.checked ? [...mergeLines, row.line] : mergeLines.filter((line) => line !== row.line))} />}</td></tr>)}</tbody>
         </table></div>}
         {importRows.length > 0 && <button type="button" onClick={async () => {
-          const body = await call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "import-commit", csv: importText, mergeLines }) });
-          setMessage(`Imported ${body.added} cards, merged ${body.merged}, left out ${body.skipped}.`);
-          setImportRows([]);
-          await loadCards();
+          if (writeLock.current) return;
+          writeLock.current = true;
+          try {
+            const body = await call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "import-commit", csv: importText, mergeLines }) });
+            setMessage(`Imported ${body.added} cards, merged ${body.merged}, left out ${body.skipped}.`);
+            setImportRows([]);
+            await loadCards();
+          } catch (error) {
+            setMessage(error instanceof Error ? error.message : "The import could not be saved.");
+          } finally {
+            writeLock.current = false;
+          }
         }}>Save the reviewed import</button>}
+      </section>}
+
+      {tab === "Settings" && <section className="account-panel collection-settings">
+        <h2>Collection settings</h2>
+        <p>Export a CSV of this collection, or remove collection information from this account. Removing a collection does not change live listings, orders or financial records.</p>
+        <button type="button" className="collection-quiet" onClick={() => void exportCsv()}>Export CSV</button>
+        <div className="collection-danger-panel">
+          <h3>Remove my collection</h3>
+          <p>This removes every card, wishlist entry, set goal and alert in this collection. It cannot be undone. Type {COLLECTION_REMOVE_PHRASE} to confirm.</p>
+          <label className="collection-check"><input type="checkbox" checked={removeChecked} onChange={(event) => setRemoveChecked(event.target.checked)} /> I understand this removes my collection information.</label>
+          <label>Confirmation phrase<input value={removePhrase} onChange={(event) => setRemovePhrase(event.target.value)} autoComplete="off" /></label>
+          <button type="button" className="collection-danger" disabled={!removeChecked || removePhrase !== COLLECTION_REMOVE_PHRASE} onClick={async () => {
+            if (writeLock.current) return;
+            writeLock.current = true;
+            try {
+              await call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "remove-all", confirm: true, phrase: removePhrase }) });
+              setRemovePhrase("");
+              setRemoveChecked(false);
+              setMessage("Your collection information has been removed.");
+              await loadCards();
+            } catch (error) {
+              setMessage(error instanceof Error ? error.message : "The collection could not be removed.");
+            } finally {
+              writeLock.current = false;
+            }
+          }}>Remove my collection</button>
+        </div>
       </section>}
       </>}
     </main>
   );
 }
 
-function openScanner(event: { preventDefault(): void }) {
-  event.preventDefault();
-  window.location.assign("/account/scan");
+function CollectionTile({ card, duplicate, list, onEdit, onDraft, onRemove, confirming, onConfirmRemove, onCancelRemove }: {
+  card: Card;
+  duplicate: boolean;
+  list?: boolean;
+  onEdit: () => void;
+  onDraft: () => void;
+  onRemove: () => void;
+  confirming: boolean;
+  onConfirmRemove: () => void;
+  onCancelRemove: () => void;
+}) {
+  const picture = authorisedScanImage(card.imageUrl);
+  return (
+    <article className={list ? "collection-card is-list" : "collection-card"}>
+      <div className="collection-photo">
+        {picture ? <img src={picture} alt="" width={120} height={168} /> : <span>No authorised photograph</span>}
+      </div>
+      <div>
+        <h2>{card.name}</h2>
+        <p>{card.game} · {card.setName} {card.cardNumber}</p>
+        <p>{[card.language, card.edition, card.finish || "Finish not recorded", card.condition || "Condition not recorded"].filter(Boolean).join(" · ")} <RarityBadge game={card.game} rarity={card.rarity} /></p>
+        <p>{duplicate || card.quantity > 1 ? `Duplicate printing · ${card.quantity} owned` : `Owned · ${card.quantity}`}</p>
+        <p>{card.purchasePence == null ? "No purchase price recorded" : `Recorded purchase price ${gbp(card.purchasePence)}`}</p>
+        {card.grader ? <p>{card.grader} {card.grade}</p> : null}
+        {card.linkedQuantity > 0 ? <p>{card.linkedQuantity} linked to a listing</p> : null}
+        {card.notes ? <p>{card.notes}</p> : null}
+        <div className="collection-card-actions">
+          <button type="button" onClick={onEdit}>Edit</button>
+          <button type="button" className="collection-quiet" onClick={onDraft}>Prepare listing draft</button>
+          <button type="button" className="collection-danger" onClick={onRemove}>Remove</button>
+        </div>
+        {confirming && <div className="collection-danger-panel">
+          <p>Remove {card.name} from this collection? Live listings, orders and financial records stay unchanged.</p>
+          <button type="button" className="collection-danger" onClick={onConfirmRemove}>Confirm removal</button>
+          <button type="button" className="collection-quiet" onClick={onCancelRemove}>Keep this card</button>
+        </div>}
+      </div>
+    </article>
+  );
 }

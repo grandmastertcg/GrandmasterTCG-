@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SALE_CONDITIONS, SALE_GAMES, languagesFor } from "@/lib/catalog";
+import { authorisedScanImage } from "@/lib/card-scan";
 import { explicitLanguage } from "@/lib/catalogue";
 import {
+  COLLECTION_MARKET_VALUATION_READY,
   COLLECTION_PAGE_SIZE,
+  COLLECTION_REMOVE_PHRASE,
   COLLECTION_ROW_CAP,
   collectionCsv,
   collectionHasRoom,
@@ -30,6 +33,7 @@ import { userFromRequest } from "@/lib/require-user";
 import { catalogueDatabaseBytes } from "@/lib/catalogue-lock";
 import { marketplaceQuery } from "@/lib/search-text";
 import { supabaseAdmin } from "@/lib/supabase";
+import { displayableImage } from "@/lib/tcgdex";
 
 export const dynamic = "force-dynamic";
 
@@ -140,8 +144,8 @@ function manualIdentity(body: Record<string, unknown>) {
   if (!SALE_GAMES.includes(game as (typeof SALE_GAMES)[number]) || !name || !setName) return { error: "Enter the game, card name and set." };
   const options = languagesFor(game);
   const language = text(body.language, 40);
-  if (options.length > 1 && !options.includes(language)) return { error: `Choose a language for ${game}.` };
-  if (options.length === 1 && language && !options.includes(language)) return { error: `Choose a language for ${game}.` };
+  if (!language) return { error: "Choose a language. The collection does not guess one." };
+  if (options.length > 0 && !options.includes(language)) return { error: `Choose a language for ${game}.` };
   return {
     card: {
       catalogue_id: null,
@@ -150,7 +154,7 @@ function manualIdentity(body: Record<string, unknown>) {
       name,
       set_name: setName,
       card_number: text(body.cardNumber ?? body.card_number, 40),
-      language: language || options[0] || "",
+      language,
       edition: text(body.edition, 40),
       finish: text(body.finish, 40)
     }
@@ -162,12 +166,14 @@ function copyDetails(body: Record<string, unknown>) {
   const purchase = body.purchasePence == null || body.purchasePence === "" ? null : Number(body.purchasePence);
   const date = text(body.purchaseDate, 10);
   const condition = text(body.condition, 80);
-  const grader = text(body.grader, 40);
-  const grade = text(body.grade, 20);
+  const graded = body.graded === true || Boolean(text(body.grader, 40) || text(body.grade, 20));
+  const grader = graded ? text(body.grader, 40) : "";
+  const grade = graded ? text(body.grade, 20) : "";
+  if (!condition) return { error: "Choose a condition. The collection does not assume Near Mint." };
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > 9999) return { error: "Quantity must be a whole number from 1 to 9999." };
-  if (purchase != null && (!Number.isInteger(purchase) || purchase < 0 || purchase > 100000000)) return { error: "Enter the purchase price in pence, or leave it blank." };
+  if (purchase != null && (!Number.isInteger(purchase) || purchase < 0 || purchase > 100000000)) return { error: "Enter the purchase price in pounds and pence, or leave it blank." };
   if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: "Purchase date must be YYYY-MM-DD." };
-  if (grader && !grade) return { error: "Enter the grade as well as the grading company." };
+  if (graded && (!grader || !grade)) return { error: "Enter the grading company and the grade." };
   return {
     details: {
       condition,
@@ -180,6 +186,20 @@ function copyDetails(body: Record<string, unknown>) {
       rarity: text(body.rarity, 80)
     }
   };
+}
+
+function authorisedImage(url: unknown) {
+  return authorisedScanImage(displayableImage(typeof url === "string" ? url : null));
+}
+
+async function withImages(cards: CollectionCard[]) {
+  const ids = [...new Set(cards.flatMap((card) => card.catalogueId ? [card.catalogueId] : []))];
+  const pictures = new Map<string, string | null>();
+  if (ids.length) {
+    const loaded = await supabaseAdmin().from("catalogue_cards").select("id,image_url").in("id", ids);
+    for (const row of loaded.data ?? []) pictures.set(String(row.id), authorisedImage(row.image_url));
+  }
+  return cards.map((card) => ({ ...card, imageUrl: card.catalogueId ? pictures.get(card.catalogueId) ?? null : null }));
 }
 
 export async function GET(request: NextRequest) {
@@ -210,7 +230,7 @@ export async function GET(request: NextRequest) {
 async function items(request: NextRequest, ownerId: string) {
   const page = Math.max(1, Number(request.nextUrl.searchParams.get("page")) || 1);
   const sort = request.nextUrl.searchParams.get("sort") ?? "added";
-  const column = sort === "name" ? "name" : sort === "quantity" ? "quantity" : sort === "price" ? "purchase_pence" : "created_at";
+  const column = sort === "name" ? "name" : sort === "set" ? "set_name" : sort === "quantity" ? "quantity" : sort === "price" ? "purchase_pence" : "created_at";
   let query = supabaseAdmin().from("collection_items").select(ITEM_COLUMNS, { count: "exact" }).eq("owner_id", ownerId).gt("quantity", 0);
   const game = text(request.nextUrl.searchParams.get("game"), 80);
   const language = text(request.nextUrl.searchParams.get("language"), 40);
@@ -218,6 +238,8 @@ async function items(request: NextRequest, ownerId: string) {
   const finish = text(request.nextUrl.searchParams.get("finish"), 40);
   const edition = text(request.nextUrl.searchParams.get("edition"), 40);
   const setName = text(request.nextUrl.searchParams.get("set"), 80);
+  const rarity = text(request.nextUrl.searchParams.get("rarity"), 80);
+  const graded = text(request.nextUrl.searchParams.get("graded"), 8);
   const q = marketplaceQuery(request.nextUrl.searchParams.get("q") ?? "");
   if (game) query = query.eq("game", game);
   if (language) query = query.eq("language", language);
@@ -225,10 +247,13 @@ async function items(request: NextRequest, ownerId: string) {
   if (finish) query = query.eq("finish", finish);
   if (edition) query = query.eq("edition", edition);
   if (setName) query = query.ilike("set_name", `%${setName}%`);
+  if (rarity) query = query.eq("rarity", rarity);
+  if (graded === "yes") query = query.not("grader", "is", null);
+  if (graded === "no") query = query.is("grader", null);
   if (q) query = query.or(`name.ilike.%${q}%,set_name.ilike.%${q}%,card_number.ilike.%${q}%`);
-  const loaded = await query.order(column, { ascending: sort === "name" }).range((page - 1) * COLLECTION_PAGE_SIZE, page * COLLECTION_PAGE_SIZE - 1);
+  const loaded = await query.order(column, { ascending: sort === "name" || sort === "set" }).range((page - 1) * COLLECTION_PAGE_SIZE, page * COLLECTION_PAGE_SIZE - 1);
   if (loaded.error) return readyError(loaded.error);
-  const cards = await reconcile(loaded.data ?? [], ownerId);
+  const cards = await withImages(await reconcile(loaded.data ?? [], ownerId));
   return privateJson({ cards, page, total: loaded.count ?? cards.length, pageSize: COLLECTION_PAGE_SIZE });
 }
 
@@ -263,7 +288,7 @@ async function reconcile(rows: Record<string, unknown>[], ownerId: string) {
 async function dashboard(ownerId: string) {
   const cards = await loadAll(ownerId);
   const stats = dashboardFrom(cards);
-  return privateJson({ ...stats, recent: stats.recent });
+  return privateJson({ ...stats, recent: stats.recent, marketValuationReady: COLLECTION_MARKET_VALUATION_READY });
 }
 
 async function goals(ownerId: string) {
@@ -488,6 +513,9 @@ async function value(request: NextRequest, ownerId: string) {
   if (loaded.error) return readyError(loaded.error);
   if (!loaded.data) return privateJson({ error: "That card is not in your collection." }, { status: 404 });
   const card = asCard(loaded.data);
+  if (!COLLECTION_MARKET_VALUATION_READY) {
+    return privateJson({ valuation: { available: false, ready: false, label: "Market valuation stays hidden until an approved pricing provider is connected.", sales: 0, valuedOn: null, medianPence: null } });
+  }
   if (!card.catalogueVerified || !card.catalogueId) return privateJson({ valuation: { available: false, label: "Valuation unavailable", sales: 0, valuedOn: null, medianPence: null } });
   const facts = saleFacts(card);
   const sales = await completedSales(card);
@@ -529,9 +557,22 @@ async function roomFor(rows: number) {
 async function catalogue(request: NextRequest) {
   const q = marketplaceQuery(request.nextUrl.searchParams.get("q") ?? "");
   if (q.length < 2) return privateJson({ cards: [] });
-  const loaded = await supabaseAdmin().from("catalogue_cards").select("id,game,name,set_name,card_number,language,edition,finish,rarity").is("retired_at", null).or(`name.ilike.%${q}%,set_name.ilike.%${q}%,card_number.ilike.%${q}%`).order("name").limit(8);
+  const loaded = await supabaseAdmin().from("catalogue_cards").select("id,game,name,set_name,card_number,language,edition,finish,rarity,image_url").is("retired_at", null).or(`name.ilike.%${q}%,set_name.ilike.%${q}%,card_number.ilike.%${q}%`).order("name").limit(12);
   if (loaded.error) return privateJson({ cards: [] });
-  return privateJson({ cards: loaded.data ?? [] });
+  return privateJson({
+    cards: (loaded.data ?? []).map((row) => ({
+      id: row.id,
+      game: row.game,
+      name: row.name,
+      set_name: row.set_name,
+      card_number: row.card_number,
+      language: row.language,
+      edition: row.edition,
+      finish: row.finish,
+      rarity: row.rarity,
+      imageUrl: authorisedImage(row.image_url)
+    }))
+  });
 }
 
 async function exportCsv(ownerId: string) {
@@ -566,6 +607,7 @@ export async function POST(request: NextRequest) {
     if (action === "intent") return saveIntent(body, user.id);
     if (action === "link") return linkListing(body, user.id);
     if (action === "unlink") return unlinkListing(body, user.id);
+    if (action === "draft") return prepareDraft(body, user.id);
     if (action === "remove-all") return removeAll(body, user.id);
     if (action === "import-preview") return previewImport(body, user.id);
     if (action === "import-commit") return commitImport(body, user.id);
@@ -588,13 +630,14 @@ async function createItem(body: Record<string, unknown>, ownerId: string) {
   if (!(await roomFor(1))) return privateJson({ error: "The database does not have room for another collection card." }, 400);
   const identity = await identityFrom(body);
   if ("error" in identity) return privateJson({ error: identity.error }, { status: 400 });
+  if (!identity.card.language) return privateJson({ error: "Choose a language. The collection does not guess one." }, { status: 400 });
   const details = copyDetails(body);
   if ("error" in details) return privateJson({ error: details.error }, { status: 400 });
   const saved = await supabaseAdmin().from("collection_items").insert({
     owner_id: ownerId,
     ...identity.card,
     ...details.details,
-    rarity: details.details.rarity || ("rarity" in identity.card ? identity.card.rarity : "")
+    rarity: details.details.rarity || ("rarity" in identity.card ? String(identity.card.rarity ?? "") : "")
   }).select("id").single();
   if (saved.error) return readyError(saved.error);
   return privateJson({ id: saved.data.id }, { status: 201 });
@@ -602,12 +645,12 @@ async function createItem(body: Record<string, unknown>, ownerId: string) {
 
 async function updateItem(body: Record<string, unknown>, ownerId: string) {
   const id = uuid(body.id);
-  const details = copyDetails(body);
   if (!id) return privateJson({ error: "That card is not in your collection." }, { status: 404 });
-  if ("error" in details) return privateJson({ error: details.error }, { status: 400 });
-  const current = await supabaseAdmin().from("collection_items").select("linked_quantity").eq("id", id).eq("owner_id", ownerId).maybeSingle();
+  const current = await supabaseAdmin().from("collection_items").select("linked_quantity,game,purchase_date").eq("id", id).eq("owner_id", ownerId).maybeSingle();
   if (current.error) return readyError(current.error);
   if (!current.data) return privateJson({ error: "That card is not in your collection." }, { status: 404 });
+  const details = copyDetails({ ...body, purchaseDate: body.purchaseDate ?? current.data.purchase_date ?? "" });
+  if ("error" in details) return privateJson({ error: details.error }, { status: 400 });
   if (details.details.quantity < Number(current.data.linked_quantity)) return privateJson({ error: "Unlink the listing before reducing the owned quantity below the listed quantity." }, { status: 400 });
   const saved = await supabaseAdmin().from("collection_items").update({ ...details.details, updated_at: new Date().toISOString() }).eq("id", id).eq("owner_id", ownerId).select("id");
   if (saved.error) return readyError(saved.error);
@@ -730,8 +773,49 @@ async function unlinkListing(body: Record<string, unknown>, ownerId: string) {
   return privateJson({ id: body.id });
 }
 
+async function prepareDraft(body: Record<string, unknown>, ownerId: string) {
+  const id = uuid(body.id);
+  const loaded = await supabaseAdmin().from("collection_items").select(ITEM_COLUMNS).eq("id", id).eq("owner_id", ownerId).maybeSingle();
+  if (loaded.error) return readyError(loaded.error);
+  if (!loaded.data) return privateJson({ error: "That card is not in your collection." }, { status: 404 });
+  const card = asCard(loaded.data);
+  const available = Math.max(0, card.quantity - card.linkedQuantity);
+  const quantity = Number(body.quantity ?? 1);
+  if (!card.condition) return privateJson({ error: "Choose a condition before preparing a listing draft." }, { status: 400 });
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 99 || quantity > available) {
+    return privateJson({ error: "Choose a draft quantity from 1 to 99, and no more than the unlisted copies you own." }, { status: 400 });
+  }
+  const saved = await supabaseAdmin().from("listing_drafts").insert({
+    owner_id: ownerId,
+    catalogue_id: card.catalogueVerified ? card.catalogueId : null,
+    catalogue_verified: card.catalogueVerified,
+    game: card.game,
+    name: card.name,
+    set_name: card.setName,
+    card_number: card.cardNumber,
+    language: card.language,
+    edition: card.edition,
+    finish: card.finish,
+    rarity: card.rarity,
+    condition: card.condition,
+    quantity,
+    purchase_pence: card.purchasePence,
+    asking_pence: null,
+    image_url: null,
+    back_image_url: null,
+    notes: card.notes
+  }).select("id").single();
+  if (saved.error) {
+    if (/listing_drafts/.test(saved.error.message)) return privateJson({ error: "Listing drafts are not ready yet." }, { status: 503 });
+    return privateJson({ error: "The listing draft could not be saved." }, { status: 500 });
+  }
+  return privateJson({ id: saved.data.id, listed: false }, { status: 201 });
+}
+
 async function removeAll(body: Record<string, unknown>, ownerId: string) {
-  if (body.confirm !== true) return privateJson({ error: "Confirm that the collection, wishlist, set goals and alerts should be removed." }, 400);
+  if (body.confirm !== true || text(body.phrase, 40) !== COLLECTION_REMOVE_PHRASE) {
+    return privateJson({ error: "Confirm that the collection, wishlist, set goals and alerts should be removed." }, 400);
+  }
   const db = supabaseAdmin();
   const tables = ["collection_items", "wishlist_items", "collection_goals", "collection_alerts", "collection_settings"] as const;
   for (const table of tables) {
