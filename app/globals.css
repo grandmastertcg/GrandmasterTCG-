@@ -311,7 +311,9 @@ img.mk-face { background: #edf1f5; max-width: 100%; }
 .join .text-btn { background: transparent; color: var(--gold); padding: 0; }
 .join a, .account a { color: var(--gold); font-weight: 800; }
 .account { width: min(880px, calc(100% - 32px)); margin: 28px auto 64px; min-width: 0; }
-.account.collection-page { width: min(1120px, calc(100% - 32px)); }
+.account.collection-page, .account.inventory-page { width: min(1120px, calc(100% - 32px)); }
+.account.inventory-page { padding-top: 12px; }
+.inventory-page h1, .inventory-page h2, .inventory-page summary { scroll-margin-top: 104px; }
 .account-top { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
 .account-top > div:first-child { display: block; min-width: 0; flex: 1 1 16rem; }
 .account-top > div + div { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
@@ -447,16 +449,54 @@ img.mk-face { background: #edf1f5; max-width: 100%; }
   .mk-cta { width: 100%; }
 }
 
-.inventory-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; align-items: end; }
-.inventory-filters label { display: grid; gap: 4px; font-size: 13px; font-weight: 700; }
-.inventory-filters input, .inventory-filters select, .inventory-filters textarea { width: 100%; }
-.inventory-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
-.inventory-row { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
-.inventory-row input { width: 20px; height: 20px; margin-top: 4px; }
-.inventory-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.inventory-filters, .inventory-settings-form { display: grid; grid-template-columns: 1fr; gap: 12px; align-items: end; margin: 12px 0; }
+.inventory-filters label, .inventory-settings-form label, .inventory-search label, .inventory-photo-field label { display: grid; gap: 6px; min-width: 0; font-size: 13px; font-weight: 700; color: var(--muted); }
+.inventory-filters input, .inventory-filters select, .inventory-filters textarea, .inventory-settings-form input, .inventory-settings-form select, .inventory-settings-form textarea, .inventory-search input { width: 100%; max-width: 100%; min-height: 48px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: var(--field); color: var(--ink); font: 500 16px/1.4 "DM Sans", sans-serif; }
+.inventory-settings-form textarea { min-height: 96px; resize: vertical; }
+.inventory-actions, .inventory-filter-actions, .inventory-secondary-actions, .inventory-views, .inventory-row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+.inventory-primary-actions { display: grid; grid-template-columns: 1fr; gap: 10px; margin: 16px 0; }
+.inventory-page a.inventory-action, .inventory-page button.inventory-action { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 12px 16px; border: 0; border-radius: 10px; background: var(--gold-fill); color: var(--on-gold); font-weight: 800; text-decoration: none; text-align: center; }
+.inventory-page button.inventory-quiet, .inventory-page a.inventory-quiet { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 14px; background: transparent; color: var(--gold); border: 1px solid var(--line); border-radius: 10px; font-weight: 800; text-decoration: none; }
+.inventory-page button.inventory-danger { background: transparent; color: var(--danger); border: 1px solid var(--danger); }
+.inventory-views button.is-on { background: var(--gold-fill); color: var(--on-gold); border-color: transparent; }
+.inventory-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 0 0 16px; }
+.inventory-stats div { border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: var(--field); }
+.inventory-stats strong { display: block; font-size: 1.2rem; }
+.inventory-note, .inventory-status { margin: 0 0 12px; color: var(--muted); }
+.inventory-status { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); }
+.inventory-search { display: grid; grid-template-columns: 1fr; gap: 12px; margin: 12px 0; }
+.inventory-empty { display: grid; gap: 8px; margin: 16px 0; padding: 18px; border: 1px dashed var(--line); border-radius: 16px; }
+.inventory-table-wrap { display: none; width: 100%; max-width: 100%; overflow-x: auto; }
+.inventory-table { width: 100%; min-width: 0; border-collapse: collapse; }
+.inventory-table th, .inventory-table td { text-align: left; padding: 6px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; font-size: 13px; }
+.inventory-table input[type="checkbox"] { width: 20px; height: 20px; }
+.inventory-cards { display: grid; gap: 12px; }
+.inventory-card { display: grid; gap: 10px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--field); }
+.inventory-card h3, .inventory-card p { margin: 0; overflow-wrap: anywhere; }
+.inventory-photo { display: grid; place-items: center; width: min(100%, 120px); aspect-ratio: 63 / 88; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--muted); text-align: center; padding: 8px; }
+.inventory-photo img { width: 100%; height: 100%; object-fit: cover; }
+.inventory-photo.is-small { width: 52px; padding: 4px; font-size: 11px; line-height: 1.3; }
+.inventory-check { display: flex !important; align-items: center; gap: 8px; font-weight: 700; color: var(--ink); }
+.inventory-check input { width: 20px; min-height: 20px; }
+.inventory-settings { margin-top: 16px; }
+.inventory-settings summary { cursor: pointer; font: 700 20px "Space Grotesk", sans-serif; }
+.inventory-photo-field { display: grid; gap: 12px; }
+.inventory-photo-field img { width: 96px; height: 96px; object-fit: cover; border-radius: 12px; border: 1px solid var(--line); }
+.inventory-vacation { display: grid; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.inventory-edit, .inventory-confirm { margin-top: 16px; }
+.inventory-confirm { border-color: var(--gold); }
+@media (min-width: 768px) {
+  .inventory-primary-actions { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .inventory-filters, .inventory-settings-form { grid-template-columns: 1fr 1fr; }
+  .inventory-filter-actions, .inventory-settings-form > button, .inventory-photo-field, .inventory-check { grid-column: 1 / -1; }
+  .inventory-search { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+}
+@media (min-width: 1024px) {
+  .inventory-table-wrap { display: block; }
+  .inventory-cards { display: none; }
+}
 @media (max-width: 700px) {
-  .inventory-row { grid-template-columns: auto 1fr; }
-  .inventory-actions, .inventory-actions button, .inventory-actions a { width: 100%; }
+  .inventory-actions, .inventory-actions button, .inventory-actions a, .inventory-primary-actions a { width: 100%; }
 }
 .scan-page { display: grid; gap: 16px; overflow-x: clip; }
 .scan-head { display: block; min-width: 0; }

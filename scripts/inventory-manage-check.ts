@@ -10,6 +10,7 @@ import {
   type InventorySnapshot
 } from "../lib/inventory-manage";
 import { COMMISSION_CAP_PENCE, COMMISSION_RATE } from "../lib/commission";
+import { addListingToDashboard, emptyInventoryDashboard } from "../lib/inventory-dashboard";
 import { SEALED_TRADING_OPEN } from "../lib/sealed";
 
 function assert(condition: boolean, message: string) {
@@ -48,6 +49,12 @@ function snapshot(overrides: Partial<InventorySnapshot> = {}): InventorySnapshot
 }
 
 assert(COMMISSION_RATE === 0.035 && COMMISSION_CAP_PENCE === 15000, "Commission stays 3.5% with a £150 cap.");
+const dashboard = emptyInventoryDashboard();
+addListingToDashboard(dashboard, { active: true, paused: false, stock: 2, price_pence: 100 });
+addListingToDashboard(dashboard, { active: true, paused: true, stock: 3, price_pence: 50 });
+addListingToDashboard(dashboard, { active: true, paused: false, stock: 0, price_pence: 80 });
+addListingToDashboard(dashboard, { active: false, paused: false, stock: 4, price_pence: 90 });
+assert(dashboard.totalListings === 3 && dashboard.activeListings === 1 && dashboard.pausedListings === 1 && dashboard.outOfStockListings === 1 && dashboard.availableStock === 2 && dashboard.askingPence === 350, "Asking value counts held stock and leaves removed listings out.");
 assert(SEALED_TRADING_OPEN === false, "Sealed sales stay closed.");
 assert(parsePriceAdjustment(99, "+10%").pence === 109, "A 10% rise on 99p rounds half up to 109p.");
 assert(parsePriceAdjustment(200, "-£0.50").pence === 150, "A fixed amount is taken off in pence.");
@@ -115,5 +122,7 @@ assert(readFileSync(`${root}/app/account/bulk/bulk-centre.tsx`, "utf8").includes
 assert(readFileSync(`${root}/lib/inventory-store.ts`, "utf8").includes("already being saved"), "A second confirmation is refused while the first is saving.");
 assert(readFileSync(`${root}/supabase/inventory-manage.sql`, "utf8").includes("inventory_update_jobs") && !/update\s+public\.(products|orders|catalogue_cards|shop_settings)/i.test(readFileSync(`${root}/supabase/inventory-manage.sql`, "utf8")), "The inventory migration does not change existing shop records.");
 assert(readFileSync(`${root}/lib/sealed.ts`, "utf8").includes("SEALED_TRADING_OPEN = false"), "Sealed sales stay closed.");
+assert(readFileSync(`${root}/app/account/inventory/page.tsx`, "utf8").includes("Total inventory asking value") && readFileSync(`${root}/app/account/inventory/page.tsx`, "utf8").includes("Clear filters") && readFileSync(`${root}/app/account/inventory/page.tsx`, "utf8").includes("Shop settings"), "The Inventory page shows asking value, clear filters and shop settings.");
+assert(readFileSync(`${root}/app/api/account/inventory/route.ts`, "utf8").includes("view\") === \"dashboard\"") && readFileSync(`${root}/lib/inventory-dashboard.ts`, "utf8").includes("askingPence"), "Inventory totals stay on the seller inventory API.");
 
 console.log("inventory manage checks passed");
