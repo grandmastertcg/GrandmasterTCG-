@@ -25,6 +25,8 @@ export const RATE_RULES = {
   "collection-write": { limit: 60, windowSeconds: 300, scope: "user" },
   "collection-import": { limit: 6, windowSeconds: 600, scope: "user" },
   "scan-search": { limit: 30, windowSeconds: 300, scope: "user" },
+  "bulk-upload": { limit: 40, windowSeconds: 600, scope: "user" },
+  "bulk-read": { limit: 120, windowSeconds: 300, scope: "user" },
   "offer-read": { limit: 120, windowSeconds: 300, scope: "user" },
   "offer-write": { limit: 30, windowSeconds: 300, scope: "user" },
   "message-read": { limit: 120, windowSeconds: 300, scope: "user" },

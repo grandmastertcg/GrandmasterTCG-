@@ -203,7 +203,7 @@ export default function InventoryPage() {
         <div>
           <a href="/account">Account</a>
           <h1>Inventory</h1>
-          <p><a href="/account/analytics">Sales report</a>{shop.path ? <> · <a href={shop.path}>Public shop</a></> : null}</p>
+          <p><a href="/account/analytics">Sales report</a>{shop.path ? <> · <a href={shop.path}>Public shop</a></> : null} · <a href="/account/bulk">Bulk upload</a></p>
         </div>
       </header>
       {message && <p role="status">{message}</p>}

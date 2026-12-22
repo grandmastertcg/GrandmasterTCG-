@@ -291,6 +291,7 @@ export default function CollectionPage() {
           <p>Cards you add here stay in your collection. Adding a card does not list it for sale. A valuation is shown only when you ask, and only when completed sales of that printing exist. Set completion is shown only when the catalogue covers that set.</p>
           <nav className="account-nav" aria-label="Collection">
             <a href="/account/scan" onClick={openScanner}>Scan a card</a>
+            <a href="/account/bulk">Bulk upload</a>
             <a href="/account/collection?tab=Wishlist">Wishlist</a>
             <a href="/account/collection?tab=Alerts">Stock alerts</a>
             <a href="/account/collection?tab=Sets">Missing cards</a>
