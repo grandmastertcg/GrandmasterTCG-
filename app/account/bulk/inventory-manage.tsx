@@ -101,7 +101,7 @@ export default function InventoryManage({ token, tab }: { token: string; tab: "e
     return (
       <section className="account-panel">
         <h2>Export inventory</h2>
-        <p>Download your listings as a CSV. Prices are in pounds and pence. Each row includes the listing ID, card details, condition, finish, language, quantity, asking price and listing status.</p>
+        <p>Download your existing inventory as a CSV for record keeping or bulk editing. Prices are in pounds and pence. Each row includes the listing ID, card details, condition, finish, language, quantity, asking price and listing status.</p>
         {message && <p className="bulk-status" role="status">{message}</p>}
         <div className="bulk-actions">
           <button type="button" disabled={busy} onClick={() => download("/api/account/inventory/export", "inventory.csv")}>Download entire inventory</button>
@@ -222,7 +222,7 @@ export default function InventoryManage({ token, tab }: { token: string; tab: "e
   return (
     <section className="account-panel">
       <h2>Update inventory</h2>
-      <p>Upload an edited inventory spreadsheet. Listings are matched by listing ID. Existing photographs and catalogue links stay unless you change them. Prices can be set, or changed by a percentage or a fixed amount such as +10% or -£0.50, and are rounded to the nearest penny.</p>
+      <p>Upload an edited CSV to update existing prices, quantities, conditions and listing statuses without creating duplicate listings. Listings are matched by listing ID. Existing photographs and catalogue links stay unless you change them. Prices can be set, or changed by a percentage or a fixed amount such as +10% or -£0.50, and are rounded to the nearest penny.</p>
       {message && <p className="bulk-status" role="status">{message}</p>}
       {!jobId && <div className="bulk-drop">
         <p>Drop an edited inventory CSV here, or choose one.</p>

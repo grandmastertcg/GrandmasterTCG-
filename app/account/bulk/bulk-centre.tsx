@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { SALE_CONDITIONS } from "@/lib/catalog";
 import { BULK_FIELDS, destinationLabel, type BulkDestination, type BulkMapping } from "@/lib/bulk-upload";
 import InventoryManage from "./inventory-manage";
@@ -26,6 +26,13 @@ type Draft = {
 };
 
 const STEPS = ["Upload CSV", "Match columns", "Match cards", "Review", "Confirm"] as const;
+const TABS = ["import", "export", "update", "edit", "history"] as const;
+type BulkTab = typeof TABS[number];
+
+function tabFromSearch(search: string): BulkTab {
+  const value = new URLSearchParams(search).get("tab");
+  return TABS.includes(value as BulkTab) ? value as BulkTab : "import";
+}
 
 export default function BulkCentre({ token }: { token: string }) {
   const [step, setStep] = useState(1);
@@ -47,8 +54,21 @@ export default function BulkCentre({ token }: { token: string }) {
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [selling, setSelling] = useState("");
   const [confirmKey] = useState(() => crypto.randomUUID());
-  const [tab, setTab] = useState<"import" | "export" | "update" | "edit" | "history">("import");
+  const [tab, setTab] = useState<BulkTab>("import");
   const pages = Math.max(1, Math.ceil(total / 40));
+
+  useEffect(() => {
+    setTab(tabFromSearch(window.location.search));
+    function onPop() { setTab(tabFromSearch(window.location.search)); }
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  function openTab(next: BulkTab) {
+    setTab(next);
+    const url = next === "import" ? "/account/bulk" : `/account/bulk?tab=${next}`;
+    window.history.replaceState(null, "", url);
+  }
 
   const mappedCount = useMemo(() => BULK_FIELDS.filter((field) => mapping[field.id] != null).length, [mapping]);
 
@@ -203,18 +223,18 @@ export default function BulkCentre({ token }: { token: string }) {
         <div>
           <a href="/account">Account</a>
           <h1>Bulk Upload Centre</h1>
-          <p>Import a large collection or inventory from a CSV file. Cards are checked before anything is saved. A listing stays a draft until you confirm it. You can also export inventory, update existing listings, bulk edit, and review update history.</p>
+          <p>Import new cards from a CSV to create inventory or listing drafts. Nothing is automatically published. Update existing inventory from an edited CSV without creating duplicate listings. Export inventory to download your current listings for record keeping or bulk editing.</p>
           <nav className="account-nav" aria-label="Bulk upload">
             <a href="/account/collection">Collection</a>
             <a href="/account/inventory">Inventory</a>
             <a href="/account">Seller account</a>
           </nav>
           <nav className="bulk-tabs" aria-label="Inventory management">
-            <button type="button" className={tab === "import" ? "is-current" : "bulk-quiet"} onClick={() => setTab("import")}>Import new cards</button>
-            <button type="button" className={tab === "export" ? "is-current" : "bulk-quiet"} onClick={() => setTab("export")}>Export inventory</button>
-            <button type="button" className={tab === "update" ? "is-current" : "bulk-quiet"} onClick={() => setTab("update")}>Update inventory</button>
-            <button type="button" className={tab === "edit" ? "is-current" : "bulk-quiet"} onClick={() => setTab("edit")}>Bulk edit</button>
-            <button type="button" className={tab === "history" ? "is-current" : "bulk-quiet"} onClick={() => setTab("history")}>Update history</button>
+            <button type="button" className={tab === "import" ? "is-current" : "bulk-quiet"} onClick={() => openTab("import")}>Import new cards</button>
+            <button type="button" className={tab === "export" ? "is-current" : "bulk-quiet"} onClick={() => openTab("export")}>Export inventory</button>
+            <button type="button" className={tab === "update" ? "is-current" : "bulk-quiet"} onClick={() => openTab("update")}>Update inventory</button>
+            <button type="button" className={tab === "edit" ? "is-current" : "bulk-quiet"} onClick={() => openTab("edit")}>Bulk edit</button>
+            <button type="button" className={tab === "history" ? "is-current" : "bulk-quiet"} onClick={() => openTab("history")}>Update history</button>
           </nav>
         </div>
       </header>
@@ -228,7 +248,7 @@ export default function BulkCentre({ token }: { token: string }) {
 
       {step === 1 && <section className="account-panel">
         <h2>1. Upload CSV</h2>
-        <p>Choose where the cards should go. Inventory and listing imports stay as drafts until you confirm each listing.</p>
+        <p>Upload a CSV to create new inventory or listing drafts. Nothing is automatically published. Choose where the cards should go. Inventory and listing imports stay as drafts until you confirm each listing.</p>
         <label>Import into
           <select value={destination} onChange={(event) => setDestination(event.target.value as BulkDestination)}>
             <option value="collection">Personal collection</option>

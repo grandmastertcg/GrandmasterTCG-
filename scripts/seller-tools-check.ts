@@ -85,7 +85,8 @@ assert(report.stripeFeePence === 12 && report.bestsellers[0]?.quantity === 2, "R
 const search = readFileSync("supabase/seller-tools-search.sql", "utf8");
 const inventoryPage = readFileSync("app/account/inventory/page.tsx", "utf8");
 const importPage = readFileSync("app/account/page.tsx", "utf8");
-assert(inventoryPage.includes("creates new listings") && importPage.includes("always creates new listings"), "Sellers are warned that a CSV import creates new listings.");
+assert(inventoryPage.includes("Import new cards") && inventoryPage.includes("Update existing inventory") && inventoryPage.includes("Export inventory") && inventoryPage.includes("/account/bulk?tab=import") && inventoryPage.includes("/account/bulk?tab=update") && inventoryPage.includes("/account/bulk?tab=export"), "The Inventory page separates importing new cards, updating existing inventory and exporting inventory.");
+assert(importPage.includes("creates new listings") && importPage.includes("/account/bulk?tab=update") && !importPage.includes("always creates new listings"), "The older batch form still creates new listings, and sellers are sent to Update existing inventory for current stock.");
 assert(inventoryPage.includes("Marketplace commission") && inventoryPage.includes("not a Stripe card-processing fee"), "The price preview names the marketplace commission separately from Stripe’s fee.");
 assert(search.includes("listing_offered") && !/\ncreate index/i.test(search), "The search update hides paused stock and does not rebuild indexes.");
 assert(!readFileSync("supabase/seller-tools-search-rollback.sql", "utf8").includes("listing_offered"), "The search rollback returns to the previous functions.");

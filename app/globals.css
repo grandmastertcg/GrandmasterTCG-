@@ -698,6 +698,14 @@ html[data-theme="light"] .sealed-card strong { color: var(--on-gold); }
 .bulk-tabs button.is-current { background: var(--gold-fill); color: var(--on-gold); border: 0; }
 .bulk-warn { outline: 2px solid var(--gold); }
 .inventory-page .bulk-quiet { background: transparent; color: var(--gold); border: 1px solid var(--line); }
+.inventory-csv-actions { display: grid; gap: 12px; margin: 16px 0; }
+.inventory-csv-actions article { padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); }
+.inventory-csv-actions h3 { margin: 0 0 8px; }
+.inventory-csv-actions p { margin: 0 0 8px; }
+.inventory-csv-actions a { color: var(--gold); font-weight: 800; }
+@media (min-width: 768px) {
+  .inventory-csv-actions { grid-template-columns: 1fr 1fr 1fr; }
+}
 @media (min-width: 768px) {
   .bulk-map, .bulk-edit { grid-template-columns: 1fr 1fr; }
 }

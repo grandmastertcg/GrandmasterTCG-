@@ -95,6 +95,7 @@ const ui = [
   "app/account/inventory/page.tsx"
 ].map((file) => readFileSync(`${root}/${file}`, "utf8")).join("\n");
 assert(ui.includes("Bulk Upload Centre") && ui.includes("/account/bulk"), "Collection, inventory and the seller account can open the bulk upload centre.");
+assert(readFileSync(`${root}/app/account/bulk/bulk-centre.tsx`, "utf8").includes("Nothing is automatically published") && readFileSync(`${root}/app/account/inventory/page.tsx`, "utf8").includes("/account/bulk?tab=export"), "The bulk upload centre and Inventory page keep import, update and export as separate actions.");
 assert(!/ebay|tcgplayer|cardmarket|shopify|whatnot|card uploader|neosatoshi/i.test(readFileSync(`${root}/app/account/bulk/bulk-centre.tsx`, "utf8")), "The bulk upload centre does not name another business.");
 assert(readFileSync(`${root}/lib/bulk-upload.ts`, "utf8").includes("does not guess the language"), "The importer refuses to guess a language.");
 assert(readFileSync(`${root}/app/api/account/bulk/confirm/route.ts`, "utf8").includes("already being saved"), "A second confirmation is refused while the first is saving.");

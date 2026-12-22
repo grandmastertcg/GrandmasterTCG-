@@ -203,7 +203,7 @@ export default function InventoryPage() {
         <div>
           <a href="/account">Account</a>
           <h1>Inventory</h1>
-          <p><a href="/account/analytics">Sales report</a>{shop.path ? <> · <a href={shop.path}>Public shop</a></> : null} · <a href="/account/bulk">Bulk upload</a> · <a href="/account/bulk">Export inventory</a> · <a href="/account/bulk">Update inventory</a> · <a href="/account/bulk">Bulk edit</a> · <a href="/account/bulk">Update history</a></p>
+          <p><a href="/account/analytics">Sales report</a>{shop.path ? <> · <a href={shop.path}>Public shop</a></> : null} · <a href="/account/bulk?tab=import">Import new cards</a> · <a href="/account/bulk?tab=export">Export inventory</a> · <a href="/account/bulk?tab=update">Update existing inventory</a> · <a href="/account/bulk?tab=edit">Bulk edit</a> · <a href="/account/bulk?tab=history">Update history</a></p>
         </div>
       </header>
       {message && <p role="status">{message}</p>}
@@ -263,7 +263,23 @@ export default function InventoryPage() {
             URL.revokeObjectURL(url);
           }}>{!allMatching && picked.length ? "Download selected CSV" : "Download matching CSV"}</button>
         </div>
-        <p>Importing this CSV creates new listings. It does not update the listings in the file, even when a listing id is included. Each imported row still needs a front photograph. To change existing listings, use Update inventory in the Bulk Upload Centre, or the bulk editor on this page.</p>
+        <div className="inventory-csv-actions">
+          <article>
+            <h3>Import new cards</h3>
+            <p>Upload a CSV to create new inventory or listing drafts. Nothing is automatically published.</p>
+            <p><a href="/account/bulk?tab=import">Open Import new cards</a></p>
+          </article>
+          <article>
+            <h3>Update existing inventory</h3>
+            <p>Upload an edited CSV to update existing prices, quantities, conditions and listing statuses without creating duplicate listings.</p>
+            <p><a href="/account/bulk?tab=update">Open Update existing inventory</a></p>
+          </article>
+          <article>
+            <h3>Export inventory</h3>
+            <p>Download your existing inventory as a CSV for record keeping or bulk editing.</p>
+            <p><a href="/account/bulk?tab=export">Open Export inventory</a></p>
+          </article>
+        </div>
         {rows.map((row) => (
           <label className="inventory-row" key={row.id}>
             <input type="checkbox" checked={allMatching || picked.includes(row.id)} onChange={(event) => {

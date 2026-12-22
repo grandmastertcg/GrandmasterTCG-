@@ -922,7 +922,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
         <section className="account-panel">
           <h2>Upload a batch</h2>
           <p>On Card Uploader, open List / Export, then Export CSV, and choose Export Basic. An eBay, TCGplayer, Shopify or Whatnot CSV works as well. Prices in the file are read as pounds, and each row needs a front photo link. The cards in the file can add up to more than £2,500. A single card over £2,500 is left out and the rest are listed. Choose No SKU to list the cards without one. Or type a SKU and give each card its own, with -2 and -3 when more than one row needs it, or use that same SKU on every card.</p>
-          <p>Importing a CSV always creates new listings. A file downloaded from Inventory does not update the existing listings, even though it includes their listing ids. Change those prices and quantities with the inventory tools instead.</p>
+          <p>This older batch form creates new listings. It does not update existing listings, even when a listing id is included. Each imported row still needs a front photograph. To create inventory or listing drafts, use <a href="/account/bulk?tab=import">Import new cards</a>. Nothing is automatically published. To change existing prices, quantities, conditions and listing statuses, use <a href="/account/bulk?tab=update">Update existing inventory</a>. To download your current inventory, use <a href="/account/bulk?tab=export">Export inventory</a>.</p>
           <form className="sell-form" onSubmit={uploadBatch}>
             <label>CSV file<input name="batch" type="file" accept=".csv,text/csv" required /></label>
             <label>SKU for this batch

@@ -110,7 +110,8 @@ const ui = [
 ].map((file) => readFileSync(`${root}/${file}`, "utf8")).join("\n");
 assert(ui.includes("Export inventory") && ui.includes("Update inventory") && ui.includes("Bulk edit") && ui.includes("Update history"), "The Bulk Upload Centre and Inventory page include the inventory actions.");
 assert(!/ebay|tcgplayer|cardmarket|shopify|whatnot|card uploader|neosatoshi/i.test(ui), "The inventory pages do not name another business.");
-assert(readFileSync(`${root}/app/account/inventory/page.tsx`, "utf8").includes("creates new listings"), "Sellers are still warned that a CSV import creates new listings.");
+assert(readFileSync(`${root}/app/account/inventory/page.tsx`, "utf8").includes("Nothing is automatically published") && readFileSync(`${root}/app/account/inventory/page.tsx`, "utf8").includes("without creating duplicate listings") && readFileSync(`${root}/app/account/inventory/page.tsx`, "utf8").includes("record keeping or bulk editing"), "The Inventory page distinguishes importing, updating and exporting inventory.");
+assert(readFileSync(`${root}/app/account/bulk/bulk-centre.tsx`, "utf8").includes("tabFromSearch") && readFileSync(`${root}/app/account/inventory/page.tsx`, "utf8").includes("/account/bulk?tab=update"), "Each inventory action opens the matching Bulk Upload Centre section.");
 assert(readFileSync(`${root}/lib/inventory-store.ts`, "utf8").includes("already being saved"), "A second confirmation is refused while the first is saving.");
 assert(readFileSync(`${root}/supabase/inventory-manage.sql`, "utf8").includes("inventory_update_jobs") && !/update\s+public\.(products|orders|catalogue_cards|shop_settings)/i.test(readFileSync(`${root}/supabase/inventory-manage.sql`, "utf8")), "The inventory migration does not change existing shop records.");
 assert(readFileSync(`${root}/lib/sealed.ts`, "utf8").includes("SEALED_TRADING_OPEN = false"), "Sealed sales stay closed.");
