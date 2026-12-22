@@ -676,7 +676,8 @@ html[data-theme="light"] .sealed-card strong { color: var(--on-gold); }
 .bulk-page { width: min(1100px, calc(100% - 32px)); overflow-x: clip; }
 .bulk-status { color: var(--ink); font-weight: 700; }
 @media (max-width: 1100px) {
-  .bulk-page { margin-bottom: 88px; }
+  .bulk-page, .inventory-page { margin-bottom: 88px; padding-bottom: 140px; }
+  .bulk-page button, .bulk-page a, .inventory-page button, .inventory-page a { scroll-margin-bottom: 140px; }
 }
 .bulk-steps { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 16px 0; list-style: none; }
 .bulk-steps li { min-height: 40px; display: inline-flex; align-items: center; padding: 8px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--field); color: var(--ink); }
@@ -692,6 +693,11 @@ html[data-theme="light"] .sealed-card strong { color: var(--on-gold); }
 .bulk-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .bulk-page button.bulk-quiet { background: transparent; color: var(--gold); border: 1px solid var(--line); }
 .bulk-draft { display: grid; gap: 8px; margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.bulk-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+.bulk-tabs button { min-height: 44px; }
+.bulk-tabs button.is-current { background: var(--gold-fill); color: var(--on-gold); border: 0; }
+.bulk-warn { outline: 2px solid var(--gold); }
+.inventory-page .bulk-quiet { background: transparent; color: var(--gold); border: 1px solid var(--line); }
 @media (min-width: 768px) {
   .bulk-map, .bulk-edit { grid-template-columns: 1fr 1fr; }
 }

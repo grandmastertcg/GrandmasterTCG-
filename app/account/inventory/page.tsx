@@ -203,7 +203,7 @@ export default function InventoryPage() {
         <div>
           <a href="/account">Account</a>
           <h1>Inventory</h1>
-          <p><a href="/account/analytics">Sales report</a>{shop.path ? <> · <a href={shop.path}>Public shop</a></> : null} · <a href="/account/bulk">Bulk upload</a></p>
+          <p><a href="/account/analytics">Sales report</a>{shop.path ? <> · <a href={shop.path}>Public shop</a></> : null} · <a href="/account/bulk">Bulk upload</a> · <a href="/account/bulk">Export inventory</a> · <a href="/account/bulk">Update inventory</a> · <a href="/account/bulk">Bulk edit</a> · <a href="/account/bulk">Update history</a></p>
         </div>
       </header>
       {message && <p role="status">{message}</p>}
@@ -247,8 +247,9 @@ export default function InventoryPage() {
           <button type="button" onClick={() => { setPreview(null); setAllMatching(true); setPicked([]); }}>Select all matching</button>
           <button type="button" onClick={() => { setPreview(null); setAllMatching(false); setPicked([]); }}>Clear selection</button>
           <button type="button" onClick={async () => {
-            const params = !allMatching && picked.length ? new URLSearchParams({ ids: picked.join(",") }) : queryString();
-            const response = await fetch(`/api/account/inventory/export?${params}`, { headers: { Authorization: `Bearer ${token}` } });
+            const response = !allMatching && picked.length > 500
+              ? await fetch("/api/account/inventory/export", { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ ids: picked }) })
+              : await fetch(`/api/account/inventory/export?${!allMatching && picked.length ? new URLSearchParams({ ids: picked.join(",") }) : queryString()}`, { headers: { Authorization: `Bearer ${token}` } });
             if (!response.ok) {
               setMessage("The inventory could not be downloaded.");
               return;
@@ -262,7 +263,7 @@ export default function InventoryPage() {
             URL.revokeObjectURL(url);
           }}>{!allMatching && picked.length ? "Download selected CSV" : "Download matching CSV"}</button>
         </div>
-        <p>Importing this CSV creates new listings. It does not update the listings in the file, even when a listing id is included. Each imported row still needs a front photograph. Use the bulk editor on this page to change prices or stock of listings that already exist.</p>
+        <p>Importing this CSV creates new listings. It does not update the listings in the file, even when a listing id is included. Each imported row still needs a front photograph. To change existing listings, use Update inventory in the Bulk Upload Centre, or the bulk editor on this page.</p>
         {rows.map((row) => (
           <label className="inventory-row" key={row.id}>
             <input type="checkbox" checked={allMatching || picked.includes(row.id)} onChange={(event) => {
