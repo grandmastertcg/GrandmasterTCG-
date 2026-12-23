@@ -1618,3 +1618,87 @@ The sealed checks, inventory manage checks, seller tools checks, bulk upload che
 No production SQL was run. Commission stays 3.5% with a £150 cap. Stripe, postage, refunds, payouts, administrator MFA, financial controls and catalogue imports were not changed. Commercial trading and sealed sales stay closed. `SEALED_TRADING_OPEN` stays false. Catalogue approval is unchanged: a proposed product stays off the public catalogue until an administrator approves it. Risk controls and the £5 minimum stay off. Catalogue cron stays `*/15`. No service was purchased. Production listing records were not changed.
 
 Rollback of the application is `git revert c059b4d` and a push, or a deployment of parent `2ca4198`. There is no database rollback because no SQL was run. Do not restore a backup over production.
+
+## Configurable seller commission, local preview, 23 December 2026
+
+A configurable seller commission schedule was prepared as a local preview. Production SQL was not run. Nothing was committed, pushed or deployed.
+
+The live rates stay 3.5% for private sellers and 3.5% for business sellers, with the existing £150 basket cap. Proposed rates of 5% for private sellers and 4% for verified business sellers are stored and stay unpublished. Commission continues to exclude postage. Card processing fees stay separate. A verified business seller receives the discounted rate only after an administrator approves it. A pending verification does not change the seller’s legal business classification and does not unlock the discount.
+
+Checkout now calculates commission separately for each seller, then keeps the £150 basket cap. Each new order saves the applicable rate and commission. Existing orders are not rewritten. Refunds use the commission saved on the parcel. A full refund returns that saved commission. A partial refund returns a share of it. Later rate changes do not change an existing order. Duplicate deductions are refused by using the saved amounts.
+
+An authorised administrator can configure both rates after a fresh authenticator check. Each change records the previous rates, the new rates, the administrator and the date. Unauthorised commission changes are refused. The homepage, seller registration, seller dashboard, fees page, listing previews, sales reports and terms keep the published 3.5% wording until a later approval publishes the proposed rates.
+
+The local schedule table was applied only to the local database. Live private and business rates read 350 and 350. Proposed rates read 500 and 400. Published is false. The cap is 15000. The local permission audit passed. The public local commission read returned 3.5% and unpublished.
+
+The commission schedule checks covered private 5%, verified business 4%, an unapproved seller refused the discount, mixed baskets, partial and full refunds, the cap, rounding, unpublished copy, and existing orders keeping their saved commission. An unsigned administrator commission read and write were refused with 401. The sealed checks, inventory manage checks, local inventory manage checks, seller tools checks, bulk upload checks, automated check suite, support centre and administrator MFA checks, permission audit, TypeScript and a clean production build passed. `/fees` compiled at 1.33 kB. `/admin` compiled at 12.2 kB. `/account` compiled at 15.6 kB.
+
+On the local preview, the homepage, seller registration, seller dashboard, fees page, listing preview, inventory edit preview, sales report and terms still showed 3.5% and the £150 cap. A £20 listing preview showed 70 pence commission. Proposed 5% and 4% wording stayed unpublished. Overflow was false at 390 and 1440 pixels. The paper stayed dark `#0B0D10` or cream `#f4f0e6`, and the gold fill stayed in the existing design. The signed-in seller session was refused the administrator page. Existing local orders kept their saved commission and were not given rewritten rates.
+
+No production SQL was run. Commission stays 3.5% with a £150 cap. Stripe, postage, refunds, payouts, administrator MFA, financial controls and catalogue imports were not changed. Commercial trading and sealed sales stay closed. Risk controls and the £5 minimum stay off. Catalogue cron stays `*/15`. No service was purchased. Production listing records were not changed.
+
+This preview is waiting for approval before any commit, push, deployment or production SQL.
+
+## Configurable seller commission, final integration and security checks, 23 December 2026
+
+The configurable commission system was checked locally. Production SQL was not run. Nothing was committed, pushed or deployed. The proposed rates were not activated.
+
+Checkout and public pages use the active rates. While the schedule is unpublished, those rates stay 3.5% for private sellers and 3.5% for business sellers, with the existing £150 basket cap. Saving proposed rates of 5% and 4% does not change the live rates. Activation is a separate administrator action. It needs an authorised administrator, a fresh authenticator code, and an explicit activation request. This check did not activate those rates. If the schedule tables are absent, checkout keeps the existing 3.5% basket formula.
+
+Commission is calculated separately for each seller, then the £150 basket cap is kept. Postage stays outside the commission. A mixed basket of £100 private goods and £100 verified business goods is £9.00 under the proposed rates and £7.00 while 3.5% remains active. Rounding, the cap and multi-seller allocation were checked. A full refund returns the commission saved on the parcel. A partial refund returns a share of that saved commission. A chargeback uses that same saved commission. Existing local orders kept their saved commission. None of the 22 local orders had rewritten rate columns.
+
+Checkout snapshots the schedule. If the commission changes before the order is saved, the order is refused. A checkout that starts while 3.5% is active keeps £7.00 on that mixed £200 basket after a later activation. Concurrent charges of the same basket stayed £7.00.
+
+Only an authorised administrator can change commission rates. A change needs a fresh authenticator code, and the request is refused when that fresh check is unavailable. A seller cannot approve their own discounted business rate. Each rate change and business approval is written to the audit log, and the change is refused if that log cannot be written. Duplicate proposed-rate saves and duplicate approvals are recognised. A duplicate activation is refused. Unsigned administrator commission reads and writes were refused with 401. A public commission write cannot change rates. A seller commission read cannot write an approval. The signed-in seller session was refused the administrator page.
+
+The local schedule still reads live 350 and 350, proposed 500 and 400, published false, and cap 15000. Row level security is on. Anonymous and signed-in roles have no grants on the commission tables. The public local commission read returned 3.5% and unpublished.
+
+The commission schedule checks, commission concurrency checks, sealed checks, inventory manage checks, local inventory manage checks, seller tools checks, bulk upload checks, collection checks, automated check suite, support centre and administrator MFA checks, permission audit, TypeScript and a clean production build passed. `/fees` compiled at 1.33 kB. `/admin` compiled at 12.1 kB. `/account` compiled at 15.6 kB.
+
+On the local preview, the homepage, seller registration, seller dashboard, fees page, listing preview, inventory edit preview, sales report and terms still showed the active 3.5% rates and the £150 cap. A £20 listing preview showed £0.70 commission. A £1.60 inventory edit preview showed £0.06 commission. Proposed 5% and 4% wording stayed inactive. Overflow was false at 390 and 1440 pixels in both themes. The paper stayed dark `#0B0D10` or cream `#f4f0e6`.
+
+The financial model now compares 3.5%, 4% and 5%, including mixed private and business baskets, Stripe fees, payout costs, refunds and chargebacks. Confirmed fees are kept separate from unconfirmed estimates. Gross commission, operating costs and estimated profit are illustrated. Deployment and rollback instructions are in `docs/commercial/commission-release.md`.
+
+Unverified in this check: a signed-in administrator commission change with a fresh authenticator code, a live seller self-approval attempt, a live concurrent checkout against the database, a live Stripe refund or chargeback, and production SQL. The administrator commission panel was not opened, because that would have needed an administrator sign-in.
+
+No production SQL was run. Commission stays 3.5% with a £150 cap. Stripe, postage, refunds, payouts, administrator MFA, financial controls, the £5 minimum and catalogue imports were not changed. Commercial trading and sealed sales stay closed. `SEALED_TRADING_OPEN` stays false. Risk controls and the £5 minimum stay off. Catalogue cron stays `*/15`. No service was purchased. Production listing records were not changed.
+
+This check is waiting for a separate deployment approval. Deploying the system must not activate the proposed rates.
+
+## Configurable seller commission, remaining local administrator tests, 23 December 2026
+
+The remaining local administrator commission tests were completed. Production SQL was not run. Nothing was committed, pushed or deployed. The proposed rates were not left active. No live payment was created. No real authenticator code was requested or shown.
+
+A temporary local administrator account was created with a local authenticator. After a fresh authenticator confirmation, the administrator commission panel opened on `/admin`. It showed active private 3.5%, active business 3.5%, proposed private 5%, proposed business 4%, and that proposed pricing is not active. Saving proposed rates, approving a discounted business rate, removing that discount, and activating rates all required a fresh authenticator grant.
+
+A seller could not open the administrator commission read or approve a discounted rate. A commission change without a fresh grant was refused. An expired authenticator grant was refused and did not change the proposed rates. An administrator could not approve their own discounted rate. Proposed rates were saved with fresh MFA, including a temporary 5.1% and 4.1% save, then restored to unpublished 5% and 4%. Saving proposed rates did not change the public 3.5% rates.
+
+A synthetic business seller discount was approved, revoked, and approved again. Synthetic unpaid local orders were used. While 3.5% was active, a mixed £100 private and £100 verified business basket saved £7.00 at 350 and 350. After a local activation test, the public rates became 5% and 4%, a checkout that started before activation kept £7.00, a stale £7.00 fee with the new schedule was refused, and a new mixed basket saved £9.00 at 500 and 400. The earlier synthetic order was not rewritten. A duplicate activation was refused. The local active commission was then restored to 3.5%, with proposed rates left at unpublished 5% and 4%. Restoring 3.5% did not rewrite the activation order.
+
+The audit log recorded configure, approve-discount, revoke-discount and publish. The local schedule was then rolled back and reapplied on the local database only. Before that local migration, the shop stayed on 3.5% with the £150 cap, and a £100 basket stayed at 350 pence. After the local migration, the public rates stayed unpublished 3.5%, and a mixed £200 basket stayed at £7.00.
+
+The local schedule now reads live 350 and 350, proposed 500 and 400, published false, and cap 15000. The public local commission read returned unpublished 3.5%. The homepage still showed 3.5% of the card price, capped at £150. The fees page still showed 3.5% for private and business sellers. The original 22 local orders remain. Temporary accounts, synthetic orders, synthetic listings, approvals, audit rows and step-up grants from this check were removed. Local administrator MFA policy stayed unenforced.
+
+Deployment and rollback instructions in `docs/commercial/commission-release.md` still keep activation separate from deployment. Commit and push only after a separate deployment approval. Apply `supabase/commission-schedule.sql` only after a separate production SQL approval. Leave activation until a later administrator approval. If the proposed rates were later activated, restore live 350 and 350 and set `published` false before any wider rollback. If only the application was deployed, roll back the application. If the schedule SQL was applied, deploy the previous application first, then run `supabase/commission-schedule-rollback.sql` only with a separate approval. Do not restore a backup over production.
+
+Unverified in this check: a live Stripe payment, refund or chargeback, production SQL, and a production administrator sign-in. Those were outside this local check.
+
+No production SQL was run. Commission stays 3.5% with a £150 cap. Stripe, postage, refunds, payouts, administrator MFA, financial controls, the £5 minimum and catalogue imports were not changed. Commercial trading and sealed sales stay closed. `SEALED_TRADING_OPEN` stays false. Risk controls and the £5 minimum stay off. Catalogue cron stays `*/15`. No service was purchased. Production listing records were not changed.
+
+This check is waiting for a separate deployment approval. Deploying the system must not activate the proposed rates.
+
+## Configurable seller commission release, 23 December 2026
+
+The release commit is `f3bf7e9`. Vercel production deployment `dpl_DzxbjcsSFogDKGzSNcXDDyqB72EU` is Ready, Latest and Current, and aliased to https://grandmastertcg.co.uk. Production SQL was not run. The proposed 5% private and 4% business rates were not activated.
+
+The live commission read returned unpublished 3.5% for private sellers and 3.5% for business sellers, capped at £150. The homepage still showed 3.5% commission, capped at £150. The fees page showed private sellers pay 3.5% and business sellers currently pay the same rate. The terms still said GrandmasterTCG keeps 3.5% of the cards in a basket, once, and never more than £150. Seller registration still showed 3.5% of the card price, capped at £150. A live £0.99 listing basket kept £0.03 from the cards. The public commission write for that listing returned 3 pence. Proposed 5% and 4% wording stayed unpublished.
+
+An unsigned administrator commission read was refused with 401. An unsigned seller commission read was refused with 401. The live market still showed 44 listings. The sealed catalogue still said no approved sealed products match these filters.
+
+No production SQL was run. Before and after the deployment the shop had 44 listings, 0 orders, 0 order items, 0 shipments, 1 payout account and 44 catalogue reviews. The price fingerprint was `78b04be1084eea40d3c9db9d6953cb95`, stock `6865fb8b7d2b651e9417c6142a8d8016`, photograph `07e8aa2fec60f999577c7a0b34ada600` and catalogue link `12122e813d0e0aca9899de3a54d26c33`. The commission schedule tables and the new order rate columns were still absent, so checkout kept the existing 3.5% formula. Risk controls stayed off and the £5 minimum stayed off.
+
+The commission schedule checks, commission concurrency checks, sealed checks, inventory manage checks, seller tools checks, bulk upload checks, automated check suite, support centre and administrator MFA checks, TypeScript and a clean production build passed before the push. `/fees` compiled at 1.33 kB. `/admin` compiled at 12.1 kB. `/account` compiled at 15.6 kB.
+
+Commission stays 3.5% with a £150 cap. Stripe, postage, refunds, payouts, administrator MFA, financial controls and catalogue imports were not changed. Commercial trading and sealed sales stay closed. `SEALED_TRADING_OPEN` stays false. Catalogue cron stays `*/15`. No service was purchased. Production listing records were not changed.
+
+Rollback of the application is `git revert f3bf7e9` and a push, or a deployment of parent `e167985`. There is no database rollback because no SQL was run. Do not restore a backup over production. Applying `supabase/commission-schedule.sql` still needs a separate production SQL approval. Activating the proposed rates still needs a later administrator approval.
