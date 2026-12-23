@@ -453,7 +453,8 @@ img.mk-face { background: #edf1f5; max-width: 100%; }
 .inventory-filters label, .inventory-settings-form label, .inventory-search label, .inventory-photo-field label { display: grid; gap: 6px; min-width: 0; font-size: 13px; font-weight: 700; color: var(--muted); }
 .inventory-filters input, .inventory-filters select, .inventory-filters textarea, .inventory-settings-form input, .inventory-settings-form select, .inventory-settings-form textarea, .inventory-search input { width: 100%; max-width: 100%; min-height: 48px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: var(--field); color: var(--ink); font: 500 16px/1.4 "DM Sans", sans-serif; }
 .inventory-settings-form textarea { min-height: 96px; resize: vertical; }
-.inventory-actions, .inventory-filter-actions, .inventory-secondary-actions, .inventory-views, .inventory-row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+.inventory-actions, .inventory-filter-actions, .inventory-secondary-actions, .inventory-views { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+.inventory-row-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 12px 0; }
 .inventory-primary-actions { display: grid; grid-template-columns: 1fr; gap: 10px; margin: 16px 0; }
 .inventory-page a.inventory-action, .inventory-page button.inventory-action { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 12px 16px; border: 0; border-radius: 10px; background: var(--gold-fill); color: var(--on-gold); font-weight: 800; text-decoration: none; text-align: center; }
 .inventory-page button.inventory-quiet, .inventory-page a.inventory-quiet { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 14px; background: transparent; color: var(--gold); border: 1px solid var(--line); border-radius: 10px; font-weight: 800; text-decoration: none; }
@@ -467,15 +468,27 @@ img.mk-face { background: #edf1f5; max-width: 100%; }
 .inventory-search { display: grid; grid-template-columns: 1fr; gap: 12px; margin: 12px 0; }
 .inventory-empty { display: grid; gap: 8px; margin: 16px 0; padding: 18px; border: 1px dashed var(--line); border-radius: 16px; }
 .inventory-table-wrap { display: none; width: 100%; max-width: 100%; overflow-x: auto; }
-.inventory-table { width: 100%; min-width: 0; border-collapse: collapse; }
-.inventory-table th, .inventory-table td { text-align: left; padding: 6px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; font-size: 13px; }
+.inventory-table { width: max-content; min-width: 100%; border-collapse: collapse; }
+.inventory-table th, .inventory-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: normal; word-break: normal; font-size: 13px; }
+.inventory-table th { white-space: nowrap; }
+.inventory-table .is-name { width: 148px; max-width: 148px; white-space: normal; overflow-wrap: break-word; }
+.inventory-table th.is-name { white-space: nowrap; }
+.inventory-table .is-language,
+.inventory-table .is-condition,
+.inventory-table .is-finish,
+.inventory-table .is-quantity,
+.inventory-table .is-price,
+.inventory-table .is-status { white-space: nowrap; }
+.inventory-table .is-set, .inventory-table .is-number { white-space: normal; overflow-wrap: break-word; }
+.inventory-table .is-set { max-width: 120px; }
+.inventory-table .is-actions .inventory-row-actions { flex-wrap: nowrap; gap: 12px; margin: 0; }
 .inventory-table input[type="checkbox"] { width: 20px; height: 20px; }
 .inventory-cards { display: grid; gap: 12px; }
 .inventory-card { display: grid; gap: 10px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--field); }
 .inventory-card h3, .inventory-card p { margin: 0; overflow-wrap: anywhere; }
 .inventory-photo { display: grid; place-items: center; width: min(100%, 120px); aspect-ratio: 63 / 88; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--muted); text-align: center; padding: 8px; }
 .inventory-photo img { width: 100%; height: 100%; object-fit: cover; }
-.inventory-photo.is-small { width: 52px; padding: 4px; font-size: 11px; line-height: 1.3; }
+.inventory-photo.is-small { width: 72px; padding: 4px; font-size: 11px; line-height: 1.3; overflow-wrap: break-word; }
 .inventory-check { display: flex !important; align-items: center; gap: 8px; font-weight: 700; color: var(--ink); }
 .inventory-check input { width: 20px; min-height: 20px; }
 .inventory-settings { margin-top: 16px; }

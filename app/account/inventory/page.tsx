@@ -509,35 +509,35 @@ export default function InventoryPage() {
               <table className="inventory-table">
                 <thead>
                   <tr>
-                    <th scope="col">Select</th>
-                    <th scope="col">Photograph</th>
-                    <th scope="col">Card name</th>
-                    <th scope="col">Collector number</th>
-                    <th scope="col">Set</th>
-                    <th scope="col">Condition</th>
-                    <th scope="col">Language</th>
-                    <th scope="col">Finish</th>
-                    <th scope="col">Quantity</th>
-                    <th scope="col">Asking price</th>
-                    <th scope="col">Listing status</th>
-                    <th scope="col">Actions</th>
+                    <th className="is-select" scope="col">Select</th>
+                    <th className="is-photo" scope="col">Photograph</th>
+                    <th className="is-name" scope="col">Card name</th>
+                    <th className="is-number" scope="col">Collector number</th>
+                    <th className="is-set" scope="col">Set</th>
+                    <th className="is-condition" scope="col">Condition</th>
+                    <th className="is-language" scope="col">Language</th>
+                    <th className="is-finish" scope="col">Finish</th>
+                    <th className="is-quantity" scope="col">Quantity</th>
+                    <th className="is-price" scope="col">Asking price</th>
+                    <th className="is-status" scope="col">Listing status</th>
+                    <th className="is-actions" scope="col">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((row) => (
                     <tr key={row.id}>
-                      <td><input type="checkbox" checked={allMatching || picked.includes(row.id)} onChange={(event) => togglePick(row.id, event.target.checked)} aria-label={`Select ${row.name}`} /></td>
-                      <td><div className="inventory-photo is-small">{row.imageUrl ? <img src={row.imageUrl} alt="" /> : "No photograph"}</div></td>
-                      <td><strong>{row.name}</strong>{row.rarity ? <> <RarityBadge game={row.game} rarity={row.rarity} /></> : null}</td>
-                      <td>{row.number || "—"}</td>
-                      <td>{row.setName || "—"}</td>
-                      <td>{row.condition}</td>
-                      <td>{row.language || "—"}</td>
-                      <td>{row.finish || "—"}</td>
-                      <td>{row.stock}</td>
-                      <td>{gbp(row.pricePence)}</td>
-                      <td>{statusLabel(row.status)}</td>
-                      <td>
+                      <td className="is-select"><input type="checkbox" checked={allMatching || picked.includes(row.id)} onChange={(event) => togglePick(row.id, event.target.checked)} aria-label={`Select ${row.name}`} /></td>
+                      <td className="is-photo"><div className="inventory-photo is-small">{row.imageUrl ? <img src={row.imageUrl} alt="" /> : "No photograph"}</div></td>
+                      <td className="is-name"><strong>{row.name}</strong>{row.rarity ? <> <RarityBadge game={row.game} rarity={row.rarity} /></> : null}</td>
+                      <td className="is-number">{row.number || "—"}</td>
+                      <td className="is-set">{row.setName || "—"}</td>
+                      <td className="is-condition">{row.condition}</td>
+                      <td className="is-language">{row.language || "—"}</td>
+                      <td className="is-finish">{row.finish || "—"}</td>
+                      <td className="is-quantity">{row.stock}</td>
+                      <td className="is-price">{gbp(row.pricePence)}</td>
+                      <td className="is-status">{statusLabel(row.status)}</td>
+                      <td className="is-actions">
                         <div className="inventory-row-actions">
                           {row.status !== "removed" && <button type="button" className="inventory-quiet" onClick={() => { setEditing(row); setEditPrice((row.pricePence / 100).toFixed(2)); setEditStock(String(Math.max(1, row.stock))); setEditCondition(row.condition); }}>Edit</button>}
                           {row.status === "paused" ? <button type="button" className="inventory-quiet" onClick={() => setConfirm({ kind: "resume", id: row.id, name: row.name })}>Resume</button> : row.status !== "removed" ? <button type="button" className="inventory-quiet" onClick={() => setConfirm({ kind: "pause", id: row.id, name: row.name })}>Pause</button> : null}
