@@ -2051,3 +2051,29 @@ The inventory release check, inventory manage checks, bulk upload checks, automa
 No production SQL was run. Commission stays 3.5% with a £150 cap. Stripe, postage, refunds, payouts, administrator MFA, financial controls and catalogue imports were not changed. Commercial trading and sealed sales stay closed. `SEALED_TRADING_OPEN` stays false. Risk controls and the £5 minimum stay off. Catalogue cron stays `*/15`. No service was purchased. Production catalogue records were not changed.
 
 Rollback of the application is `git revert c40927c` and a push, or a deployment of parent `0ca7596`. There is no database rollback because no SQL was run. Do not restore a backup over production.
+
+## Inventory table layout, local preview, 23 December 2026
+
+The Inventory table at `/account/inventory` was prepared as a local preview. Production SQL was not run.
+
+Column headings stay on one line. Language, Condition, Finish, Quantity, asking price and listing status stay on one line. The card-name column is narrower, and long names wrap at word boundaries. Edit, Pause and Remove stay on one row in the desktop table with a wider gap. Below 1024 pixels the existing card layout stays in place. The black, gold and cream design is unchanged.
+
+On the local preview, headings stayed on one line at 1024 and 1440 pixels. Traditional Chinese, Moderately Played (MP), Reverse Holofoil, asking prices and Out of stock stayed on one line. A long card name wrapped inside the narrower name column. Edit, Pause and Remove stayed on one row with 12 pixel gaps. Overflow was false at 320, 390, 430, 768, 1024 and 1440 pixels in both themes. Below 1024 pixels the cards stayed visible and the table stayed hidden.
+
+The inventory manage checks, seller tools checks, automated check suite and TypeScript passed. Listing prices, stock, Stripe, commission and financial controls were not changed.
+
+That preview was later approved and released. The release record follows.
+
+## Inventory table layout release, 23 December 2026
+
+The release commit is `84998e2`. Vercel production deployment `dpl_B8PZyeZ7T2VNGorS6YgheXZPCVjj` is Ready, Latest and Current, and aliased to https://grandmastertcg.co.uk. A signed-out visit to `/account/inventory` opens the sign-in page. The live Inventory bundle contains the Language, card name and Actions column classes, Total inventory asking value and Select all matching. The live stylesheet keeps column headings on one line, keeps Language, Condition, Finish, Quantity, asking price and listing status on one line, sets the card-name column to 148 pixels, and keeps Edit, Pause and Remove on one row with a 12 pixel gap. An unsigned inventory dashboard read was refused with 401. `/account/scan`, `/account/collection`, `/account/bulk?tab=import` and `/account/analytics` still open. The live sealed page still says no approved sealed products match these filters.
+
+The live stylesheet was measured on the production site. At 1024 and 1440 pixels, in both themes, headings stayed on one line, Traditional Chinese, Moderately Played (MP), Reverse Holofoil, asking prices and Out of stock stayed on one line, a long card name wrapped inside 148 pixels, and Edit, Pause and Remove stayed on one row with 12 pixel gaps. Overflow was false. At 320, 390, 430 and 768 pixels, in both themes, the cards stayed visible, the table stayed hidden, and overflow was false. The paper stayed dark `#0B0D10` or cream `#f4f0e6`, and the gold fill stayed `#D4AF37`.
+
+The public market still showed 44 listings. Listing ids, prices, stock, photographs and catalogue links matched the pre-release fingerprints `6e39247154bc1ea15214cb90afee1eea`, `c54c9ccc0d6e755e32cc67ccecfb162d`, `b7471a149a3d3775e0e30b3beea8974a`, `1643ae8cd55a6a5a035cef138d64e400` and `4904139d3e0870229ad1d68569e091f0`.
+
+The inventory manage checks, seller tools checks, bulk upload checks, automated check suite, sealed, support centre and administrator MFA checks, permission audit, TypeScript and a clean production build passed. `/account/inventory` compiled at 9.54 kB.
+
+No production SQL was run. Commission stays 3.5% with a £150 cap. Stripe, postage, refunds, payouts, administrator MFA, financial controls and catalogue imports were not changed. Commercial trading and sealed sales stay closed. `SEALED_TRADING_OPEN` stays false. Risk controls and the £5 minimum stay off. Catalogue cron stays `*/15`. No service was purchased. Production listing records were not changed.
+
+Rollback of the application is `git revert 84998e2` and a push, or a deployment of parent `e4c78aa`. There is no database rollback because no SQL was run. Do not restore a backup over production.
