@@ -75,6 +75,10 @@ export async function POST(request: NextRequest) {
 async function propose(sellerId: string, body: Record<string, unknown>) {
   const read = readSealedDraft(body);
   if ("error" in read) return NextResponse.json({ error: read.error }, { status: 400 });
+  const imageUrl = String(body.imageUrl ?? body.image_url ?? "").trim();
+  const imageRight = body.imageRight === true || body.image_right === true;
+  if (imageUrl && !ownCardPhoto(imageUrl)) return NextResponse.json({ error: "Add a photograph from this shop, or leave the photograph blank." }, { status: 400 });
+  if (imageUrl && !imageRight) return NextResponse.json({ error: "Confirm that you have the right to use this image." }, { status: 400 });
   const draft = read.draft;
   const identity = sealedIdentityKey(draft);
   const db = supabaseAdmin();
@@ -106,7 +110,9 @@ async function propose(sellerId: string, body: Record<string, unknown>) {
       lengthMm: draft.pack.lengthMm,
       widthMm: draft.pack.widthMm,
       heightMm: draft.pack.heightMm,
-      grams: draft.pack.grams
+      grams: draft.pack.grams,
+      imageUrl: imageUrl || "",
+      imageRight: imageUrl ? true : false
     },
     status: "pending"
   }).select("id").single();

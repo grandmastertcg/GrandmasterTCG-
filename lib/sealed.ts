@@ -116,6 +116,47 @@ function whole(value: unknown) {
   return Number.isInteger(number) ? number : null;
 }
 
+export type SealedProposalIssue = { field: string; message: string };
+
+/** Field-level review of a seller proposal. Blank optional facts stay blank. */
+export function sealedProposalIssues(body: Record<string, unknown>): SealedProposalIssue[] {
+  const issues: SealedProposalIssue[] = [];
+  const name = cleanText(body.name, 120);
+  const game = cleanText(body.game, 80);
+  const setName = cleanText(body.setName ?? body.set_name, 120);
+  const language = cleanText(body.language, 40);
+  const edition = cleanText(body.edition, 40);
+  const kind = cleanText(body.kind ?? body.product_kind, 40);
+  const releaseDate = cleanText(body.releaseDate ?? body.release_date, 10);
+  const barcodeRaw = cleanText(body.barcode, 20).replace(/[\s-]/g, "");
+  const manufacturer = cleanText(body.manufacturer, 80);
+  const lengthMm = whole(body.lengthMm ?? body.length_mm);
+  const widthMm = whole(body.widthMm ?? body.width_mm);
+  const heightMm = whole(body.heightMm ?? body.height_mm);
+  const grams = whole(body.grams ?? body.weight_g);
+  const imageUrl = String(body.imageUrl ?? body.image_url ?? "").trim();
+  const imageRight = body.imageRight === true || body.image_right === true;
+
+  if (name.length < 2) issues.push({ field: "name", message: "Enter the product name as printed on the package." });
+  if (!SALE_GAMES.includes(game as (typeof SALE_GAMES)[number])) issues.push({ field: "game", message: "Choose one of the shop's games." });
+  if (setName.length < 2) issues.push({ field: "setName", message: "Enter the set name as printed on the package." });
+  if (!marketLanguages(game).includes(language)) issues.push({ field: "language", message: "Choose a language used by this game." });
+  if (!isSealedKind(kind)) issues.push({ field: "kind", message: "Choose a sealed product type." });
+  if (edition.length > 40) issues.push({ field: "edition", message: "Edition is too long." });
+  if (releaseDate && !/^\d{4}-\d{2}-\d{2}$/.test(releaseDate)) issues.push({ field: "releaseDate", message: "Enter the release date as YYYY-MM-DD, or leave it blank." });
+  if (barcodeRaw && !/^\d{8}(\d{4,6})?$/.test(barcodeRaw)) issues.push({ field: "barcode", message: "Enter the barcode digits, or leave the barcode blank." });
+  if (manufacturer.length < 2) issues.push({ field: "manufacturer", message: "Enter the manufacturer printed on the package." });
+  if (lengthMm == null || lengthMm < 1 || lengthMm > 2000) issues.push({ field: "lengthMm", message: "Enter the package length in millimetres." });
+  if (widthMm == null || widthMm < 1 || widthMm > 2000) issues.push({ field: "widthMm", message: "Enter the package width in millimetres." });
+  if (heightMm == null || heightMm < 1 || heightMm > 2000) issues.push({ field: "heightMm", message: "Enter the package height in millimetres." });
+  if (grams == null || grams < 1 || grams > 30000) issues.push({ field: "grams", message: "Enter the packed weight in grams." });
+  if (imageUrl && !imageRight) issues.push({ field: "imageRight", message: "Confirm that you have the right to use this image." });
+
+  const read = readSealedDraft(body);
+  if ("error" in read && issues.length === 0) issues.push({ field: "form", message: read.error });
+  return issues;
+}
+
 export function readSealedDraft(body: Record<string, unknown>): { draft: SealedIdentity } | { error: string } {
   const name = cleanText(body.name, 120);
   const game = cleanText(body.game, 80);

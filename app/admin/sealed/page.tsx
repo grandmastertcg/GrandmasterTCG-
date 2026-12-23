@@ -87,6 +87,7 @@ export default function AdminSealedPage() {
               <li key={item.id}>
                 <p><strong>{String(payload.name ?? "Proposal")}</strong> · {String(payload.game ?? "")} · {String(payload.setName ?? "")} · {String(payload.kind ?? "")}</p>
                 <p>{String(payload.language ?? "")} · {String(payload.manufacturer ?? "")} · {String(payload.lengthMm ?? payload.length_mm ?? "")} × {String(payload.widthMm ?? payload.width_mm ?? "")} × {String(payload.heightMm ?? payload.height_mm ?? "")} mm · {String(payload.grams ?? payload.weight_g ?? "")} g</p>
+                {typeof payload.imageUrl === "string" && payload.imageUrl ? <p><img src={payload.imageUrl} alt="" width={96} height={96} /></p> : null}
                 <button type="button" onClick={() => act({ action: "approve", id: item.id })}>Approve</button>
                 <button type="button" onClick={() => act({ action: "reject", id: item.id, note: "Not approved." })}>Reject</button>
               </li>

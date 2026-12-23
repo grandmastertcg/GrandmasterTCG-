@@ -1,7 +1,8 @@
+import { readFileSync } from "node:fs";
 import { commissionOnBasket, MAX_CARD_PENCE } from "../lib/commission";
 import { groupKeyFor, isSealedListing } from "../lib/market-query";
 import { quoteLines, sameRequestedCard, type RequestedCard } from "../lib/basket-optimise";
-import { SEALED_TRADING_OPEN, isSealedCondition, readSealedDraft, sealedIdentityKey, sealedListingIsGraded, sealedPurchaseBlocked } from "../lib/sealed";
+import { SEALED_TRADING_OPEN, isSealedCondition, readSealedDraft, sealedIdentityKey, sealedListingIsGraded, sealedProposalIssues, sealedPurchaseBlocked } from "../lib/sealed";
 import { previewSealedCsv } from "../lib/sealed-import";
 import { allocateActualCardFee } from "../lib/loss-prevention";
 import { parcelProceedsStillExposed, parcelReserveOverlap, parcelTailPence } from "../lib/risk-controls";
@@ -44,6 +45,16 @@ const second = readSealedDraft({ name: " local   postage check ", game: "Other",
 check("the same sealed identity is one catalogue product", "draft" in first && "draft" in second && sealedIdentityKey(first.draft) === sealedIdentityKey(second.draft));
 const tooBig = readSealedDraft({ name: "Too big", game: "Other", setName: "Local set", language: "English", kind: "sealed-case", manufacturer: "Local maker", lengthMm: 800, widthMm: 500, heightMm: 500, grams: 15000 });
 check("an unpackable proposal is rejected", "error" in tooBig);
+const blankOptional = readSealedDraft({ name: "Local postage check", game: "Other", setName: "Local set", language: "English", edition: "", kind: "booster-pack", releaseDate: "", barcode: "", manufacturer: "Local maker", lengthMm: 140, widthMm: 90, heightMm: 15, grams: 40 });
+check("optional sealed facts can stay blank", "draft" in blankOptional && blankOptional.draft.edition === "" && blankOptional.draft.barcode == null && blankOptional.draft.releaseDate == null);
+const missingName = sealedProposalIssues({ name: "", game: "Other", setName: "Local set", language: "English", kind: "booster-pack", manufacturer: "Local maker", lengthMm: 140, widthMm: 90, heightMm: 15, grams: 40 });
+check("a missing product name is highlighted", missingName.some((item) => item.field === "name"));
+const photoWithoutRight = sealedProposalIssues({ name: "Local postage check", game: "Other", setName: "Local set", language: "English", kind: "booster-pack", manufacturer: "Local maker", lengthMm: 140, widthMm: 90, heightMm: 15, grams: 40, imageUrl: "https://example.test/photo.jpg", imageRight: false });
+check("a photograph without permission is highlighted", photoWithoutRight.some((item) => item.field === "imageRight"));
+const sellerPage = readFileSync("app/account/sealed/page.tsx", "utf8");
+check("the sealed seller page uses three proposal stages", sellerPage.includes("Product identification") && sellerPage.includes("Package details") && sellerPage.includes("Review and submit"));
+check("the sealed seller page searches the catalogue before a proposal", sellerPage.includes("Search the sealed catalogue") && sellerPage.includes("/api/sealed"));
+check("the sealed seller page keeps selling closed in the listing form", sellerPage.includes("SEALED_TRADING_OPEN"));
 
 const sealedOffer = { id: "11111111-1111-4111-8111-111111111111", name: "Local postage check", game: "Other", set_name: "Local set", condition: "Factory sealed", price_pence: 1000, image_url: null, stock: 2, sealed_product_id: "22222222-2222-4222-8222-222222222222" };
 check("sellers of one sealed product group together", groupKeyFor(sealedOffer).startsWith("sealed:"));
