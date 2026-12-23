@@ -2077,3 +2077,31 @@ The inventory manage checks, seller tools checks, bulk upload checks, automated 
 No production SQL was run. Commission stays 3.5% with a £150 cap. Stripe, postage, refunds, payouts, administrator MFA, financial controls and catalogue imports were not changed. Commercial trading and sealed sales stay closed. `SEALED_TRADING_OPEN` stays false. Risk controls and the £5 minimum stay off. Catalogue cron stays `*/15`. No service was purchased. Production listing records were not changed.
 
 Rollback of the application is `git revert 84998e2` and a push, or a deployment of parent `e4c78aa`. There is no database rollback because no SQL was run. Do not restore a backup over production.
+
+## Sealed product submission redesign, local preview, 23 December 2026
+
+The seller page at `/account/sealed` was prepared as a local preview. Production SQL was not run. Nothing was committed, pushed or deployed.
+
+The page now matches the Collection, Inventory and Scanner account layout. A seller searches the existing sealed catalogue first, then completes three stages: product identification, package details, and review and submit. Required facts stay separate from optional edition, barcode, release date and photograph. Blank optional fields stay blank. The shop does not guess a missing name, manufacturer, size, weight or date. A photograph is optional. If a photograph is attached, the seller must confirm the existing image-permission statement. Review highlights missing or invalid information. A complete proposal is sent for administrator approval. Existing submissions and their statuses stay on the page.
+
+Existing `readSealedDraft` validation, duplicate identity protection, barcode clash protection, pending-proposal protection, sign-in permission and administrator approval stay in place. The listing form stays hidden while sealed selling is closed. `SEALED_TRADING_OPEN` stays false.
+
+On the local preview, empty required identification fields, an invalid barcode and empty package measurements were highlighted and blocked the next stage. Optional blanks appeared as Not recorded. A photograph without permission was highlighted, and confirming permission cleared that issue. Overflow was false at 320, 390, 430, 768, 1024 and 1440 pixels in both themes. The paper stayed dark `#0B0D10` or cream `#f4f0e6`, and the gold fill stayed `#D4AF37`. Inputs stayed 48 pixels high with 10 pixel corners. `/account/inventory`, `/account/collection` and `/account/scan` still opened.
+
+The sealed checks, inventory manage checks, seller tools checks, bulk upload checks, automated check suite, support centre and administrator MFA checks, TypeScript and a clean production build passed. `/account/sealed` compiled at 6.38 kB. The local sealed proposal, duplicate and administrator approval checks passed. Local listing checks returned 403 because sealed selling stays closed. No production SQL was run. Commission stays 3.5% with a £150 cap. Stripe, postage, refunds, payouts, administrator MFA, financial controls and catalogue imports were not changed. Commercial trading and sealed sales stay closed. Risk controls and the £5 minimum stay off. Catalogue cron stays `*/15`. No service was purchased. Production listing records were not changed.
+
+That preview was later approved and released. The release record follows.
+
+## Sealed product submission redesign release, 23 December 2026
+
+The release commit is `c059b4d`. Vercel production deployment `dpl_3PXNfUptCAP4EMWHgEujX8Pb7yGA` is Ready, Latest and Current, and aliased to https://grandmastertcg.co.uk. A signed-out visit to `/account/sealed` opens the sign-in page. The live sealed bundle contains Product identification, Search the sealed catalogue and Review and submit. The live stylesheet contains the sealed page width, 48 pixel inputs and gold sealed actions. An unsigned sealed account read was refused with 401. `/account/inventory`, `/account/collection` and `/account/scan` still open. The live sealed catalogue still says no approved sealed products match these filters.
+
+The live stylesheet was measured on the production site. Overflow was false at 320, 390, 430, 768, 1024 and 1440 pixels in both themes. The heading stayed below the navigation bar. At 768, 1024 and 1440 pixels the identification fields used two columns. At 320, 390 and 430 pixels they used one column. Inputs stayed 48 pixels high with 10 pixel corners. The paper stayed dark `#0B0D10` or cream `#f4f0e6`, and the gold fill stayed `#D4AF37`.
+
+The public market still showed 44 listings. Listing prices, stock, photographs and catalogue links matched the pre-release fingerprints `78b04be1084eea40d3c9db9d6953cb95`, `6865fb8b7d2b651e9417c6142a8d8016`, `07e8aa2fec60f999577c7a0b34ada600` and `12122e813d0e0aca9899de3a54d26c33`.
+
+The sealed checks, inventory manage checks, seller tools checks, bulk upload checks, automated check suite, support centre and administrator MFA checks, permission audit, TypeScript and a clean production build passed. `/account/sealed` compiled at 6.38 kB. The local sealed proposal, duplicate and administrator approval checks passed. Local listing checks returned 403 because sealed selling stays closed. The production permission audit passed.
+
+No production SQL was run. Commission stays 3.5% with a £150 cap. Stripe, postage, refunds, payouts, administrator MFA, financial controls and catalogue imports were not changed. Commercial trading and sealed sales stay closed. `SEALED_TRADING_OPEN` stays false. Catalogue approval is unchanged: a proposed product stays off the public catalogue until an administrator approves it. Risk controls and the £5 minimum stay off. Catalogue cron stays `*/15`. No service was purchased. Production listing records were not changed.
+
+Rollback of the application is `git revert c059b4d` and a push, or a deployment of parent `2ca4198`. There is no database rollback because no SQL was run. Do not restore a backup over production.
