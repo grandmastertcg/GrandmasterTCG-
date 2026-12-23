@@ -3,7 +3,8 @@ import { userFromRequest } from "@/lib/require-user";
 import { supabaseAdmin } from "@/lib/supabase";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { applyInventoryFilter } from "@/lib/seller-inventory";
-import { commissionOnSale } from "@/lib/commission";
+import { commissionAtRate } from "@/lib/commission";
+import { sellerCommissionRate } from "@/lib/commission-store";
 import { listingLimitMessage, readRiskControls } from "@/lib/risk-store";
 import { sellingBlockedResult } from "@/lib/seller-controls";
 import { SEALED_TRADING_CLOSED_MESSAGE } from "@/lib/sealed";
@@ -83,6 +84,8 @@ export async function POST(request: NextRequest) {
   }
   if (loaded.error) return NextResponse.json({ error: "The selected listings could not be loaded." }, { status: 500 });
   const mine = new Map((loaded.data ?? []).map((row) => [row.id, row as Owned]));
+  const shop = await db.from("seller_profiles").select("seller_business").eq("seller_id", user.id).maybeSingle();
+  const charged = await sellerCommissionRate(user.id, shop.data?.seller_business === true);
   const change = kind === "price" ? priceChange(body) : null;
   const quantity = kind === "stock" ? stockChange(body) : null;
   if (kind === "resume") {
@@ -108,23 +111,23 @@ export async function POST(request: NextRequest) {
       continue;
     }
     if (kind === "price" && change) {
-      const next = proposedPrice(row.price_pence, change);
+      const next = proposedPrice(row.price_pence, change, charged.rateBps);
       if (!next.pence) {
-        results.push({ id: row.id, name: row.name, ok: false, pricePence: row.price_pence, nextPricePence: null, feePence: commissionOnSale(row.price_pence), nextFeePence: null, error: next.error });
+        results.push({ id: row.id, name: row.name, ok: false, pricePence: row.price_pence, nextPricePence: null, feePence: commissionAtRate(row.price_pence, charged.rateBps), nextFeePence: null, error: next.error });
         continue;
       }
       const sellerLimit = risk?.enabled ? await listingLimitMessage(user.id, next.pence) : null;
       if (sellerLimit) {
-        results.push({ id: row.id, name: row.name, ok: false, pricePence: row.price_pence, nextPricePence: next.pence, feePence: commissionOnSale(row.price_pence), nextFeePence: commissionOnSale(next.pence), error: sellerLimit });
+        results.push({ id: row.id, name: row.name, ok: false, pricePence: row.price_pence, nextPricePence: next.pence, feePence: commissionAtRate(row.price_pence, charged.rateBps), nextFeePence: commissionAtRate(next.pence, charged.rateBps), error: sellerLimit });
         continue;
       }
       if (action === "preview") {
-        results.push({ id: row.id, name: row.name, ok: true, pricePence: row.price_pence, nextPricePence: next.pence, feePence: commissionOnSale(row.price_pence), nextFeePence: next.feePence, error: "" });
+        results.push({ id: row.id, name: row.name, ok: true, pricePence: row.price_pence, nextPricePence: next.pence, feePence: commissionAtRate(row.price_pence, charged.rateBps), nextFeePence: next.feePence, error: "" });
         continue;
       }
       const saved = await db.from("products").update({ price_pence: next.pence }).eq("id", row.id).eq("seller_id", user.id).eq("price_pence", row.price_pence).eq("active", row.active).select("id").maybeSingle();
       results.push(saved.data
-        ? { id: row.id, name: row.name, ok: true, pricePence: row.price_pence, nextPricePence: next.pence, feePence: commissionOnSale(row.price_pence), nextFeePence: next.feePence, error: "" }
+        ? { id: row.id, name: row.name, ok: true, pricePence: row.price_pence, nextPricePence: next.pence, feePence: commissionAtRate(row.price_pence, charged.rateBps), nextFeePence: next.feePence, error: "" }
         : { id: row.id, name: row.name, ok: false, pricePence: row.price_pence, nextPricePence: next.pence, error: "The price changed before this edit was saved." });
       continue;
     }

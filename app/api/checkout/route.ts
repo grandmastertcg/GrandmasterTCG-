@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { stripeClient } from "@/lib/stripe";
 import { userFromRequest } from "@/lib/require-user";
-import { MAX_CARD_MESSAGE, MAX_CARD_PENCE, commissionOnBasket } from "@/lib/commission";
+import { MAX_CARD_MESSAGE, MAX_CARD_PENCE } from "@/lib/commission";
+import { applyOrderCommission, readCommissionSchedule } from "@/lib/commission-store";
 import { createPendingOrder, sellerKey } from "@/lib/fulfillment";
 import { bundleSize, parcelQuote, postageSize, type PackedItem, type ParcelCard } from "@/lib/shipping";
 import { saleCondition } from "@/lib/catalog";
@@ -50,10 +51,13 @@ export async function POST(req: NextRequest) {
     const limited = await enforceRateLimit(req, "checkout", buyer.id);
     if (limited) return limited;
     const db = supabaseAdmin();
-    const withSale = await db.from("products").select("id,name,condition,language,grader,grade,catalogue_id,price_pence,stock,active,paused,seller_id,seller_name,postage_size,bundle_size").in("id", ids);
-    const withPause = withSale.error && /language|grader|grade|catalogue_id/.test(withSale.error.message)
-      ? await db.from("products").select("id,name,condition,price_pence,stock,active,paused,seller_id,seller_name,postage_size,bundle_size").in("id", ids)
+    const withSale = await db.from("products").select("id,name,condition,language,grader,grade,catalogue_id,price_pence,stock,active,paused,seller_id,seller_name,seller_business,postage_size,bundle_size").in("id", ids);
+    const withBusiness = withSale.error && /seller_business/.test(withSale.error.message)
+      ? await db.from("products").select("id,name,condition,language,grader,grade,catalogue_id,price_pence,stock,active,paused,seller_id,seller_name,postage_size,bundle_size").in("id", ids)
       : withSale;
+    const withPause = withBusiness.error && /language|grader|grade|catalogue_id/.test(withBusiness.error.message)
+      ? await db.from("products").select("id,name,condition,price_pence,stock,active,paused,seller_id,seller_name,postage_size,bundle_size").in("id", ids)
+      : withBusiness;
     const withBundle = withPause.error && /paused/.test(withPause.error.message)
       ? await db.from("products").select("id,name,condition,price_pence,stock,active,seller_id,seller_name,postage_size,bundle_size").in("id", ids)
       : withPause;
@@ -61,7 +65,7 @@ export async function POST(req: NextRequest) {
       ? await db.from("products").select("id,name,condition,price_pence,stock,active,seller_id,seller_name").in("id", ids)
       : withBundle;
     if (loaded.error || !loaded.data) throw loaded.error || new Error("Products unavailable");
-    const products: Array<{ id: string; name: string; condition: string; language: string | null; grader: string | null; grade: string | null; catalogue_id: string | null; price_pence: number; stock: number; active: boolean; paused: boolean; seller_id: string | null; seller_name: string | null; postage_size: string | null; bundle_size: number; pack: PackedItem | null }> = loaded.data.map((product) => ({
+    const products: Array<{ id: string; name: string; condition: string; language: string | null; grader: string | null; grade: string | null; catalogue_id: string | null; price_pence: number; stock: number; active: boolean; paused: boolean; seller_id: string | null; seller_name: string | null; seller_business: boolean; postage_size: string | null; bundle_size: number; pack: PackedItem | null }> = loaded.data.map((product) => ({
       id: product.id,
       name: product.name,
       condition: product.condition,
@@ -75,6 +79,7 @@ export async function POST(req: NextRequest) {
       paused: "paused" in product && product.paused === true,
       seller_id: product.seller_id,
       seller_name: product.seller_name,
+      seller_business: "seller_business" in product && product.seller_business === true,
       postage_size: "postage_size" in product && typeof product.postage_size === "string" ? product.postage_size : null,
       bundle_size: "bundle_size" in product && typeof product.bundle_size === "number" ? bundleSize(product.bundle_size) : 1,
       pack: null
@@ -196,7 +201,17 @@ export async function POST(req: NextRequest) {
       ...postageItems
     ];
     const salePence = cardItems.reduce((sum: number, item: { price_data: { unit_amount: number }; quantity: number }) => sum + item.price_data.unit_amount * item.quantity, 0);
-    const commissionPence = commissionOnBasket(salePence);
+    const commissionLines = lines.map((item) => {
+      const product = products.find((row) => row.id === item.product_id);
+      return {
+        seller_id: product?.seller_id ?? null,
+        seller_business: product?.seller_business === true,
+        lineTotal: (product?.price_pence ?? 0) * item.quantity,
+        commission_pence: 0
+      };
+    });
+    const schedule = await readCommissionSchedule();
+    const commissionPence = (await applyOrderCommission(commissionLines, schedule)).commissionPence;
     const postagePence = postageItems.reduce((sum, item) => sum + item.price_data.unit_amount, 0);
     const stripe = stripeClient();
     const base = process.env.NEXT_PUBLIC_SITE_URL;
@@ -236,7 +251,8 @@ export async function POST(req: NextRequest) {
       products,
       items: lines,
       commissionPence,
-      totalPence: salePence + postagePence
+      totalPence: salePence + postagePence,
+      schedule
     });
     if (offerId) {
       const bound = await db.rpc("offer_bind_payment", { p_offer: offerId, p_session: session.id, p_order: orderId });

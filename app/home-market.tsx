@@ -9,6 +9,7 @@ import { RarityBadge } from "@/components/rarity-control";
 import { PhotoZoom } from "@/components/photo-zoom";
 import { RARITY_LIMIT, rarityOptions } from "@/lib/rarities";
 import { DELIVERY_PAYOUT_DAYS, commissionOnBasket, MAX_CARD_PENCE } from "@/lib/commission";
+import { CommissionNotice } from "@/components/commission-notice";
 import { PostageRates } from "@/components/postage-rates";
 import {
   PAGE_SIZES,
@@ -463,7 +464,23 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
     groups.set(key, (groups.get(key) ?? 0) + product.price_pence * (cart[product.id] || 0));
     return groups;
   }, new Map<string, number>()).values()].some((pence) => pence > MAX_CARD_PENCE);
-  const fee = commissionOnBasket(basketItems.reduce((sum, product) => sum + product.price_pence * (cart[product.id] || 0), 0));
+  const [fee, setFee] = useState(() => commissionOnBasket(basketItems.reduce((sum, product) => sum + product.price_pence * (cart[product.id] || 0), 0)));
+  useEffect(() => {
+    const items = basketItems.filter((product) => cart[product.id]).map((product) => ({ product_id: product.id, quantity: cart[product.id] || 0 }));
+    const fallback = commissionOnBasket(basketItems.reduce((sum, product) => sum + product.price_pence * (cart[product.id] || 0), 0));
+    if (!items.length) {
+      setFee(0);
+      return;
+    }
+    fetch("/api/commission", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items })
+    }).then(async (response) => {
+      const body = await response.json();
+      setFee(response.ok && Number.isInteger(body.commissionPence) ? body.commissionPence : fallback);
+    }).catch(() => setFee(fallback));
+  }, [basketItems, cart]);
   const ownInBasket = basketItems.filter((product) => cart[product.id] && userId && product.seller_id === userId);
   const basketSellers = [...basketItems.filter((product) => cart[product.id] && product.seller_id).reduce((sellers, product) => {
     if (product.seller_id) sellers.set(product.seller_id, product.seller_name || "Seller");
@@ -833,8 +850,8 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
               <span>Prices in pounds. Postage is charged once for each seller.</span>
             </li>
             <li>
-              <strong>3.5% commission</strong>
-              <span>3.5% of the card price, capped at £150. It is not added on top.</span>
+              <CommissionNotice kind="headline" />
+              <span><CommissionNotice kind="summary" /></span>
             </li>
           </ul>
           {initial?.browse.length ? (
@@ -1365,7 +1382,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
                   <p className="mk-checkout-error" role="alert" key={group.name}>{group.name}&apos;s cards come to {gbp(group.cardPence)} before postage. Add more from {group.name}, or remove that seller, before checkout.</p>
                 ))}
                 <PostageRates />
-                <p className="mk-fine">Each seller is one parcel, charged once. Up to 7 raw cards stay a Large Letter. An 8th raw card, a 3rd graded card, or a thicker mix moves the parcel to a Small Parcel. Cards of £75 or under go by Royal Mail Tracked 48. Packaging is not included. A seller’s cards over £75 are sent Special Delivery by 1pm instead, with cover up to £750. GrandmasterTCG keeps {gbp(fee)} from the cards. That is 3.5% of the basket, once, and never more than £150. The seller also pays the card processing fee. The seller must add tracking within 5 days. Sellers are paid an hour after you confirm the tracked parcel arrived, or {DELIVERY_PAYOUT_DAYS} days after the courier shows it delivered, unless you dispute or request a refund. A member can be bought only after Stripe has confirmed their identity and bank account. A seller’s cards over £500 in one parcel also need the shop to approve that payout, and approval still waits for the same timer. One seller’s cards cannot add up to more than £2,500, because that is the most the postage cover pays. A missing delivery scan does not pay the seller. You can undo that confirmation for an hour.</p>
+                <p className="mk-fine">Each seller is one parcel, charged once. Up to 7 raw cards stay a Large Letter. An 8th raw card, a 3rd graded card, or a thicker mix moves the parcel to a Small Parcel. Cards of £75 or under go by Royal Mail Tracked 48. Packaging is not included. A seller’s cards over £75 are sent Special Delivery by 1pm instead, with cover up to £750. GrandmasterTCG keeps {gbp(fee)} from the cards. That commission is worked out for each seller, once, and never more than £150 on the basket. The seller also pays the card processing fee. The seller must add tracking within 5 days. Sellers are paid an hour after you confirm the tracked parcel arrived, or {DELIVERY_PAYOUT_DAYS} days after the courier shows it delivered, unless you dispute or request a refund. A member can be bought only after Stripe has confirmed their identity and bank account. A seller’s cards over £500 in one parcel also need the shop to approve that payout, and approval still waits for the same timer. One seller’s cards cannot add up to more than £2,500, because that is the most the postage cover pays. A missing delivery scan does not pay the seller. You can undo that confirmation for an hour.</p>
                 {(checkoutError || ownInBasket.length > 0) && (
                   <p className="mk-checkout-error" role="alert">
                     {checkoutError || (ownInBasket.length === 1

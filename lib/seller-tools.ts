@@ -1,4 +1,4 @@
-import { commissionOnSale, MAX_CARD_PENCE } from "@/lib/commission";
+import { commissionAtRate, MAX_CARD_PENCE } from "@/lib/commission";
 import { spreadsheetFormula } from "@/lib/search-text";
 import { slugify } from "@/lib/seo";
 
@@ -53,7 +53,7 @@ export function percentPrice(pence: number, basisPoints: number, direction: Pric
   return Math.floor((pence * factor + 5000) / 10000);
 }
 
-export function proposedPrice(currentPence: number, change: PriceChange) {
+export function proposedPrice(currentPence: number, change: PriceChange, rateBps = 350) {
   const minimum = change.minimumPence ?? 1;
   if (!Number.isInteger(minimum) || minimum < 1 || minimum > MAX_CARD_PENCE) {
     return { pence: null, error: "Enter a minimum price between 1p and £2,500." };
@@ -78,7 +78,7 @@ export function proposedPrice(currentPence: number, change: PriceChange) {
   if (next == null || !Number.isInteger(next) || next <= 0) return { pence: null, error: "The new price would not be a positive amount." };
   if (next > MAX_CARD_PENCE) return { pence: null, error: "A card cannot be more than £2,500." };
   if (next < minimum) return { pence: null, error: "The new price is below the minimum you entered." };
-  return { pence: next, error: "", feePence: commissionOnSale(next) };
+  return { pence: next, error: "", feePence: commissionAtRate(next, rateBps) };
 }
 
 export function proposedStock(current: number, change: StockChange, graded: boolean) {

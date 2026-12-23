@@ -3,7 +3,8 @@ import { userFromRequest } from "@/lib/require-user";
 import { supabaseAdmin } from "@/lib/supabase";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { applyInventoryFilter } from "@/lib/seller-inventory";
-import { commissionOnSale } from "@/lib/commission";
+import { commissionAtRate } from "@/lib/commission";
+import { sellerCommissionRate } from "@/lib/commission-store";
 import { addListingToDashboard, emptyInventoryDashboard } from "@/lib/inventory-dashboard";
 import { displayableImage } from "@/lib/tcgdex";
 import { INVENTORY_PAGE_SIZE, listingAvailability, parseInventoryFilter } from "@/lib/seller-tools";
@@ -51,6 +52,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ ready: false, listings: [], total: 0, page: filter.page, pageSize: INVENTORY_PAGE_SIZE });
   }
   if (listed.error) return NextResponse.json({ error: "The inventory could not be loaded." }, { status: 500 });
+  const shop = await db.from("seller_profiles").select("seller_business").eq("seller_id", user.id).maybeSingle();
+  const charged = await sellerCommissionRate(user.id, shop.data?.seller_business === true);
   const listings = (listed.data ?? []).map((row) => {
     const card = Array.isArray(row.catalogue_cards) ? row.catalogue_cards[0] : row.catalogue_cards;
     const status = listingAvailability(row);
@@ -68,7 +71,7 @@ export async function GET(request: NextRequest) {
       grader: row.grader,
       grade: row.grade,
       pricePence: row.price_pence,
-      feePence: commissionOnSale(row.price_pence),
+      feePence: commissionAtRate(row.price_pence, charged.rateBps),
       stock: row.stock,
       sku: row.sku,
       status,

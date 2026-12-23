@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ThemeToggle } from "@/components/site-chrome";
 import { accountServiceMessage, signupProblems, withTimeout } from "@/lib/auth-feedback";
 import { supabase } from "@/lib/supabase-browser";
+import { CommissionNotice } from "@/components/commission-notice";
 
 export default function SignupPage() {
   const router = useRouter();
@@ -59,7 +60,7 @@ export default function SignupPage() {
       <section className="join-card">
         <a href="/">GrandmasterTCG</a>
         <h1>Create an account</h1>
-        <p>Use it to buy cards and to list cards you want to sell.</p>
+        <p>Use it to buy cards and to list cards you want to sell. <CommissionNotice kind="summary" /> Postage and the card processing fee stay separate. Read the <a href="/fees">fees</a> before you list a card.</p>
         <form onSubmit={signup} noValidate>
           <label>
             Display name

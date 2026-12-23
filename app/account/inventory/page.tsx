@@ -9,6 +9,7 @@ import { rarityOptions } from "@/lib/rarities";
 import { listingStatusLabel, parseBasisPoints, parsePounds, type ListingAvailability } from "@/lib/seller-tools";
 import { emptyInventoryDashboard, type InventoryDashboard } from "@/lib/inventory-dashboard";
 import { displayableImage } from "@/lib/tcgdex";
+import { CommissionNotice } from "@/components/commission-notice";
 
 type Row = {
   id: string;
@@ -585,6 +586,7 @@ export default function InventoryPage() {
             <label>Asking price (£)<input value={editPrice} onChange={(event) => setEditPrice(event.target.value)} inputMode="decimal" required /></label>
             <label>Quantity<input value={editStock} onChange={(event) => setEditStock(event.target.value)} inputMode="numeric" required /></label>
             <label>Condition<select value={editCondition} onChange={(event) => setEditCondition(event.target.value)}>{conditionsFor(editing.game).map((condition) => <option key={condition}>{condition}</option>)}</select></label>
+            <p>Marketplace commission {gbp(editing.feePence)} if this is the only card in the basket. You receive {gbp(editing.pricePence - editing.feePence)} before the card processing fee.</p>
             <div className="inventory-filter-actions">
               <button type="submit">Save listing</button>
               <button type="button" className="inventory-quiet" onClick={() => setEditing(null)}>Cancel</button>
@@ -634,7 +636,7 @@ export default function InventoryPage() {
         {preview && preview.map((row) => (
           <p key={row.id}>{row.name}: {row.pricePence != null ? `${gbp(row.pricePence)} to ${row.nextPricePence != null ? gbp(row.nextPricePence) : "unchanged"}` : ""}{row.stock != null ? ` stock ${row.stock} to ${row.nextStock ?? row.stock}` : ""}{row.nextFeePence != null ? `. Marketplace commission ${gbp(row.nextFeePence)} if this is the only card in the basket.` : ""} {row.error || (row.ok ? "Ready." : "")}</p>
         ))}
-        <p>The marketplace commission is 3.5% of the card price, capped at £150, for a basket that contains only that card. It is not a Stripe card-processing fee, not postage, and not your profit. Postage and Stripe’s card fee are charged later, on the real order. A sale that lands while you edit stock is kept.</p>
+        <p><CommissionNotice kind="seller" /> It is not a Stripe card-processing fee, not postage, and not your profit. Postage and Stripe’s card fee are charged later, on the real order. A sale that lands while you edit stock is kept. Read the <a href="/fees">fees</a>.</p>
       </section>
 
       <section className="account-panel">

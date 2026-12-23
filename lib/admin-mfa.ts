@@ -12,6 +12,7 @@ export const SENSITIVE_ACTIONS = [
   "refund-approve",
   "payout-release",
   "finance-settings",
+  "commission-settings",
   "admin-permissions",
   "admin-mfa-enforce"
 ] as const;

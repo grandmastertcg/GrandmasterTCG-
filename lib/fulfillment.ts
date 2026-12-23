@@ -1,5 +1,6 @@
 import { linkedAfterRestore, linkedAfterSale } from "@/lib/collection";
-import { DELIVERY_PAYOUT_DAYS, PAYOUT_REVIEW_PENCE, commissionOnBasket, splitCommission } from "@/lib/commission";
+import { DELIVERY_PAYOUT_DAYS, PAYOUT_REVIEW_PENCE, activeRates, splitCommission, type CommissionSchedule } from "@/lib/commission";
+import { applyOrderCommission } from "@/lib/commission-store";
 import { ensureSellerBankDebit, sellerOwedPence, sellerPayoutsReady, setSellerOwedPence } from "@/lib/seller-payout";
 import { chargebackRepaidKey, disputeFeeDebtKey, payoutDeductionKey, reversalDebtKey, sellerDebtBalance } from "@/lib/seller-debt";
 import { commitSellerDebt } from "@/lib/seller-debt-store";
@@ -67,6 +68,7 @@ type ProductRow = {
   stock: number;
   seller_id: string | null;
   seller_name: string | null;
+  seller_business?: boolean;
   postage_size?: string | null;
   bundle_size?: number | null;
   condition?: string | null;
@@ -85,6 +87,7 @@ export async function createPendingOrder(input: {
   items: CheckoutItem[];
   commissionPence: number;
   totalPence: number;
+  schedule?: CommissionSchedule;
 }) {
   const db = supabaseAdmin();
   const existing = await db.from("orders").select("id").eq("stripe_session_id", input.sessionId).maybeSingle();
@@ -102,7 +105,9 @@ export async function createPendingOrder(input: {
       unit_price_pence: product.price_pence,
       seller_id: product.seller_id,
       seller_name: product.seller_name || "GrandmasterTCG",
+      seller_business: product.seller_business === true,
       commission_pence: 0,
+      commission_rate_bps: 350,
       sale_catalogue_id: product.catalogue_id ?? null,
       sale_condition: facts.condition,
       sale_language: facts.language,
@@ -110,35 +115,47 @@ export async function createPendingOrder(input: {
       lineTotal: product.price_pence * item.quantity
     };
   });
-  const basketFee = commissionOnBasket(lines.reduce((sum, line) => sum + line.lineTotal, 0));
-  splitCommission(basketFee, lines.map((line) => line.lineTotal)).forEach((share, index) => {
-    lines[index].commission_pence = share;
-  });
+  const charged = await applyOrderCommission(lines, input.schedule);
+  const basketFee = charged.commissionPence;
+  if (input.schedule && basketFee !== input.commissionPence) throw new Error("The commission changed before this order could be saved.");
+  const rates = activeRates(charged.schedule);
 
-  const { data: order, error } = await db.from("orders").insert({
+  const orderInsert = {
     stripe_session_id: input.sessionId,
     customer_email: input.email,
     total_pence: input.totalPence,
     commission_pence: basketFee,
+    commission_private_bps: rates.privateBps,
+    commission_business_bps: rates.businessBps,
     status: "pending",
     buyer_id: input.buyerId
-  }).select("id").single();
-  if (error || !order) throw new Error(error?.message || "Order could not be saved.");
+  };
+  let created = await db.from("orders").insert(orderInsert).select("id").single();
+  if (created.error && /commission_private_bps|commission_business_bps/.test(created.error.message)) {
+    const { commission_private_bps: _privateRate, commission_business_bps: _businessRate, ...legacy } = orderInsert;
+    created = await db.from("orders").insert(legacy).select("id").single();
+  }
+  const order = created.data;
+  if (created.error || !order) throw new Error(created.error?.message || "Order could not be saved.");
   for (const line of lines) line.order_id = order.id;
 
-  const itemRows = lines.map(({ lineTotal: _lineTotal, ...row }) => row);
+  const itemRows = lines.map(({ lineTotal: _lineTotal, seller_business: _business, ...row }) => row);
   let itemError = (await db.from("order_items").insert(itemRows)).error;
+  if (itemError && /commission_rate_bps/.test(itemError.message)) {
+    itemError = (await db.from("order_items").insert(itemRows.map(({ commission_rate_bps: _rate, ...row }) => row))).error;
+  }
   if (itemError && /sale_catalogue_id|sale_condition|sale_language|sale_grade/.test(itemError.message)) {
-    itemError = (await db.from("order_items").insert(itemRows.map(({ sale_catalogue_id: _catalogue, sale_condition: _condition, sale_language: _language, sale_grade: _grade, ...row }) => row))).error;
+    itemError = (await db.from("order_items").insert(itemRows.map(({ sale_catalogue_id: _catalogue, sale_condition: _condition, sale_language: _language, sale_grade: _grade, commission_rate_bps: _rate, ...row }) => row))).error;
   }
   if (itemError) throw new Error(itemError.message);
 
-  const groups = new Map<string, { sellerId: string | null; sellerName: string; proceeds: number; commission: number }>();
+  const groups = new Map<string, { sellerId: string | null; sellerName: string; proceeds: number; commission: number; rateBps: number }>();
   for (const line of lines) {
     const key = sellerKey(line.seller_id);
-    const current = groups.get(key) ?? { sellerId: line.seller_id, sellerName: line.seller_name, proceeds: 0, commission: 0 };
+    const current = groups.get(key) ?? { sellerId: line.seller_id, sellerName: line.seller_name, proceeds: 0, commission: 0, rateBps: line.commission_rate_bps };
     current.proceeds += line.lineTotal - line.commission_pence;
     current.commission += line.commission_pence;
+    current.rateBps = line.commission_rate_bps;
     groups.set(key, current);
   }
   for (const [key, group] of groups) {
@@ -164,9 +181,13 @@ export async function createPendingOrder(input: {
     seller_id: group.sellerId,
     seller_name: group.sellerName,
     proceeds_pence: group.proceeds,
-    commission_pence: group.commission
+    commission_pence: group.commission,
+    commission_rate_bps: group.rateBps
   }));
-  const { error: shipmentError } = await db.from("shipments").insert(shipments);
+  let shipmentError = (await db.from("shipments").insert(shipments)).error;
+  if (shipmentError && /commission_rate_bps/.test(shipmentError.message)) {
+    shipmentError = (await db.from("shipments").insert(shipments.map(({ commission_rate_bps: _rate, ...row }) => row))).error;
+  }
   if (shipmentError) throw new Error(shipmentError.message);
   return order.id;
 }

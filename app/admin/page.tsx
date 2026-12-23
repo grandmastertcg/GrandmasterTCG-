@@ -8,6 +8,7 @@ import { supabase } from "../../lib/supabase-browser";
 import { gbp } from "@/lib/catalog";
 import { DELIVERY_PAYOUT_DAYS } from "@/lib/commission";
 import { PLANNING_RESERVE_PENCE } from "@/lib/finance-report";
+import { CommissionAdmin } from "@/components/commission-admin";
 
 type RefundRequest = {
   id: string;
@@ -168,7 +169,7 @@ export default function AdminPage() {
     return proof;
   }
 
-  async function actionProof(action: "finance-settings" | "refund-approve" | "payout-release") {
+  async function actionProof(action: "finance-settings" | "commission-settings" | "refund-approve" | "payout-release") {
     if (!fresh) return null;
     const proof = await freshAuth(action, authCode);
     if ("error" in proof) throw new Error(proof.error);
@@ -354,6 +355,10 @@ export default function AdminPage() {
       minimumText={minimumText}
       riskLines={riskLines}
       riskReviews={riskReviews}
+      token={token}
+      fresh={fresh}
+      onCommissionProof={() => actionProof("commission-settings")}
+      commissionHeaders={guardedHeaders}
       onSaveMinimum={async (enabled, minimumPence) => {
         let proof: { token: string; grantId: string; nonce: string } | null = null;
         try { proof = await actionProof("finance-settings"); } catch (reason) { setError(reason instanceof Error ? reason.message : "Enter a new authenticator code."); return; }
@@ -475,6 +480,10 @@ function TransactionsScreen({
   minimumText,
   riskLines,
   riskReviews,
+  token,
+  fresh,
+  onCommissionProof,
+  commissionHeaders,
   onSaveMinimum,
   onDecideRisk,
   onSaveRisk,
@@ -508,6 +517,10 @@ function TransactionsScreen({
   minimumText: string;
   riskLines: string[];
   riskReviews: { id: number; summary: string; cardPence: number }[];
+  token: string;
+  fresh: boolean;
+  onCommissionProof: () => Promise<{ token: string; grantId: string; nonce: string } | null>;
+  commissionHeaders: (sessionToken: string, proof: { token: string; grantId: string; nonce: string } | null, nonce?: string) => Record<string, string>;
   onSaveMinimum: (enabled: boolean, minimumPence: number) => Promise<void>;
   onDecideRisk: (id: number, decision: "approve" | "decline") => Promise<void>;
   onSaveRisk: (enabled: boolean, budgetPounds: number, sellerId: string, approved: boolean) => Promise<void>;
@@ -553,7 +566,7 @@ function TransactionsScreen({
       <section className="desk-stats">
         <div><span>Payments</span><strong>{transactions.length}</strong></div>
         <div><span>Paid</span><strong>{gbp(total)}</strong></div>
-        <div><span>Your 3.5% fee</span><strong>{gbp(commission)}</strong></div>
+        <div><span>Commission</span><strong>{gbp(commission)}</strong></div>
       </section>
 
       <section className="desk-table">
@@ -577,6 +590,13 @@ function TransactionsScreen({
           </article>
         )}
       </section>
+
+      <CommissionAdmin
+        token={token}
+        fresh={fresh}
+        onProof={onCommissionProof}
+        headers={commissionHeaders}
+      />
 
       <section className="desk-table">
         <h2>Direct charges, not enabled</h2>

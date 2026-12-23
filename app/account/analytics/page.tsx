@@ -85,7 +85,7 @@ export default function AnalyticsPage() {
             URL.revokeObjectURL(url);
           }}>Download report</button>
         </form>
-        <p>Completed payouts are money already released or transferred. Pending payouts are still waiting. These figures are not profit: the cost of the cards and your other expenses are not recorded.</p>
+        <p>Completed payouts are money already released or transferred. Pending payouts are still waiting. These figures are not profit: the cost of the cards and your other expenses are not recorded. Marketplace commission is the amount saved on each sale. A later rate change does not rewrite an existing order. Postage and Stripe processing fees stay separate.</p>
         {summary.orders === 0 ? <p>No sales in this period.</p> : null}
         <div className="inventory-stats">
           <p>Gross card sales <strong>{gbp(summary.grossCardPence)}</strong></p>
