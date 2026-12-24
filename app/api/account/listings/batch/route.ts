@@ -5,6 +5,7 @@ import { enforceRateLimit } from "@/lib/rate-limit";
 import { sellerName, userFromRequest } from "@/lib/require-user";
 import { sellingBlockedResult } from "@/lib/seller-controls";
 import { SELLER_READY_MESSAGE, sellerPayoutsReady, sellerStillOwes } from "@/lib/seller-payout";
+import { listingTypeAllowed } from "@/lib/seller-classification-store";
 
 export async function POST(request: NextRequest) {
   try {
@@ -22,6 +23,8 @@ export async function POST(request: NextRequest) {
     const file = form.get("file");
     const selling = form.get("seller_business") === "business" ? "business" : form.get("seller_business") === "private" ? "private" : "";
     if (!selling) return NextResponse.json({ error: "Say whether you are a private seller or a business." }, { status: 400 });
+    const classificationGate = await listingTypeAllowed(user.id, selling === "business");
+    if (!classificationGate.ok) return NextResponse.json({ error: classificationGate.error }, { status: 400 });
     if (!(file instanceof File)) return NextResponse.json({ error: "Choose the CSV file from Card Uploader or the other shop." }, { status: 400 });
     if (file.size > 2_000_000) return NextResponse.json({ error: "That file is too large. Split it into smaller CSV files." }, { status: 400 });
     if (!/\.csv$|\.txt$/i.test(file.name)) return NextResponse.json({ error: "Save the batch as a CSV file." }, { status: 400 });

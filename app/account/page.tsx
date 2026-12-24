@@ -69,6 +69,7 @@ export default function AccountPage() {
   const [token, setToken] = useState("");
   const [commissionRateBps, setCommissionRateBps] = useState(350);
   const [sellerClassification, setSellerClassification] = useState("");
+  const [sellerKind, setSellerKind] = useState("");
   const [classificationConflict, setClassificationConflict] = useState(false);
   const [discountApproved, setDiscountApproved] = useState(false);
   const [label, setLabel] = useState("");
@@ -161,6 +162,11 @@ export default function AccountPage() {
         const body = await response.json();
         if (response.ok && Number.isInteger(body.rateBps)) setCommissionRateBps(body.rateBps);
         if (response.ok && typeof body.sellerLabel === "string") setSellerClassification(body.sellerLabel);
+        if (response.ok && (body.sellerKind === "private" || body.sellerKind === "business")) {
+          setSellerKind(body.sellerKind);
+          setForm((current) => current.seller_business ? current : { ...current, seller_business: body.sellerKind });
+          setBatchSelling((current) => current || body.sellerKind);
+        }
         if (response.ok) setClassificationConflict(body.classificationConflict === true);
         if (response.ok) setDiscountApproved(body.discountApproved === true);
       }).catch(() => undefined);
@@ -991,7 +997,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
             <article className="my-listing" key={listing.id}>
               <div>
                 <strong>{listing.name}</strong>
-                <span>{listing.game}{languagesFor(listing.game).length > 1 ? ` · ${cardLanguage(listing.game, listing.language) ?? "Language not recorded"}` : ""} · {conditionLabel(listing.condition)}{(listing.bundle_size ?? 1) > 1 ? ` · bundle of ${listing.bundle_size} cards` : ""}{listing.sku ? ` · SKU ${listing.sku}` : ""} · {listing.seller_business ? "Business seller" : "Private seller"} · {!listing.active ? "Removed" : listing.paused ? "Paused" : listing.stock > 0 ? `${listing.stock} in stock` : "Out of stock"} · you receive {gbp(listing.price_pence - commissionAtRate(listing.price_pence, commissionRateBps))} when this is the only card in the basket</span>
+                <span>{listing.game}{languagesFor(listing.game).length > 1 ? ` · ${cardLanguage(listing.game, listing.language) ?? "Language not recorded"}` : ""} · {conditionLabel(listing.condition)}{(listing.bundle_size ?? 1) > 1 ? ` · bundle of ${listing.bundle_size} cards` : ""}{listing.sku ? ` · SKU ${listing.sku}` : ""} · {sellerClassification || (listing.seller_business ? "Business seller" : "Private seller")}{classificationConflict && ((sellerKind === "business") !== Boolean(listing.seller_business)) ? " · listing type differs" : ""} · {!listing.active ? "Removed" : listing.paused ? "Paused" : listing.stock > 0 ? `${listing.stock} in stock` : "Out of stock"} · you receive {gbp(listing.price_pence - commissionAtRate(listing.price_pence, commissionRateBps))} when this is the only card in the basket</span>
               </div>
               <div>
                 <b>{gbp(listing.price_pence)}</b>

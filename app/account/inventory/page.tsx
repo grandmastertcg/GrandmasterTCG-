@@ -276,7 +276,12 @@ export default function InventoryPage() {
       return;
     }
     setShop({ ...shop, path: body.path });
-    setMessage("Shop profile saved.");
+    if (body.classification?.label) {
+      const discount = body.classification.discountApproved === true ? "A discounted business commission is approved for this shop." : "A discounted business commission is not approved for this shop.";
+      const conflict = body.classification.conflict === true ? " One or more listings use a different seller type from this shop classification. Those listings were not changed. Public pages use the shop classification." : "";
+      setClassificationNote(`This shop is classified as ${String(body.classification.label).toLowerCase()}. ${discount} Discount approval does not change the legal classification.${conflict}`);
+    }
+    setMessage(body.classification?.conflict ? "Shop profile saved. Existing listings that disagree were left unchanged for administrator review." : "Shop profile saved.");
   }
 
   async function toggleVacation() {

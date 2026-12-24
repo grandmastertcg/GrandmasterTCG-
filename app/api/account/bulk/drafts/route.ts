@@ -8,6 +8,7 @@ import { sellingBlockedResult } from "@/lib/seller-controls";
 import { SELLER_READY_MESSAGE, sellerPayoutsReady, sellerStillOwes } from "@/lib/seller-payout";
 import { SEALED_TRADING_CLOSED_MESSAGE, sealedPurchaseBlocked } from "@/lib/sealed";
 import { supabaseAdmin } from "@/lib/supabase";
+import { listingTypeAllowed } from "@/lib/seller-classification-store";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +36,8 @@ export async function POST(request: NextRequest) {
   const id = String(body?.id ?? "");
   const selling = body?.sellerBusiness === "business" ? "business" : body?.sellerBusiness === "private" ? "private" : "";
   if (!selling) return bulkJson({ error: "Say whether you are a private seller or a business." }, 400);
+  const classificationGate = await listingTypeAllowed(user.id, selling === "business");
+  if (!classificationGate.ok) return bulkJson({ error: classificationGate.error }, 400);
   const draft = await supabaseAdmin().from("listing_drafts").select("*").eq("id", id).eq("owner_id", user.id).maybeSingle();
   if (draft.error) return bulkFailure(draft.error.message);
   if (!draft.data) return bulkJson({ error: "That draft is not on this account." }, 404);

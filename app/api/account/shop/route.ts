@@ -88,7 +88,18 @@ export async function PATCH(request: NextRequest) {
     ? await db.from("seller_profiles").update(row).eq("seller_id", user.id).select("slug").maybeSingle()
     : await db.from("seller_profiles").insert({ ...row, vacation: false }).select("slug").maybeSingle();
   if (saved.error || !saved.data) return NextResponse.json({ error: "The shop profile could not be saved." }, { status: 500 });
-  return NextResponse.json({ ok: true, path: sellerPath(saved.data.slug) });
+  const classification = await loadSellerClassification(user.id);
+  const approved = await readDiscountApprovals([user.id]);
+  return NextResponse.json({
+    ok: true,
+    path: sellerPath(saved.data.slug),
+    classification: {
+      kind: classification.kind,
+      label: sellerKindLabel(classification.kind, "seller"),
+      conflict: classification.conflict,
+      discountApproved: approved.has(user.id)
+    }
+  });
 }
 
 async function unusedSlug(name: string) {

@@ -61,6 +61,22 @@ export function checkoutSellerBusiness(kind: SellerKind | null | undefined) {
   return kind === "business";
 }
 
+export const LISTING_CLASSIFICATION_CONFLICT = "This listing must use the same seller type as the shop.";
+
+/** A confirmed private or business shop cannot take a new listing of the other type. Unresolved shops can still choose. */
+export function listingMatchesShop(kind: SellerKind, listingBusiness: boolean) {
+  if (kind === "business") return listingBusiness === true;
+  if (kind === "private") return listingBusiness === false;
+  return true;
+}
+
+export function supportSellerType(kind: SellerKind, source: "profile" | "listings" | "none") {
+  if (source === "none") return "No shop profile" as const;
+  if (kind === "business") return "Business" as const;
+  if (kind === "private") return "Private seller" as const;
+  return "Seller type not confirmed" as const;
+}
+
 export function classifySeller(input: SellerClassificationInput): SellerClassification {
   const listingFlags = input.listingFlags.map((flag) => flag === true);
   const fromListings = listingKind(listingFlags);

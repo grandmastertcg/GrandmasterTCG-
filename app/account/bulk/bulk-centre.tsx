@@ -64,6 +64,16 @@ export default function BulkCentre({ token }: { token: string }) {
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
+  useEffect(() => {
+    if (!token) return;
+    fetch("/api/account/commission", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" }).then(async (response) => {
+      const body = await response.json();
+      if (response.ok && (body.sellerKind === "private" || body.sellerKind === "business")) {
+        setSelling((current) => current || body.sellerKind);
+      }
+    }).catch(() => undefined);
+  }, [token]);
+
   function openTab(next: BulkTab) {
     setTab(next);
     const url = next === "import" ? "/account/bulk" : `/account/bulk?tab=${next}`;

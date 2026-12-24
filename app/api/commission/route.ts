@@ -3,6 +3,7 @@ import { publishedRates, commissionHeadline, commissionSummary } from "@/lib/com
 import { applyOrderCommission, readCommissionSchedule } from "@/lib/commission-store";
 import { formatRate } from "@/lib/commission";
 import { supabaseAdmin } from "@/lib/supabase";
+import { overlayCheckoutClassification } from "@/lib/seller-classification-store";
 
 export async function GET() {
   const schedule = await readCommissionSchedule();
@@ -36,7 +37,8 @@ export async function POST(request: NextRequest) {
   const ids = [...quantities.keys()];
   const loaded = await supabaseAdmin().from("products").select("id,price_pence,seller_id,seller_business,active").in("id", ids);
   if (loaded.error || !loaded.data) return NextResponse.json({ error: "The basket commission could not be read." }, { status: 400 });
-  const lines = loaded.data.map((product) => ({
+  const classified = await overlayCheckoutClassification(loaded.data);
+  const lines = classified.map((product) => ({
     seller_id: product.seller_id,
     seller_business: product.seller_business === true,
     lineTotal: product.price_pence * (quantities.get(product.id) ?? 0),

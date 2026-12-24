@@ -1,5 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabase";
-import { checkoutSellerBusiness, classifySeller, type SellerClassification, type SellerIdentity } from "@/lib/seller-classification";
+import { LISTING_CLASSIFICATION_CONFLICT, checkoutSellerBusiness, classifySeller, listingMatchesShop, type SellerClassification, type SellerIdentity } from "@/lib/seller-classification";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -64,6 +64,51 @@ export async function loadSellerClassification(sellerId: string | null | undefin
   if (!sellerId) return classifySeller({ profileBusiness: null, listingFlags: [] });
   const found = await loadSellerClassifications([sellerId]);
   return found.get(sellerId) ?? classifySeller({ profileBusiness: null, listingFlags: [] });
+}
+
+export async function listingTypeAllowed(sellerId: string, listingBusiness: boolean) {
+  const classification = await loadSellerClassification(sellerId);
+  if (!listingMatchesShop(classification.kind, listingBusiness)) {
+    return { ok: false as const, classification, error: LISTING_CLASSIFICATION_CONFLICT };
+  }
+  return { ok: true as const, classification };
+}
+
+export async function listingUpdateAllowed(sellerId: string, currentBusiness: boolean, requestedBusiness: boolean | undefined) {
+  if (requestedBusiness === undefined || requestedBusiness === currentBusiness) {
+    return { ok: true as const, classification: await loadSellerClassification(sellerId) };
+  }
+  return listingTypeAllowed(sellerId, requestedBusiness);
+}
+
+export async function listClassificationConflicts() {
+  const db = supabaseAdmin();
+  const profiles = await db.from("seller_profiles").select("seller_id,seller_business").limit(5000);
+  const listings = await db.from("products").select("seller_id,seller_business").eq("active", true).limit(5000);
+  const ids = new Set<string>();
+  if (!profiles.error) {
+    for (const row of profiles.data ?? []) if (row.seller_id) ids.add(row.seller_id);
+  }
+  if (!listings.error) {
+    for (const row of listings.data ?? []) if (row.seller_id) ids.add(row.seller_id);
+  }
+  const classified = await loadSellerClassifications([...ids]);
+  const listingCount = new Map<string, number>();
+  if (!listings.error) {
+    for (const row of listings.data ?? []) {
+      if (!row.seller_id) continue;
+      listingCount.set(row.seller_id, (listingCount.get(row.seller_id) ?? 0) + 1);
+    }
+  }
+  return [...classified.entries()]
+    .filter(([, classification]) => classification.conflict)
+    .map(([sellerId, classification]) => ({
+      sellerId,
+      kind: classification.kind,
+      source: classification.source,
+      conflict: true as const,
+      listingCount: listingCount.get(sellerId) ?? 0
+    }));
 }
 
 export async function overlayCheckoutClassification<T extends { seller_id?: string | null; seller_business?: boolean | null }>(rows: T[]) {

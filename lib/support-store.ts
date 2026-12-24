@@ -13,6 +13,8 @@ import { enforceRateLimit } from "@/lib/rate-limit";
 import { stripeAuthHeaders, stripeClient } from "@/lib/stripe";
 import { STRIPE_V2_VERSION } from "@/lib/connect-account";
 import { supabaseAdmin } from "@/lib/supabase";
+import { loadSellerClassification } from "@/lib/seller-classification-store";
+import { supportSellerType } from "@/lib/seller-classification";
 
 const HISTORY_LIMIT = 1000;
 const LIST_LIMIT = 20;
@@ -199,6 +201,7 @@ export async function loadSupportRecord(adminId: string, userId: string) {
     ? restriction.data.restricted_until
     : null;
   const stripe = await readStripe(payout.error ? null : payout.data?.stripe_account_id ?? null);
+  const classification = await loadSellerClassification(userId);
   const record = assembleSupportRecord({
     account: {
       userId: account.user_id,
@@ -209,7 +212,8 @@ export async function loadSupportRecord(adminId: string, userId: string) {
       displayName: shop?.display_name || account.display_name || "Seller"
     },
     seller: {
-      type: shop ? shop.seller_business ? "Business" : "Private seller" : "No shop profile",
+      type: supportSellerType(classification.kind, classification.source),
+      classificationConflict: classification.conflict,
       vacation: shop?.vacation === true,
       addressOnFile: Boolean(shop && "business_address" in shop && shop.business_address && String(shop.business_address).trim()),
       profileSince: shop?.created_at ?? null,

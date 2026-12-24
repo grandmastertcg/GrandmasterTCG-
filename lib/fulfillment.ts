@@ -15,6 +15,8 @@ import { reversalBooks, type ReversalRefund } from "@/lib/exposure";
 import { chargebackNote, debtDeduction, firstPaidAt, liveTransferId, parcelRefundPence, payoutAlreadyRecorded, postingDeadlineDue, postingStart, preservedLedger, refundIdempotencyKey, reinstateIdempotencyKey, reversalAlreadyRecorded, reversalIdempotencyKey, reversalResult, sellerDebtMarker, stripePaidAt, transferAlreadyRecorded, transferIdempotencyKey, withLedgerTag } from "@/lib/payment-guards";
 import { connectedBalanceAccepted, readingLivemode, stripeBalanceMode, stripeClient } from "@/lib/stripe";
 import { offerStorageMissing } from "@/lib/offers";
+import { loadSellerClassifications } from "@/lib/seller-classification-store";
+import { checkoutSellerBusiness } from "@/lib/seller-classification";
 
 export function sellerKey(sellerId: string | null | undefined) {
   return sellerId || "shop";
@@ -94,10 +96,12 @@ export async function createPendingOrder(input: {
   const existing = await db.from("orders").select("id").eq("stripe_session_id", input.sessionId).maybeSingle();
   if (existing.data?.id) return existing.data.id;
 
+  const classified = await loadSellerClassifications(input.products.map((product) => product.seller_id));
   const lines = input.items.map((item) => {
     const product = input.products.find((row) => row.id === item.product_id);
     if (!product) throw new Error("A card in this basket no longer exists.");
     const facts = saleFacts(product);
+    const classification = product.seller_id ? classified.get(product.seller_id) : undefined;
     return {
       order_id: "",
       product_id: product.id,
@@ -106,7 +110,8 @@ export async function createPendingOrder(input: {
       unit_price_pence: product.price_pence,
       seller_id: product.seller_id,
       seller_name: product.seller_name || "GrandmasterTCG",
-      seller_business: product.seller_business === true,
+      seller_business: classification ? checkoutSellerBusiness(classification.kind) : product.seller_id ? product.seller_business === true : true,
+      seller_kind: classification?.kind ?? (product.seller_id ? (product.seller_business === true ? "business" : "private") : "business"),
       commission_pence: 0,
       commission_rate_bps: 350,
       sale_catalogue_id: product.catalogue_id ?? null,
@@ -140,13 +145,16 @@ export async function createPendingOrder(input: {
   if (created.error || !order) throw new Error(created.error?.message || "Order could not be saved.");
   for (const line of lines) line.order_id = order.id;
 
-  const itemRows = lines.map(({ lineTotal: _lineTotal, seller_business: _business, ...row }) => row);
+  const itemRows = lines.map(({ lineTotal: _lineTotal, ...row }) => row);
   let itemError = (await db.from("order_items").insert(itemRows)).error;
+  if (itemError && /seller_kind|seller_business/.test(itemError.message)) {
+    itemError = (await db.from("order_items").insert(itemRows.map(({ seller_kind: _kind, seller_business: _business, ...row }) => row))).error;
+  }
   if (itemError && /commission_rate_bps/.test(itemError.message)) {
-    itemError = (await db.from("order_items").insert(itemRows.map(({ commission_rate_bps: _rate, ...row }) => row))).error;
+    itemError = (await db.from("order_items").insert(itemRows.map(({ seller_kind: _kind, seller_business: _business, commission_rate_bps: _rate, ...row }) => row))).error;
   }
   if (itemError && /sale_catalogue_id|sale_condition|sale_language|sale_grade/.test(itemError.message)) {
-    itemError = (await db.from("order_items").insert(itemRows.map(({ sale_catalogue_id: _catalogue, sale_condition: _condition, sale_language: _language, sale_grade: _grade, commission_rate_bps: _rate, ...row }) => row))).error;
+    itemError = (await db.from("order_items").insert(itemRows.map(({ seller_kind: _kind, seller_business: _business, sale_catalogue_id: _catalogue, sale_condition: _condition, sale_language: _language, sale_grade: _grade, commission_rate_bps: _rate, ...row }) => row))).error;
   }
   if (itemError) throw new Error(itemError.message);
 

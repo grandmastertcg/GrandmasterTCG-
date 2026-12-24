@@ -11,6 +11,8 @@ import { GRADERS, GRADES, gradeLabel } from "@/lib/grades";
 import { ownCardPhoto } from "@/lib/photos";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { bundleSize } from "@/lib/shipping";
+import { listingTypeAllowed, loadSellerClassification } from "@/lib/seller-classification-store";
+import { sellerKindLabel } from "@/lib/seller-classification";
 
 const columns = "id,name,game,set_name,card_number,rarity,condition,grader,price_pence,stock,image_url,active,seller_business,language,postage_size,bundle_size,created_at";
 const identity = "business_legal_name,business_address,business_contact";
@@ -45,7 +47,15 @@ export async function GET(request: NextRequest) {
       if (!listing || typeof listing !== "object" || !("condition" in listing)) return [];
       return [{ ...listing, condition: conditionLabel(String(listing.condition)) }];
     });
-    return NextResponse.json({ listings });
+    const classification = await loadSellerClassification(user.id);
+    return NextResponse.json({
+      listings,
+      classification: {
+        kind: classification.kind,
+        label: sellerKindLabel(classification.kind, "seller"),
+        conflict: classification.conflict
+      }
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Listings could not be loaded.";
     return NextResponse.json({ error: message }, { status: 500 });
@@ -161,6 +171,8 @@ export async function POST(request: NextRequest) {
     if (!selling) {
       return NextResponse.json({ error: "Say whether you are a private seller or a business." }, { status: 400 });
     }
+    const classificationGate = await listingTypeAllowed(user.id, selling === "business");
+    if (!classificationGate.ok) return NextResponse.json({ error: classificationGate.error }, { status: 400 });
     const legalName = String(body.business_legal_name ?? "").trim();
     const businessAddress = String(body.business_address ?? "").trim();
     const businessContact = String(body.business_contact ?? "").trim();

@@ -125,6 +125,12 @@ export default function SellerSealedPage() {
         return;
       }
       setToken(data.session.access_token);
+      fetch("/api/account/commission", { headers: { Authorization: `Bearer ${data.session.access_token}` }, cache: "no-store" }).then(async (response) => {
+        const body = await response.json();
+        if (response.ok && (body.sellerKind === "private" || body.sellerKind === "business")) {
+          setListing((current) => ({ ...current, sellerBusiness: body.sellerKind }));
+        }
+      }).catch(() => undefined);
       load(data.session.access_token).catch(() => {
         setMessage("Sealed products could not be loaded.");
         setMessageKind("bad");

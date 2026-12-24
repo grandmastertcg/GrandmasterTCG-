@@ -138,7 +138,7 @@ export async function saveBatchListings(cards: BatchCard[], owner: Owner, option
       fresh.push(card);
       continue;
     }
-    const { sku: _sku, ...changes } = rowFor(card, owner);
+    const { sku: _sku, seller_business: _business, business_legal_name: _name, business_address: _address, business_contact: _contact, ...changes } = rowFor(card, owner);
     const { error } = await db.from("products").update(changes).eq("id", id);
     if (error) return { saved: updated, updated, error: "A card with this SKU could not be updated." };
     updated += 1;

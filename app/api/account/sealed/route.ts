@@ -11,6 +11,7 @@ import { sellingBlockedResult } from "@/lib/seller-controls";
 import { SELLER_READY_MESSAGE, sellerPayoutsReady, sellerStillOwes } from "@/lib/seller-payout";
 import { acceptedSellerPack, parcelQuote, type PackedItem } from "@/lib/shipping";
 import { supabaseAdmin } from "@/lib/supabase";
+import { listingTypeAllowed } from "@/lib/seller-classification-store";
 
 export const dynamic = "force-dynamic";
 
@@ -150,6 +151,8 @@ async function createListing(request: NextRequest, sellerId: string, name: strin
   if (!imageUrl || !ownCardPhoto(imageUrl)) return NextResponse.json({ error: "Add a photograph of this sealed package." }, { status: 400 });
   const selling = body.seller_business === "business" ? "business" : body.seller_business === "private" ? "private" : "";
   if (!selling) return NextResponse.json({ error: "Say whether you are a private seller or a business." }, { status: 400 });
+  const classificationGate = await listingTypeAllowed(sellerId, selling === "business");
+  if (!classificationGate.ok) return NextResponse.json({ error: classificationGate.error }, { status: 400 });
   const legalName = String(body.business_legal_name ?? "").trim();
   const businessAddress = String(body.business_address ?? "").trim();
   const businessContact = String(body.business_contact ?? "").trim();

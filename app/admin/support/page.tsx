@@ -9,7 +9,7 @@ type Match = { userId: string; email: string; displayName: string };
 type Sale = { createdAt: string; proceedsPence: number; released: boolean; tracked: boolean; refunded: boolean; payoutError: string };
 type RecordView = {
   account: { userId: string; email: string; registeredAt: string | null; emailVerified: boolean; emailVerifiedAt: string | null; lastSignInAt: string | null; displayName: string; loginNote: string };
-  seller: { type: string; vacation: boolean; addressOnFile: boolean; profileSince: string | null; selling: string; reason: string; messagingUntil: string | null };
+  seller: { type: string; classificationConflict?: boolean; vacation: boolean; addressOnFile: boolean; profileSince: string | null; selling: string; reason: string; messagingUntil: string | null };
   listingReasons: string[];
   payoutReasons: string[];
   stripe: { linked: boolean; account: string; payoutsEnabled: boolean | null; detailsSubmitted: boolean | null; transfers: string; due: string[]; disabledReason: string; unread: string };
@@ -220,6 +220,7 @@ function SupportRecord({
       <p>{record.account.loginNote}</p>
       <h2>Seller</h2>
       <p>{record.seller.type}</p>
+      {record.seller.classificationConflict ? <p>This shop has listings that disagree with the saved classification. Those records stay unchanged until an administrator reviews them.</p> : null}
       <p>Selling status {record.seller.selling}. A payout that the existing rules already allow is still sent.</p>
       <p>{record.seller.vacation ? "The shop is on vacation." : "The shop is not on vacation."}</p>
       <p>{record.seller.addressOnFile ? "A business address is on file." : "No business address is on file."}</p>

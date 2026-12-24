@@ -276,7 +276,8 @@ export type SupportFacts = {
     displayName: string;
   };
   seller: {
-    type: "Private seller" | "Business" | "No shop profile";
+    type: "Private seller" | "Business" | "No shop profile" | "Seller type not confirmed";
+    classificationConflict?: boolean;
     vacation: boolean;
     addressOnFile: boolean;
     profileSince: string | null;
@@ -313,6 +314,7 @@ export function assembleSupportRecord(facts: SupportFacts) {
     },
     seller: {
       type: facts.seller.type,
+      classificationConflict: facts.seller.classificationConflict === true,
       vacation: facts.seller.vacation,
       addressOnFile: facts.seller.addressOnFile,
       profileSince: facts.seller.profileSince,

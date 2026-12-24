@@ -9,6 +9,7 @@ import { MAX_CARD_MESSAGE, MAX_CARD_PENCE } from "@/lib/commission";
 import { listingLimitMessage } from "@/lib/risk-store";
 import { preservedRarity } from "@/lib/rarities";
 import { enforceRateLimit } from "@/lib/rate-limit";
+import { listingUpdateAllowed } from "@/lib/seller-classification-store";
 
 function pricePence(price: string) {
   if (!/^\d{1,7}(\.\d{1,2})?$/.test(price)) return null;
@@ -37,12 +38,12 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
     if (sellerLimit) return NextResponse.json({ error: sellerLimit }, { status: 400 });
 
     const db = supabaseAdmin();
-    const loaded = await db.from("products").select("id,active,condition,grader,stock,game").eq("id", id).eq("seller_id", user.id).maybeSingle();
+    const loaded = await db.from("products").select("id,active,condition,grader,stock,game,seller_business").eq("id", id).eq("seller_id", user.id).maybeSingle();
     let existing = loaded.data;
-    if (loaded.error && /grader/.test(loaded.error.message)) {
+    if (loaded.error && /grader|seller_business/.test(loaded.error.message)) {
       const fallback = await db.from("products").select("id,active,condition,stock").eq("id", id).eq("seller_id", user.id).maybeSingle();
       if (fallback.error) throw fallback.error;
-      existing = fallback.data ? { ...fallback.data, grader: null, game: "" } : null;
+      existing = fallback.data ? { ...fallback.data, grader: null, game: "", seller_business: false } : null;
     } else if (loaded.error) {
       throw loaded.error;
     }
@@ -60,7 +61,10 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
     const businessAddress = String(body.business_address ?? "").trim();
     const businessContact = String(body.business_contact ?? "").trim();
     if (body.seller_business === "business" || body.seller_business === "private") {
-      update.seller_business = body.seller_business === "business";
+      const requested = body.seller_business === "business";
+      const allowed = await listingUpdateAllowed(user.id, existing.seller_business === true, requested);
+      if (!allowed.ok) return NextResponse.json({ error: allowed.error }, { status: 400 });
+      update.seller_business = requested;
     }
     if (update.seller_business === true) {
       if (legalName.length < 2 || businessAddress.length < 8 || !businessContact.includes("@")) {

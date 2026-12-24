@@ -9,6 +9,7 @@ import { gbp } from "@/lib/catalog";
 import { DELIVERY_PAYOUT_DAYS } from "@/lib/commission";
 import { PLANNING_RESERVE_PENCE } from "@/lib/finance-report";
 import { CommissionAdmin } from "@/components/commission-admin";
+import { ClassificationAdmin } from "@/components/classification-admin";
 
 type RefundRequest = {
   id: string;
@@ -597,6 +598,8 @@ function TransactionsScreen({
         onProof={onCommissionProof}
         headers={commissionHeaders}
       />
+
+      <ClassificationAdmin token={token} />
 
       <section className="desk-table">
         <h2>Direct charges, not enabled</h2>

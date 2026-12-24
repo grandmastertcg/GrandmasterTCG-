@@ -20,6 +20,7 @@ import { minimumOrderMessage } from "@/lib/loss-prevention";
 import { acceptedCheckout, offerPaymentError, offerStorageMissing } from "@/lib/offers";
 import { reserveCheckout } from "@/lib/risk-store";
 import { readMinimumOrder } from "@/lib/shop-settings";
+import { overlayCheckoutClassification } from "@/lib/seller-classification-store";
 
 export async function POST(req: NextRequest) {
   let releaseOffer: string | null = null;
@@ -90,6 +91,8 @@ export async function POST(req: NextRequest) {
       bundle_size: "bundle_size" in product && typeof product.bundle_size === "number" ? bundleSize(product.bundle_size) : 1,
       pack: null
     }));
+    const classified = await overlayCheckoutClassification(products);
+    products.splice(0, products.length, ...classified);
     const packs = await listingPacks(products.map((product) => product.id));
     for (const product of products) product.pack = packs.get(product.id) ?? null;
     const sealedGate = await sealedPurchaseBlockedIds(ids);

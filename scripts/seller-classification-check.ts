@@ -1,4 +1,4 @@
-import { checkoutSellerBusiness, classifySeller, listingSellerPhrase, sellerKindLabel } from "../lib/seller-classification";
+import { checkoutSellerBusiness, classifySeller, listingMatchesShop, listingSellerPhrase, sellerKindLabel, supportSellerType } from "../lib/seller-classification";
 import { sellerRateBps } from "../lib/commission";
 
 function assert(condition: boolean, message: string) {
@@ -54,6 +54,16 @@ assert(sellerKindLabel("unresolved", "Example Shop") === "Seller type not confir
 assert(checkoutSellerBusiness(businessShop.kind) === true, "A confirmed business shop stays a business checkout.");
 assert(sellerRateBps({ sellerBusiness: true, discountedApproved: true, privateBps: 350, businessBps: 350 }) === 350, "An approved business seller stays on the live 3.5% rate while proposed rates are unpublished.");
 assert(listingSellerPhrase("business", "Example Shop") === ", a business seller", "A business listing uses the shared phrase.");
+assert(listingMatchesShop("private", false) && !listingMatchesShop("private", true), "A private shop refuses a new business listing.");
+assert(listingMatchesShop("business", true) && !listingMatchesShop("business", false), "A business shop refuses a new private listing.");
+assert(listingMatchesShop("unresolved", true) && listingMatchesShop("unresolved", false), "An unresolved shop can still choose a listing type.");
+assert(supportSellerType("private", "profile") === "Private seller", "Support uses the shared private classification.");
+assert(supportSellerType("business", "listings") === "Business", "Support uses a listing-only business classification.");
+assert(supportSellerType("unresolved", "listings") === "Seller type not confirmed", "Support does not invent a type for mixed listings.");
+assert(supportSellerType("unresolved", "none") === "No shop profile", "Support keeps no-profile wording when there is no shop record.");
+assert(sellerRateBps({ sellerBusiness: true, discountedApproved: false, privateBps: 500, businessBps: 400 }) === 500, "Legal business classification stays separate from discount approval.");
+assert(sellerRateBps({ sellerBusiness: checkoutSellerBusiness("unresolved"), discountedApproved: true, privateBps: 500, businessBps: 400 }) === 500, "An unresolved classification cannot take a business discount.");
+assert(sellerRateBps({ sellerBusiness: checkoutSellerBusiness(null), discountedApproved: true, privateBps: 500, businessBps: 400 }) === 500, "A missing classification cannot take a business discount.");
 assert(classifySeller({ profileBusiness: true, listingFlags: [true], listingIdentities: [{ legalName: null, address: null, contact: null }] }).legalName === null, "Missing business details are not invented.");
 
 console.log("seller-classification-check passed");
