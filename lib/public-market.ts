@@ -6,6 +6,7 @@ import { holdCount } from "@/lib/offer-store";
 import { completedSaleRecord } from "@/lib/price-history";
 import { presentCatalogueCard } from "@/lib/tcgdex";
 import { supabaseAdmin } from "@/lib/supabase";
+import { applySellerClassification, classifyHomeRails, classifyMarketGroups, loadSellerClassification } from "@/lib/seller-classification-store";
 
 const LISTING_COLUMNS = "id,name,game,set_name,card_number,rarity,condition,price_pence,image_url,back_image_url,stock,description,language,seller_name,seller_business,grader,grade,cert_number,postage_size,bundle_size,catalogue_id,active,created_at";
 
@@ -29,6 +30,10 @@ export type PublicListing = {
   language: string | null;
   seller_name: string | null;
   seller_business: boolean | null;
+  seller_kind?: "private" | "business" | "unresolved" | null;
+  seller_legal_name?: string | null;
+  seller_address?: string | null;
+  seller_contact?: string | null;
   grader: string | null;
   grade: string | null;
   cert_number: string | null;
@@ -136,11 +141,12 @@ export async function loadMarketPage(filters: MarketFilters, extras?: { rails?: 
   const searched = await db.rpc("market_search", { payload: marketPayload(filters, { rails: extras?.rails, facets: false }) });
   if (searched.error) return null;
   const body = searched.data as { groups?: MarketGroup[]; totalGroups?: number; totalListings?: number; rails?: HomeRails | null } | null;
+  const groups = Array.isArray(body?.groups) ? body.groups : [];
   return {
-    groups: Array.isArray(body?.groups) ? body.groups : [],
+    groups: await classifyMarketGroups(groups),
     totalGroups: Number(body?.totalGroups) || 0,
     totalListings: Number(body?.totalListings) || 0,
-    rails: body?.rails ?? null
+    rails: await classifyHomeRails(body?.rails ?? null)
   };
 }
 
@@ -165,6 +171,7 @@ export const loadListing = cache(async function loadListing(id: string): Promise
       completedSales(db, id)
     ]);
     const vacation = !away.error && away.data?.vacation === true;
+    const classification = sellerId ? await loadSellerClassification(String(sellerId)) : null;
     const available = Math.max(0, row.data.stock - reserved);
     const forSale = available > 0 && !paused && !vacation;
     const reservedNote = available === 0 && reserved > 0 && !paused && !vacation;
@@ -181,6 +188,11 @@ export const loadListing = cache(async function loadListing(id: string): Promise
       forSale,
       saleNote: forSale ? "" : paused ? "The seller has paused this listing." : vacation ? "This seller is not taking new orders." : reservedNote ? "This copy is reserved." : "This listing is no longer in stock.",
       sellerId: typeof sellerId === "string" ? sellerId : null,
+      seller_kind: classification?.kind ?? (row.data.seller_name ? "unresolved" : "business"),
+      seller_business: classification ? classification.kind === "business" : row.data.seller_business,
+      seller_legal_name: classification?.kind === "business" ? classification.legalName : null,
+      seller_address: classification?.kind === "business" ? classification.address : null,
+      seller_contact: classification?.kind === "business" ? classification.contact : null,
       sales
     } as PublicListing;
   } catch {
@@ -230,7 +242,7 @@ export const loadCatalogueCard = cache(async function loadCatalogueCard(slug: st
     if (card.error || !card.data) return null;
     const searched = await db.rpc("market_search", { payload: { catalogue: card.data.id, offerPage: 1, offerPageSize: 24, offerSort: "price" } });
     const body = searched.error ? null : searched.data as { offers?: PublicListing[]; totalOffers?: number; low?: number; stock?: number; sellers?: number } | null;
-    const offers = Array.isArray(body?.offers) ? body.offers : [];
+    const offers = await applySellerClassification(Array.isArray(body?.offers) ? body.offers : []);
     return {
       card: presentCatalogueCard(card.data),
       offers,

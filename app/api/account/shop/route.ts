@@ -5,6 +5,9 @@ import { enforceRateLimit } from "@/lib/rate-limit";
 import { ownCardPhoto } from "@/lib/photos";
 import { sellerPath } from "@/lib/seo";
 import { SHOP_DESCRIPTION_LIMIT, SHOP_NAME_LIMIT, sellerSlug, shopImageOwned } from "@/lib/seller-tools";
+import { loadSellerClassification } from "@/lib/seller-classification-store";
+import { sellerKindLabel } from "@/lib/seller-classification";
+import { readDiscountApprovals } from "@/lib/commission-store";
 
 export async function GET(request: NextRequest) {
   const user = await userFromRequest(request);
@@ -13,7 +16,18 @@ export async function GET(request: NextRequest) {
   const loaded = await db.from("seller_profiles").select("display_name,slug,description,image_url,vacation,seller_business,business_legal_name,business_address,business_contact").eq("seller_id", user.id).maybeSingle();
   if (loaded.error && /seller_profiles/.test(loaded.error.message)) return NextResponse.json({ ready: false, shop: null });
   if (loaded.error) return NextResponse.json({ error: "The shop profile could not be loaded." }, { status: 500 });
-  return NextResponse.json({ ready: true, shop: loaded.data ? { ...loaded.data, path: sellerPath(loaded.data.slug) } : null });
+  const classification = await loadSellerClassification(user.id);
+  const approved = await readDiscountApprovals([user.id]);
+  return NextResponse.json({
+    ready: true,
+    shop: loaded.data ? { ...loaded.data, path: sellerPath(loaded.data.slug) } : null,
+    classification: {
+      kind: classification.kind,
+      label: sellerKindLabel(classification.kind, "seller"),
+      conflict: classification.conflict,
+      discountApproved: approved.has(user.id)
+    }
+  });
 }
 
 export async function PATCH(request: NextRequest) {

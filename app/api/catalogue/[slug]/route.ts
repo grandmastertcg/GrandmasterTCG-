@@ -5,6 +5,7 @@ import { conditionLabel } from "@/lib/catalog";
 import { completedSaleRecord, saleFacts, type CompletedSale } from "@/lib/price-history";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { supabaseAdmin } from "@/lib/supabase";
+import { applySellerClassification } from "@/lib/seller-classification-store";
 
 async function completedSales(cardId: string): Promise<CompletedSale[] | null> {
   const db = supabaseAdmin();
@@ -101,11 +102,11 @@ export async function GET(request: NextRequest, context: { params: Promise<{ slu
         completed.set(key, (completed.get(key) ?? 0) + 1);
       }
     }
-    const listings = pageOffers.map((product) => ({
+    const listings = await applySellerClassification(pageOffers.map((product) => ({
       ...product,
       condition: conditionLabel(product.condition || ""),
       completed_parcels: completed.get(product.seller_id || "shop") ?? 0
-    }));
+    })));
     const sales = await completedSales(card.data.id);
     return NextResponse.json({
       card: presentCatalogueCard(card.data),
@@ -143,11 +144,11 @@ export async function GET(request: NextRequest, context: { params: Promise<{ slu
   const visibleOffers = cardLanguage === undefined
     ? offered
     : offered.filter((product) => listingBelongsOnCard(cardLanguage, product.language));
-  const listings = visibleOffers.map((product) => ({
+  const listings = await applySellerClassification(visibleOffers.map((product) => ({
     ...product,
     condition: conditionLabel(product.condition),
     completed_parcels: completed.get(product.seller_id || "shop") ?? 0
-  }));
+  })));
   const sales = await completedSales(card.data.id);
   const prices = listings.map((product) => product.price_pence);
   return NextResponse.json({

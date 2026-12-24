@@ -8,6 +8,7 @@ import { sellerCommissionRate } from "@/lib/commission-store";
 import { addListingToDashboard, emptyInventoryDashboard } from "@/lib/inventory-dashboard";
 import { displayableImage } from "@/lib/tcgdex";
 import { INVENTORY_PAGE_SIZE, listingAvailability, parseInventoryFilter } from "@/lib/seller-tools";
+import { loadSellerClassification } from "@/lib/seller-classification-store";
 
 const columns = "id,name,game,set_name,card_number,rarity,language,condition,grader,grade,price_pence,stock,sku,active,paused,image_url,back_image_url,catalogue_id,created_at,catalogue_cards(finish,edition)";
 
@@ -52,8 +53,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ ready: false, listings: [], total: 0, page: filter.page, pageSize: INVENTORY_PAGE_SIZE });
   }
   if (listed.error) return NextResponse.json({ error: "The inventory could not be loaded." }, { status: 500 });
-  const shop = await db.from("seller_profiles").select("seller_business").eq("seller_id", user.id).maybeSingle();
-  const charged = await sellerCommissionRate(user.id, shop.data?.seller_business === true);
+  const classification = await loadSellerClassification(user.id);
+  const charged = await sellerCommissionRate(user.id, classification.business);
   const listings = (listed.data ?? []).map((row) => {
     const card = Array.isArray(row.catalogue_cards) ? row.catalogue_cards[0] : row.catalogue_cards;
     const status = listingAvailability(row);

@@ -3,6 +3,7 @@ import { sellerPath } from "@/lib/seo";
 import { sellerSlug } from "@/lib/seller-tools";
 import { paidCardSaleCount } from "@/lib/trust";
 import { loadPublicReputation } from "@/lib/trust-store";
+import { loadSellerClassification } from "@/lib/seller-classification-store";
 
 const listingColumns = "id,name,game,set_name,card_number,language,condition,price_pence,stock,image_url,created_at";
 
@@ -165,16 +166,19 @@ export async function loadSellerStore(slug: string, query: { q?: string; game?: 
   const refundedOrders = new Set((refunded.data ?? []).map((row) => row.order_id));
   const completedSales = sales.error ? 0 : paidCardSaleCount(sales.data ?? [], refundedOrders);
   const reputation = await loadPublicReputation(sellerId).catch(() => null);
+  const classification = await loadSellerClassification(sellerId);
   return {
     name: shop.name,
     path: sellerPath(slug),
     description: shop.description,
     imageUrl: shop.imageUrl,
     vacation: shop.vacation,
-    business: shop.business,
-    legalName: shop.legalName,
-    address: shop.address,
-    contact: shop.contact,
+    business: classification.business,
+    kind: classification.kind,
+    conflict: classification.conflict,
+    legalName: classification.legalName,
+    address: classification.address,
+    contact: classification.contact,
     updatedAt: shop.updatedAt,
     activeListings: waiting.count ?? 0,
     completedSales,

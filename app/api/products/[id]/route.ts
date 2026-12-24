@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { supabaseAdmin } from "@/lib/supabase";
+import { loadSellerClassification } from "@/lib/seller-classification-store";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -23,14 +24,18 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
   const away = row && "seller_id" in row && row.seller_id
     ? await db.from("seller_profiles").select("vacation").eq("seller_id", row.seller_id).maybeSingle()
     : { data: null, error: null };
-  if (!row || (!away.error && away.data?.vacation === true) || (row.seller_name && !row.seller_business)) {
+  if (!row || (!away.error && away.data?.vacation === true)) {
+    return NextResponse.json({ seller: null }, { headers: { "Cache-Control": "no-store" } });
+  }
+  const classification = row.seller_id ? await loadSellerClassification(row.seller_id) : null;
+  if (!classification || classification.kind !== "business") {
     return NextResponse.json({ seller: null }, { headers: { "Cache-Control": "no-store" } });
   }
   return NextResponse.json({
     seller: {
-      legalName: row.business_legal_name ?? "",
-      address: row.business_address ?? "",
-      contact: row.business_contact ?? ""
+      legalName: classification.legalName ?? "",
+      address: classification.address ?? "",
+      contact: classification.contact ?? ""
     }
   }, { headers: { "Cache-Control": "no-store" } });
 }

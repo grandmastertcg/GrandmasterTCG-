@@ -1,9 +1,11 @@
 import { reputationSummary } from "@/lib/trust";
+import { sellerKindLabel } from "@/lib/seller-classification";
 
 export function SellerReputation({
   stars,
   completedSales,
   business,
+  kind,
   memberSince,
   paidParcels,
   dispatchedParcels,
@@ -12,6 +14,7 @@ export function SellerReputation({
   stars: number[];
   completedSales: number;
   business: boolean;
+  kind?: "private" | "business" | "unresolved";
   memberSince: string | null;
   paidParcels: number;
   dispatchedParcels: number;
@@ -22,7 +25,7 @@ export function SellerReputation({
   return (
     <section className="mk-steps">
       <h2>{summary.newSeller ? "No reviews yet" : "Verified purchase reviews"}</h2>
-      <p>{summary.business ? "Business seller." : "Private seller."} This is the account type saved by the seller. GrandmasterTCG has not verified this seller. {since ? `Member since ${since}.` : ""} {summary.completedSales} paid card {summary.completedSales === 1 ? "sale is" : "sales are"} recorded and {summary.completedSales === 1 ? "has" : "have"} not been refunded. A paid parcel is one seller shipment for those sales. One parcel can contain more than one card.</p>
+      <p>{sellerKindLabel(kind ?? (summary.business ? "business" : "private"), "seller")}. This is the seller classification used on this shop. GrandmasterTCG has not verified this seller. A discounted business commission, if later published, needs a separate approval and does not change this classification. {since ? `Member since ${since}.` : ""} {summary.completedSales} paid card {summary.completedSales === 1 ? "sale is" : "sales are"} recorded and {summary.completedSales === 1 ? "has" : "have"} not been refunded. A paid parcel is one seller shipment for those sales. One parcel can contain more than one card.</p>
       {summary.newSeller ? <p>New seller. No rating is shown until a buyer reviews a completed order.</p> : (
         <p>Average {summary.average} from {summary.reviewCount} verified purchase {summary.reviewCount === 1 ? "review" : "reviews"}. {summary.positivePercent}% of those reviews are 4 or 5 stars.</p>
       )}

@@ -68,6 +68,9 @@ export default function AccountPage() {
   const [ready, setReady] = useState(false);
   const [token, setToken] = useState("");
   const [commissionRateBps, setCommissionRateBps] = useState(350);
+  const [sellerClassification, setSellerClassification] = useState("");
+  const [classificationConflict, setClassificationConflict] = useState(false);
+  const [discountApproved, setDiscountApproved] = useState(false);
   const [label, setLabel] = useState("");
   const [admin, setAdmin] = useState(false);
   const [listings, setListings] = useState<Listing[]>([]);
@@ -157,6 +160,9 @@ export default function AccountPage() {
       fetch("/api/account/commission", { headers: { Authorization: `Bearer ${session.access_token}` }, cache: "no-store" }).then(async (response) => {
         const body = await response.json();
         if (response.ok && Number.isInteger(body.rateBps)) setCommissionRateBps(body.rateBps);
+        if (response.ok && typeof body.sellerLabel === "string") setSellerClassification(body.sellerLabel);
+        if (response.ok) setClassificationConflict(body.classificationConflict === true);
+        if (response.ok) setDiscountApproved(body.discountApproved === true);
       }).catch(() => undefined);
       const display = session.user.user_metadata?.display_name;
       setLabel(typeof display === "string" && display.trim() ? display.trim() : session.user.email ?? "Your account");
@@ -689,6 +695,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
           <a href="/">GrandmasterTCG</a>
           <h1>{label}</h1>
           <p>Buy from the market, and sell cards under this name. <CommissionNotice kind="seller" /> Read the <a href="/terms">terms for sellers</a> and the <a href="/fees">fees</a> before you list a card.</p>
+          {sellerClassification ? <p>This shop is classified as {sellerClassification.toLowerCase()}. {discountApproved ? "A discounted business commission is approved for this shop." : "A discounted business commission is not approved for this shop."} Discount approval does not change the legal classification.{classificationConflict ? " One or more listings use a different seller type from this shop classification. Public pages use the shop classification." : ""}</p> : null}
           {!COMMERCIAL_TRADING_OPEN ? <p className="mk-banner" role="status">{COMMERCIAL_TRADING_CLOSED_MESSAGE}</p> : null}
           <nav className="account-nav" aria-label="Seller tools">
             <a href="/account/collection">Collection</a>

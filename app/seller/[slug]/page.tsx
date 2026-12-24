@@ -10,6 +10,7 @@ import { COMMERCIAL_TRADING_CLOSED_MESSAGE, COMMERCIAL_TRADING_OPEN } from "@/li
 import { ContactSeller } from "@/components/contact-seller";
 import { SellerReputation } from "@/components/seller-reputation";
 import { reputationSummary } from "@/lib/trust";
+import { sellerKindLabel } from "@/lib/seller-classification";
 
 export const dynamic = "force-dynamic";
 
@@ -55,14 +56,14 @@ export default async function SellerPage({ params, searchParams }: { params: Pro
       <Breadcrumbs items={[{ name: "Home", href: "/" }, { name: shop.name }]} />
       <article className="mk-hero">
         <div>
-          <p className="mk-kicker">{shop.business ? "Business seller" : "Private seller"}</p>
+          <p className="mk-kicker">{sellerKindLabel(shop.kind, shop.name)}</p>
           <h1>{shop.name}</h1>
           {shop.imageUrl ? <img className="mk-face" src={shop.imageUrl} alt={`${shop.name} profile`} /> : null}
           {shop.description ? <p>{shop.description}</p> : null}
           <p>{shop.activeListings} listings {COMMERCIAL_TRADING_OPEN ? "can be bought when this shop is taking orders." : "can be browsed. Buying stays closed until a separate approval."} {shop.completedSales} paid card {shop.completedSales === 1 ? "sale is" : "sales are"} recorded and {shop.completedSales === 1 ? "has" : "have"} not been refunded. Parcel dispatch is counted separately below. GrandmasterTCG runs the marketplace and is not the seller.</p>
           {!COMMERCIAL_TRADING_OPEN ? <p className="mk-banner" role="status">{COMMERCIAL_TRADING_CLOSED_MESSAGE}</p> : null}
           {shop.vacation ? <p>This shop is not taking new orders. Listings that were already paused, removed or out of stock stay that way when the shop returns.</p> : null}
-          {shop.business && shop.legalName ? <p>{shop.legalName}. {shop.address}. {shop.contact}</p> : null}
+          {shop.kind === "business" ? <p>{[shop.legalName, shop.address, shop.contact].filter(Boolean).join(". ") || "This business seller has not saved a legal name, postal address and contact email."}</p> : null}
           <ContactSeller slug={slug} available={Boolean(shop.reputation)} label="Message this seller" />
         </div>
       </article>

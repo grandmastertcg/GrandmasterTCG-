@@ -10,6 +10,7 @@ import { sellingBlockedResult } from "@/lib/seller-controls";
 import { SEALED_TRADING_CLOSED_MESSAGE } from "@/lib/sealed";
 import { sealedPurchaseBlockedIds } from "@/lib/sealed-store";
 import { BULK_LIMIT, parseInventoryFilter, proposedPrice, proposedStock, type PriceChange, type StockChange } from "@/lib/seller-tools";
+import { loadSellerClassification } from "@/lib/seller-classification-store";
 
 type Owned = { id: string; name: string; price_pence: number; stock: number; active: boolean; paused: boolean; grader: string | null };
 
@@ -84,8 +85,8 @@ export async function POST(request: NextRequest) {
   }
   if (loaded.error) return NextResponse.json({ error: "The selected listings could not be loaded." }, { status: 500 });
   const mine = new Map((loaded.data ?? []).map((row) => [row.id, row as Owned]));
-  const shop = await db.from("seller_profiles").select("seller_business").eq("seller_id", user.id).maybeSingle();
-  const charged = await sellerCommissionRate(user.id, shop.data?.seller_business === true);
+  const classification = await loadSellerClassification(user.id);
+  const charged = await sellerCommissionRate(user.id, classification.business);
   const change = kind === "price" ? priceChange(body) : null;
   const quantity = kind === "stock" ? stockChange(body) : null;
   if (kind === "resume") {

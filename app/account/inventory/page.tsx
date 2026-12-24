@@ -81,6 +81,7 @@ export default function InventoryPage() {
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [stats, setStats] = useState<InventoryDashboard>(emptyInventoryDashboard());
   const [salesPence, setSalesPence] = useState<number | null>(null);
+  const [classificationNote, setClassificationNote] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
   const [allMatching, setAllMatching] = useState(false);
   const [kind, setKind] = useState("price");
@@ -185,6 +186,11 @@ export default function InventoryPage() {
       setToken(access);
       const profile = await fetch("/api/account/shop", { headers: { Authorization: `Bearer ${access}` }, cache: "no-store" });
       const shopBody = await profile.json();
+      if (shopBody.classification && typeof shopBody.classification.label === "string") {
+        const discount = shopBody.classification.discountApproved === true ? "A discounted business commission is approved for this shop." : "A discounted business commission is not approved for this shop.";
+        const conflict = shopBody.classification.conflict === true ? " One or more listings use a different seller type from this shop classification. Public pages use the shop classification." : "";
+        setClassificationNote(`This shop is classified as ${String(shopBody.classification.label).toLowerCase()}. ${discount} Discount approval does not change the legal classification.${conflict}`);
+      }
       if (shopBody.shop) {
         setShop({
           displayName: shopBody.shop.display_name ?? "",
@@ -423,6 +429,7 @@ export default function InventoryPage() {
       </header>
       {message && <p className="inventory-status" role="status">{message}</p>}
       {shop.vacation && <p className="inventory-status" role="status">Vacation mode is on. New orders are paused. Listings that were already paused, removed or out of stock stay that way when vacation ends.</p>}
+      {classificationNote ? <p className="inventory-note">{classificationNote}</p> : null}
 
       <div className="inventory-primary-actions">
         <a className="inventory-action" href="/account">Add listing</a>

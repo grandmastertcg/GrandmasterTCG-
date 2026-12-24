@@ -13,6 +13,7 @@ import { ListingPurchase } from "@/components/listing-purchase";
 import { RarityBadge } from "@/components/rarity-control";
 import { loadListing } from "@/lib/public-market";
 import { publicSellerHref } from "@/lib/seller-store";
+import { listingSellerPhrase } from "@/lib/seller-classification";
 import { MakeOffer } from "@/components/make-offer";
 import { PhotoZoom } from "@/components/photo-zoom";
 import { ContactSeller } from "@/components/contact-seller";
@@ -112,7 +113,8 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
           <section className="mk-purchase" aria-label="Listing price">
           <p className="mk-price">{listed ? gbp(listing.price_pence) : listing.saleNote || "This listing is no longer in stock."}</p>
           {!forSale && closedNote ? <p className="mk-banner" role="status">{closedNote}</p> : null}
-          <p>{seller ? <>Sold by {sellerHref ? <a href={sellerHref}>{seller}</a> : seller}{listing.seller_business ? ", a business seller" : ", a private seller"}.</> : "This listing does not name its seller."} GrandmasterTCG runs the marketplace{seller === "GrandmasterTCG" ? " and is the seller named here." : " and is not the seller of this card."} GrandmasterTCG does not authenticate cards and does not guarantee this seller.</p>
+          <p>{seller ? <>Sold by {sellerHref ? <a href={sellerHref}>{seller}</a> : seller}{listingSellerPhrase(listing.seller_kind ?? (listing.seller_business ? "business" : "private"), seller)}.</> : "This listing does not name its seller."} GrandmasterTCG runs the marketplace{seller === "GrandmasterTCG" ? " and is the seller named here." : " and is not the seller of this card."} GrandmasterTCG does not authenticate cards and does not guarantee this seller.</p>
+          {listing.seller_kind === "business" ? <p>{[listing.seller_legal_name, listing.seller_address, listing.seller_contact].filter(Boolean).join(". ") || "This business seller has not saved a legal name, postal address and contact email."}</p> : null}
           <ListingPurchase
             id={listing.id}
             name={shownName}

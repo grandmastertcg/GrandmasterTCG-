@@ -8,6 +8,7 @@ import { bundleSize, parcelQuote } from "@/lib/shipping";
 import { PostageRates } from "@/components/postage-rates";
 import { RarityBadge } from "@/components/rarity-control";
 import { displayableImage, tcgdexImage } from "@/lib/tcgdex";
+import { sellerKindLabel } from "@/lib/seller-classification";
 
 type Offer = Product & { completed_parcels?: number };
 type Sale = CompletedSale;
@@ -205,7 +206,7 @@ export function CardScreen({ slug, initial = null }: { slug: string; initial?: {
                       {offer.image_url ? <img className="mk-face" src={offer.image_url} alt={`Photograph of ${card.name} from ${offer.seller_name || "GrandmasterTCG"}`} /> : <span className="mk-face" aria-hidden />}
                       <div>
                         <strong>{offer.seller_name || "GrandmasterTCG"}</strong>
-                        <small>{offer.seller_name && !offer.seller_business ? "Private seller" : "Business seller"} · {record}</small>
+                        <small>{sellerKindLabel(offer.seller_kind ?? (offer.seller_business ? "business" : offer.seller_name ? "private" : "business"), offer.seller_name)} · {record}</small>
                         <small>{offer.condition}{offer.language ? ` · ${offer.language}` : ""}{offer.cert_number ? ` · Cert ${offer.cert_number}` : ""}</small>
                         <small>{quote.label} {gbp(quote.postage)} · {offer.stock} available</small>
                       </div>

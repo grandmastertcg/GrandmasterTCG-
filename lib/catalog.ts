@@ -21,6 +21,7 @@ export type Product = {
   bundle_size?: number | null;
   completed_parcels?: number;
   seller_business?: boolean | null;
+  seller_kind?: "private" | "business" | "unresolved" | null;
   business_legal_name?: string | null;
   business_address?: string | null;
   business_contact?: string | null;

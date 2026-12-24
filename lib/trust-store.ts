@@ -18,6 +18,7 @@ import {
   trustStorageMissing,
   unreadCount
 } from "@/lib/trust";
+import { loadSellerClassification } from "@/lib/seller-classification-store";
 
 type Db = ReturnType<typeof supabaseAdmin>;
 
@@ -437,6 +438,7 @@ export async function loadPublicReputation(sellerId: string) {
   const reviews = await db.from("seller_reviews").select("stars,buyer_name,body,condition_text,packaging_text,delivery_text,communication_text,seller_response,created_at").eq("seller_id", sellerId).is("hidden_at", null).order("created_at", { ascending: false }).limit(20);
   if (reviews.error) throw new Error(reviews.error.message);
   const profile = await db.from("seller_profiles").select("seller_business,created_at").eq("seller_id", sellerId).maybeSingle();
+  const classification = await loadSellerClassification(sellerId);
   let memberSince: string | null = profile.data?.created_at ?? null;
   try {
     const account = await db.auth.admin.getUserById(sellerId);
@@ -453,7 +455,8 @@ export async function loadPublicReputation(sellerId: string) {
   const parcels = await db.from("shipments").select("order_id,shipped_at,refunded_at,orders!inner(status)").eq("seller_id", sellerId).eq("orders.status", "paid");
   const paid = parcels.error || sales.error ? [] : paidSaleParcels(parcels.data ?? [], soldOrders);
   return {
-    business: profile.data?.seller_business === true,
+    business: classification.business,
+    kind: classification.kind,
     memberSince,
     completedSales,
     paidParcels: parcels.error ? 0 : paid.length,

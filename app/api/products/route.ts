@@ -9,6 +9,7 @@ import {
 } from "@/lib/market-query";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { supabaseAdmin } from "@/lib/supabase";
+import { applySellerClassification, classifyHomeRails, classifyMarketGroups } from "@/lib/seller-classification-store";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -84,10 +85,15 @@ export async function GET(request: NextRequest) {
     const body = searched.data ?? {};
     if (Array.isArray(body.products)) {
       const counts = await parcelCounts(db, body.products.map((product: MarketOffer) => product.seller_id).filter(Boolean));
-      return NextResponse.json({ products: applyCounts(body.products.map(labelled), counts) }, { headers: { "Cache-Control": "no-store" } });
+      return NextResponse.json({ products: await applySellerClassification(applyCounts(body.products.map(labelled), counts)) }, { headers: { "Cache-Control": "no-store" } });
     }
     if (listing) {
-      const group = body.group ? applyGroupCounts([body.group], await parcelCounts(db, [body.group.product?.seller_id].filter(Boolean)))[0] : null;
+      const countedGroup = body.group ? applyGroupCounts([body.group], await parcelCounts(db, [body.group.product?.seller_id].filter(Boolean)))[0] : null;
+      const group = countedGroup ? {
+        ...countedGroup,
+        product: (await applySellerClassification([countedGroup.product]))[0],
+        offers: await applySellerClassification(countedGroup.offers ?? [])
+      } : null;
       const sellerId = group?.product?.seller_id;
       let mates: MarketOffer[] = [];
       const away = sellerId
@@ -98,7 +104,7 @@ export async function GET(request: NextRequest) {
         const loaded = withPause.error && /paused/.test(withPause.error.message)
           ? await db.from("products").select("id,name,game,set_name,card_number,condition,grader,price_pence,image_url,stock,seller_id,seller_name,postage_size,bundle_size,language").eq("seller_id", sellerId).eq("active", true).gt("stock", 0).lte("price_pence", 500).neq("id", listing).order("price_pence").limit(12)
           : withPause;
-        mates = ((loaded.data ?? []) as MarketOffer[]).filter((product) => !product.grader).slice(0, 6).map(labelled);
+        mates = await applySellerClassification(((loaded.data ?? []) as MarketOffer[]).filter((product) => !product.grader).slice(0, 6).map(labelled));
       }
       return NextResponse.json({ group, mates }, { headers: { "Cache-Control": "no-store" } });
     }
@@ -106,9 +112,12 @@ export async function GET(request: NextRequest) {
     const groups = Array.isArray(body.groups) ? body.groups as MarketGroup[] : [];
     const sellerIds = groups.flatMap((group) => [group.product, ...(group.offers ?? [])].map((product) => product?.seller_id)).filter((id): id is string => Boolean(id));
     const counted = applyGroupCounts(groups, await parcelCounts(db, sellerIds));
+    const classified = await classifyMarketGroups(counted);
+    const rails = body.rails && typeof body.rails === "object" ? await classifyHomeRails(body.rails as { recent?: unknown[]; underFive?: unknown[]; sealed?: unknown[] }) : body.rails;
     return NextResponse.json({
       ...body,
-      groups: counted
+      groups: classified,
+      rails
     }, { headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=30" } });
   } catch (error) {
     console.error("SUPABASE PRODUCTS ERROR:", error);

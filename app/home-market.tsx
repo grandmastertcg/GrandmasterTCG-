@@ -28,6 +28,7 @@ import {
 import { minimumBeforePurchase } from "@/lib/loss-prevention";
 import { bundleSize, parcelQuote, type ParcelCard } from "@/lib/shipping";
 import { supabase } from "@/lib/supabase-browser";
+import { sellerKindLabel } from "@/lib/seller-classification";
 import { FeaturedCards } from "@/components/featured-cards";
 import type { FeaturedCard } from "@/lib/featured-cards";
 import { BottomNav, rememberMarket, ThemeToggle } from "@/components/site-chrome";
@@ -1221,7 +1222,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
             <p className="mk-meta">
               {[selected.set_name, shownCardNumber(selected), selected.finish].filter(Boolean).join(" · ")} <RarityBadge game={selected.game} rarity={selected.rarity} />
             </p>
-            <p className="mk-meta">Sold by {selected.seller_name || "GrandmasterTCG"} · {!selected.seller_name || selected.seller_business ? "Business seller" : "Private seller"}{sellerRecord(selected.completed_parcels)}{languagesFor(selected.game).length > 1 ? ` · ${cardLanguage(selected.game, selected.language) ?? "Language not recorded"}` : ""}{bundleSize(selected.bundle_size) > 1 ? ` · bundle of ${bundleSize(selected.bundle_size)} cards` : ""}</p>
+            <p className="mk-meta">Sold by {selected.seller_name || "GrandmasterTCG"} · {sellerKindLabel(selected.seller_kind ?? (selected.seller_business ? "business" : selected.seller_name ? "private" : "business"), selected.seller_name)}{sellerRecord(selected.completed_parcels)}{languagesFor(selected.game).length > 1 ? ` · ${cardLanguage(selected.game, selected.language) ?? "Language not recorded"}` : ""}{bundleSize(selected.bundle_size) > 1 ? ` · bundle of ${bundleSize(selected.bundle_size)} cards` : ""}</p>
             {sellerLine(selected) && <p className="mk-meta">{sellerLine(selected)}</p>}
             <p className="mk-fine">This card on its own is {parcelQuote([{ postageSize: selected.postage_size, quantity: 1, unitPricePence: selected.price_pence, graded: saleCondition(selected.condition) == null, cardsInListing: bundleSize(selected.bundle_size) }]).label}, {gbp(parcelQuote([{ postageSize: selected.postage_size, quantity: 1, unitPricePence: selected.price_pence, graded: saleCondition(selected.condition) == null, cardsInListing: bundleSize(selected.bundle_size) }]).pence)}. Up to 7 raw cards from the same seller stay a Large Letter. An 8th raw card, a 3rd graded card, or a thicker mix moves the parcel to a Small Parcel, still charged once. Cards of £75 or under go by Royal Mail Tracked 48. Packaging is not included. Cards from that seller over £75 are sent Special Delivery by 1pm, with cover up to £750. The seller has 5 days to add a tracking number. If they do not, you are refunded. If the card sells out before payment finishes, you are refunded. {!selected.seller_name || selected.seller_business ? "You can cancel for 14 days after the parcel arrives. You pay the return postage unless the card was not as listed." : "This is a private sale, so there is no 14-day cancellation. The card still has to match the listing."}</p>
             <PostageRates />
@@ -1413,7 +1414,8 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
 }
 
 function describeSeller(product: Product, facts?: { legalName: string; address: string; contact: string } | null) {
-  if (product.seller_name && !product.seller_business) return "";
+  if (product.seller_name && product.seller_kind !== "business" && !product.seller_business) return "";
+  if (product.seller_name && product.seller_kind && product.seller_kind !== "business") return "";
   if (!product.seller_name) return `${COMPANY_STATEMENT} ${REGISTERED_OFFICE_NOTE}`;
   if (facts === undefined) return "";
   if (facts === null) return "The seller's legal details could not be loaded. Refresh the page before paying.";
