@@ -2,13 +2,14 @@ import type { Metadata } from "next";
 import { Breadcrumbs, ShopFrame } from "@/components/shop-frame";
 import { loadDirectory } from "@/lib/public-market";
 import { HOME_DESCRIPTION } from "@/lib/seo";
+import { COMMERCIAL_TRADING_OPEN } from "@/lib/trading";
 
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
   const directory = await loadDirectory();
   return {
-    title: "Trading card games for sale in the UK | GrandmasterTCG",
+    title: COMMERCIAL_TRADING_OPEN ? "Trading card games for sale in the UK | GrandmasterTCG" : "Trading card games listed in the UK | GrandmasterTCG",
     description: HOME_DESCRIPTION,
     alternates: { canonical: "/games" },
     robots: { index: directory.games.length > 0, follow: true }

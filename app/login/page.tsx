@@ -3,6 +3,7 @@
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ThemeToggle } from "@/components/site-chrome";
+import { SkipLink } from "@/components/skip-link";
 import { accountServiceMessage, withTimeout } from "@/lib/auth-feedback";
 import { supabase } from "@/lib/supabase-browser";
 
@@ -116,7 +117,8 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="join">
+    <main className="join" id="content" tabIndex={-1}>
+      <SkipLink />
       <div className="page-tools"><ThemeToggle /></div>
       <section className="join-card">
         <a href="/">GrandmasterTCG</a>

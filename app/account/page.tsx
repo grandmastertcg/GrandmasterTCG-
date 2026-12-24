@@ -8,6 +8,8 @@ import { SEALED_TRADING_CLOSED_MESSAGE, sealedPurchaseBlocked } from "@/lib/seal
 import { languageLabel } from "@/lib/language-normalise";
 import { DELIVERY_PAYOUT_DAYS, MAX_CARD_MESSAGE, MAX_CARD_PENCE, PAYOUT_REVIEW_PENCE, commissionAtRate } from "@/lib/commission";
 import { CommissionNotice } from "@/components/commission-notice";
+import { LoadingBlock } from "@/components/loading-block";
+import { COMMERCIAL_TRADING_CLOSED_MESSAGE, COMMERCIAL_TRADING_OPEN } from "@/lib/trading";
 import { PostageRates } from "@/components/postage-rates";
 import { RaritySelect } from "@/components/rarity-control";
 import { canonicalRarity, rarityChoices } from "@/lib/rarities";
@@ -678,7 +680,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
     }
   }
 
-  if (!ready) return <main className="join"><p className="account">Checking your account...</p></main>;
+  if (!ready) return <main className="account"><LoadingBlock label="Checking your account." /></main>;
 
   return (
     <main className="account">
@@ -687,6 +689,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
           <a href="/">GrandmasterTCG</a>
           <h1>{label}</h1>
           <p>Buy from the market, and sell cards under this name. <CommissionNotice kind="seller" /> Read the <a href="/terms">terms for sellers</a> and the <a href="/fees">fees</a> before you list a card.</p>
+          {!COMMERCIAL_TRADING_OPEN ? <p className="mk-banner" role="status">{COMMERCIAL_TRADING_CLOSED_MESSAGE}</p> : null}
           <nav className="account-nav" aria-label="Seller tools">
             <a href="/account/collection">Collection</a>
             <a href="/account/scan" onClick={openScanner}>Scan a card</a>
@@ -700,6 +703,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
             <a href="/#market">Market</a>
             <a href="/account/analytics">Sales reports</a>
             <a href="/account/security">Authenticator</a>
+            <a href="/support">Support centre</a>
           </nav>
         </div>
         <div>
@@ -976,7 +980,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
         </section>
         <section className="account-panel">
           <h2>Your listings</h2>
-          {listings.length === 0 ? <p>You have not listed a card yet.</p> : listings.map((listing) => (
+          {listings.length === 0 ? <p className="mk-empty">You have not listed a card yet.</p> : listings.map((listing) => (
             <article className="my-listing" key={listing.id}>
               <div>
                 <strong>{listing.name}</strong>

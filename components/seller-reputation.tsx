@@ -22,7 +22,7 @@ export function SellerReputation({
   return (
     <section className="mk-steps">
       <h2>{summary.newSeller ? "No reviews yet" : "Verified purchase reviews"}</h2>
-      <p>{summary.business ? "Business seller." : "Private seller."} This is the account type saved by the seller. GrandmasterTCG has not verified this seller. {since ? `Member since ${since}.` : ""} {summary.completedSales} paid card sales are recorded and have not been refunded.</p>
+      <p>{summary.business ? "Business seller." : "Private seller."} This is the account type saved by the seller. GrandmasterTCG has not verified this seller. {since ? `Member since ${since}.` : ""} {summary.completedSales} paid card {summary.completedSales === 1 ? "sale is" : "sales are"} recorded and {summary.completedSales === 1 ? "has" : "have"} not been refunded. A paid parcel is one seller shipment for those sales. One parcel can contain more than one card.</p>
       {summary.newSeller ? <p>New seller. No rating is shown until a buyer reviews a completed order.</p> : (
         <p>Average {summary.average} from {summary.reviewCount} verified purchase {summary.reviewCount === 1 ? "review" : "reviews"}. {summary.positivePercent}% of those reviews are 4 or 5 stars.</p>
       )}

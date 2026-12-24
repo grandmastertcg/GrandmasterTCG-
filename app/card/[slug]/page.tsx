@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { JsonLd } from "@/components/json-ld";
+import { Breadcrumbs, ShopFrame } from "@/components/shop-frame";
 import { loadCatalogueCard } from "@/lib/public-market";
 import { absoluteUrl, breadcrumbJsonLd, cardPath, gamePath, listingDescription, listingPath, productJsonLd, setPath, socialMetadata } from "@/lib/seo";
 import { CardScreen } from "./card-screen";
@@ -30,14 +31,21 @@ export default async function CardPage({ params }: { params: Promise<{ slug: str
   if (!loaded) notFound();
   const card = loaded.card;
   const path = cardPath(slug);
+  const crumbs = [
+    { name: "Home", href: "/" },
+    { name: card.game, href: gamePath(card.game) },
+    ...(card.set_name ? [{ name: card.set_name, href: setPath(card.game, card.set_name) }] : []),
+    { name: card.name }
+  ];
   return (
-    <>
+    <ShopFrame>
       <JsonLd data={breadcrumbJsonLd([
         { name: "Home", path: "/" },
         { name: card.game, path: gamePath(card.game) },
         ...(card.set_name ? [{ name: card.set_name, path: setPath(card.game, card.set_name) }] : []),
         { name: card.name, path }
       ])} />
+      <Breadcrumbs items={crumbs} />
       <JsonLd data={productJsonLd({
         name: card.name,
         description: listingDescription({ ...card, condition: null, seller_name: null }),
@@ -62,6 +70,6 @@ export default async function CardPage({ params }: { params: Promise<{ slug: str
         sellers: loaded.sellers,
         totalOffers: loaded.totalOffers
       }} />
-    </>
+    </ShopFrame>
   );
 }

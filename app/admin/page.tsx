@@ -301,7 +301,7 @@ export default function AdminPage() {
   }
 
   if (loading) {
-    return <main className="desk"><p>Checking login...</p></main>;
+    return <main className="desk"><p className="mk-banner" role="status">Checking login...</p></main>;
   }
 
   if (!authorized) {

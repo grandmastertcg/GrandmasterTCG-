@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { LoadingBlock } from "@/components/loading-block";
 import { supabase } from "@/lib/supabase-browser";
 import { REDACTED_NOTE, TRUST_WARNING } from "@/lib/trust";
 
@@ -69,12 +70,12 @@ export default function MessagesPage() {
       <h1>Messages</h1>
       <p><a href="/account">Account</a> · <a href="/account/reviews">Reviews</a>{token ? ` · ${unread} unread` : ""}</p>
       <p>{TRUST_WARNING}</p>
-      {!ready ? <p>Loading your messages.</p> : null}
-      {ready && !token ? <p><a href="/login">Sign in</a> to see your messages.</p> : null}
-      {message ? <p role="status">{message}</p> : null}
+      {!ready ? <LoadingBlock label="Loading your messages." /> : null}
+      {ready && !token ? <p className="mk-empty"><a href="/login">Sign in</a> to see your messages.</p> : null}
+      {message ? <p className="mk-notice" role="status">{message}</p> : null}
       <section className="account-panel">
         <h2>Inbox</h2>
-        {open.length === 0 ? <p>No open conversations.</p> : open.map((row) => (
+        {ready && open.length === 0 ? <p className="mk-empty">No open conversations.</p> : open.map((row) => (
           <article className="offer-card" key={row.id}>
             <h3><a href={`/account/messages/${row.id}`}>{row.otherName}</a>{row.unread ? ` · ${row.unread} unread` : ""}</h3>
             <p>{row.subject || "Conversation"} · {new Date(row.updatedAt).toLocaleString("en-GB")}</p>
@@ -83,7 +84,7 @@ export default function MessagesPage() {
       </section>
       <section className="account-panel">
         <h2>Archived</h2>
-        {archived.length === 0 ? <p>No archived conversations.</p> : archived.map((row) => (
+        {ready && archived.length === 0 ? <p className="mk-empty">No archived conversations.</p> : archived.map((row) => (
           <article className="offer-card" key={row.id}>
             <h3><a href={`/account/messages/${row.id}`}>{row.otherName}</a></h3>
             <p>{row.subject || "Conversation"} · {new Date(row.updatedAt).toLocaleString("en-GB")}</p>
@@ -92,7 +93,7 @@ export default function MessagesPage() {
       </section>
       <section className="account-panel">
         <h2>Updates</h2>
-        {notes.length === 0 ? <p>No message updates yet.</p> : notes.map((note) => (
+        {ready && notes.length === 0 ? <p className="mk-empty">No message updates yet.</p> : notes.map((note) => (
           <article className="offer-card" key={note.id}>
             <h3>{note.title}</h3>
             <p>{note.body}</p>

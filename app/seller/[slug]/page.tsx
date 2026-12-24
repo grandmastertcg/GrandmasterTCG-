@@ -6,6 +6,7 @@ import { gbp } from "@/lib/catalog";
 import { displayCardName, shownCardNumber } from "@/lib/card-display";
 import { loadSellerStore } from "@/lib/seller-store";
 import { absoluteUrl, sellerPath } from "@/lib/seo";
+import { COMMERCIAL_TRADING_CLOSED_MESSAGE, COMMERCIAL_TRADING_OPEN } from "@/lib/trading";
 import { ContactSeller } from "@/components/contact-seller";
 import { SellerReputation } from "@/components/seller-reputation";
 import { reputationSummary } from "@/lib/trust";
@@ -58,7 +59,8 @@ export default async function SellerPage({ params, searchParams }: { params: Pro
           <h1>{shop.name}</h1>
           {shop.imageUrl ? <img className="mk-face" src={shop.imageUrl} alt={`${shop.name} profile`} /> : null}
           {shop.description ? <p>{shop.description}</p> : null}
-          <p>{shop.activeListings} listings can be bought when this shop is taking orders. {shop.completedSales} paid card sales are recorded and have not been refunded. GrandmasterTCG runs the marketplace and is not the seller.</p>
+          <p>{shop.activeListings} listings {COMMERCIAL_TRADING_OPEN ? "can be bought when this shop is taking orders." : "can be browsed. Buying stays closed until a separate approval."} {shop.completedSales} paid card {shop.completedSales === 1 ? "sale is" : "sales are"} recorded and {shop.completedSales === 1 ? "has" : "have"} not been refunded. Parcel dispatch is counted separately below. GrandmasterTCG runs the marketplace and is not the seller.</p>
+          {!COMMERCIAL_TRADING_OPEN ? <p className="mk-banner" role="status">{COMMERCIAL_TRADING_CLOSED_MESSAGE}</p> : null}
           {shop.vacation ? <p>This shop is not taking new orders. Listings that were already paused, removed or out of stock stay that way when the shop returns.</p> : null}
           {shop.business && shop.legalName ? <p>{shop.legalName}. {shop.address}. {shop.contact}</p> : null}
           <ContactSeller slug={slug} available={Boolean(shop.reputation)} label="Message this seller" />
@@ -70,7 +72,7 @@ export default async function SellerPage({ params, searchParams }: { params: Pro
         <label>Game<input name="game" defaultValue={one(query.game)} /></label>
         <button type="submit">Search this shop</button>
       </form>
-      {shop.listings.length === 0 ? <p>{shop.vacation ? "No cards are for sale while this shop is away." : "No cards match."}</p> : shop.listings.map((listing) => (
+      {shop.listings.length === 0 ? <p>{shop.vacation ? "No cards are listed while this shop is away." : "No cards match."}</p> : shop.listings.map((listing) => (
         <article className="inventory-row" key={listing.id}>
           <a href={`/listing/${listing.id}`}>{displayCardName(listing)}</a>
           <span>{listing.game}{listing.set_name ? ` · ${listing.set_name}` : ""}{shownCardNumber(listing) ? ` · ${shownCardNumber(listing)}` : ""}{listing.language ? ` · ${listing.language}` : ""} · {listing.condition} · {listing.stock} in stock</span>

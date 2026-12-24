@@ -2,7 +2,9 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { gbp } from "@/lib/catalog";
+import { LoadingBlock } from "@/components/loading-block";
 import { supabase } from "@/lib/supabase-browser";
+import { COMMERCIAL_TRADING_CLOSED_MESSAGE, COMMERCIAL_TRADING_OPEN } from "@/lib/trading";
 
 type OfferEvent = { action: string; amountPence: number; createdAt: string; note?: string };
 type Offer = {
@@ -179,9 +181,10 @@ export default function OffersPage() {
       <h1>Offers</h1>
       <p><a href="/account">Account</a> · A private offer is one price for one copy.</p>
       {shopMinimumNotice ? <p>{shopMinimumNotice}</p> : null}
-      {!ready ? <p>Loading your offers.</p> : null}
-      {ready && !token ? <p><a href="/login">Sign in</a> to see offers you sent or received.</p> : null}
-      {message ? <p role="status">{message}</p> : null}
+      {!ready ? <LoadingBlock label="Loading your offers." /> : null}
+      {ready && !token ? <p className="mk-empty"><a href="/login">Sign in</a> to see offers you sent or received.</p> : null}
+      {!COMMERCIAL_TRADING_OPEN ? <p className="mk-banner" role="status">{COMMERCIAL_TRADING_CLOSED_MESSAGE}</p> : null}
+      {message ? <p className="mk-notice" role="status">{message}</p> : null}
       <div className="offer-grid">
         <Section title="Sent offers" offers={sent} empty="You have not sent an offer." busy={busy} onAct={act} />
         <section className="account-panel">

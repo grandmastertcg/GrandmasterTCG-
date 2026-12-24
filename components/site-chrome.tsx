@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { SkipLink } from "@/components/skip-link";
 
 const BASKET_KEY = "gmtcg-basket";
 const THEME_KEY = "gmtcg-theme";
@@ -79,6 +80,7 @@ function ShopLinks() {
           <a href="/account/collection?tab=Wishlist">Wishlist</a>
           <a href="/account/messages">Messages</a>
           <a href="/account/offers">Offers</a>
+          <a href="/support">Support centre</a>
         </div>
       </details>
     </>
@@ -92,7 +94,7 @@ export function SiteChrome({ children }: { children: React.ReactNode }) {
   }, []);
   return (
     <div className="market">
-      <a className="mk-skip" href="#content">Skip to content</a>
+      <SkipLink />
       <header className="mk-top">
         <div className="mk-shell mk-nav">
           <a className="mk-logo" href="/"><span>G</span>Grandmaster<b>TCG</b></a>
@@ -107,7 +109,7 @@ export function SiteChrome({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </header>
-      <div id="content">{children}</div>
+      <div id="content" tabIndex={-1}>{children}</div>
       <BottomNav />
     </div>
   );

@@ -10,6 +10,7 @@ import { listingStatusLabel, parseBasisPoints, parsePounds, type ListingAvailabi
 import { emptyInventoryDashboard, type InventoryDashboard } from "@/lib/inventory-dashboard";
 import { displayableImage } from "@/lib/tcgdex";
 import { CommissionNotice } from "@/components/commission-notice";
+import { LoadingBlock } from "@/components/loading-block";
 
 type Row = {
   id: string;
@@ -408,7 +409,7 @@ export default function InventoryPage() {
     await refresh(token);
   }
 
-  if (!ready) return <main className="account inventory-page"><p className="inventory-status" role="status">Checking your account...</p></main>;
+  if (!ready) return <main className="account inventory-page"><LoadingBlock label="Checking your account." /></main>;
   const pages = Math.max(1, Math.ceil(total / 24));
   const shopPhoto = displayableImage(shop.imageUrl);
   return (

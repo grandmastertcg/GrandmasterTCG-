@@ -14,7 +14,7 @@ function missingConfig(error: unknown) {
 
 export async function loadSitemapModel(): Promise<SitemapModel> {
   const [directory, cards, listings, sellers] = await Promise.all([loadDirectoryStrict(), readCatalogueCards(), readSitemapListings(), readSellerPaths()]);
-  const header: Item[] = ["/", "/terms", "/fees", "/privacy"].map((path) => ({ path }));
+  const header: Item[] = ["/", "/terms", "/fees", "/privacy", "/contact", "/support"].map((path) => ({ path }));
   if (directory.games.length > 0) header.push({ path: "/games" });
   for (const game of directory.games) {
     header.push({ path: game.href, lastModified: game.lastModified });
@@ -38,7 +38,7 @@ export async function loadSitemapModel(): Promise<SitemapModel> {
 }
 
 export function staticSitemapModel(): SitemapModel {
-  const header = ["/", "/terms", "/fees", "/privacy"].map((path) => ({ path }));
+  const header = ["/", "/terms", "/fees", "/privacy", "/contact", "/support"].map((path) => ({ path }));
   return { header, products: [], parts: [{ id: 0, productFrom: 0, productTo: 0 }] };
 }
 

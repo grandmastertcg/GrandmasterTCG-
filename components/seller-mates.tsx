@@ -23,7 +23,7 @@ export function SellerMates({ listingId }: { listingId: string }) {
   return (
     <section className="mk-steps" aria-label="More from this seller">
       <h2>More from this seller</h2>
-      <p>These are other cards this seller has in stock at £5 or under. Buying them together uses the same parcel, so postage is still charged once for this seller.</p>
+      <p>These are other cards this seller has listed at £5 or under. Buying stays closed until a separate approval. When buying opens, cards from the same seller can share one parcel, so postage is charged once for this seller.</p>
       <div className="mk-grid">
         {mates.map((product) => (
           <a key={product.id} href={`/listing/${product.id}`}>

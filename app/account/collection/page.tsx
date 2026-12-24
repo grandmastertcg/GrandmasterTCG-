@@ -8,6 +8,7 @@ import { COLLECTION_REMOVE_PHRASE, printingKey } from "@/lib/collection";
 import { RarityBadge, RaritySelect } from "@/components/rarity-control";
 import { rarityOptions } from "@/lib/rarities";
 import { supabase } from "@/lib/supabase-browser";
+import { COMMERCIAL_TRADING_OPEN } from "@/lib/trading";
 import AddCardPanel from "./add-card";
 
 const BASKET_KEY = "gmtcg-basket";
@@ -475,6 +476,7 @@ export default function CollectionPage() {
           <label>Target price in pence<input name="target" /></label>
           <button type="submit">Save to wishlist</button>
         </form>
+        {wishes.length === 0 ? <p className="mk-empty">Your wishlist is empty. Save a card here. A wishlist entry is not added to the basket.</p> : null}
         {wishes.map((wish) => <article key={wish.id}>
           <h2>{wish.name}</h2>
           <p>{wish.set_name}. <RarityBadge game={wish.game ?? wishGame} rarity={wish.rarity} /> Wanted {wish.condition}, quantity {wish.quantity}{wish.target_pence ? `, target ${gbp(wish.target_pence)}` : ""}.</p>
@@ -482,7 +484,7 @@ export default function CollectionPage() {
             <input type="checkbox" checked={wishPick.includes(seller.productId)} onChange={(event) => setWishPick(event.target.checked ? [...wishPick, seller.productId] : wishPick.filter((id) => id !== seller.productId))} />
             {seller.sellerName} {gbp(seller.pricePence)} {seller.condition} stock {seller.stock}
           </label>)}
-          {wish.sellers[0] && <button type="button" onClick={() => rememberBasket([{ productId: wish.sellers[0].productId, quantity: wish.quantity }])}>Add this seller to my basket</button>}
+          {COMMERCIAL_TRADING_OPEN && wish.sellers[0] && <button type="button" onClick={() => rememberBasket([{ productId: wish.sellers[0].productId, quantity: wish.quantity }])}>Add this seller to my basket</button>}
           <button type="button" className="collection-danger" onClick={() => call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "wishlist-delete", id: wish.id }) }).then(() => openTab("Wishlist"))}>Remove</button>
         </article>)}
         {wishPick.length > 0 && <button type="button" onClick={() => previewCost(wishPick.map((productId) => ({ productId, quantity: 1 })))}>Preview selected wishlist cards</button>}

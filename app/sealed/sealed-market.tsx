@@ -65,7 +65,7 @@ export function SealedMarket({ filters, products, games, kinds }: { filters: Fil
                   <strong>{product.name}</strong>
                   <span>{product.game} · {product.setName}</span>
                   <span>{product.kindLabel} · {product.language}{product.edition ? ` · ${product.edition}` : ""}</span>
-                  <span>{product.offers.length === 0 ? "No seller has listed this yet" : product.offers.length === 1 ? `1 seller from ${gbp(low.pricePence)}` : `${product.offers.length} sellers from ${gbp(low.pricePence)}`}</span>
+                  <span>{product.offers.length === 0 ? "No seller listing is shown while sealed sales stay closed" : product.offers.length === 1 ? `1 seller record from ${gbp(low.pricePence)}` : `${product.offers.length} seller records from ${gbp(low.pricePence)}`}</span>
                 </a>
               </li>
             );

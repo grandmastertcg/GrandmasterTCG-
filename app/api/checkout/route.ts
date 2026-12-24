@@ -8,6 +8,7 @@ import { createPendingOrder, sellerKey } from "@/lib/fulfillment";
 import { bundleSize, parcelQuote, postageSize, type PackedItem, type ParcelCard } from "@/lib/shipping";
 import { saleCondition } from "@/lib/catalog";
 import { SEALED_TRADING_CLOSED_MESSAGE, isSealedCondition } from "@/lib/sealed";
+import { COMMERCIAL_TRADING_CLOSED_MESSAGE, COMMERCIAL_TRADING_OPEN } from "@/lib/trading";
 import { listingPacks, sealedPurchaseBlockedIds } from "@/lib/sealed-store";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { sellingBlockedResult } from "@/lib/seller-controls";
@@ -25,6 +26,9 @@ export async function POST(req: NextRequest) {
   let reservedSession: string | null = null;
   try {
     const body = await req.json();
+    if (!COMMERCIAL_TRADING_OPEN) {
+      return NextResponse.json({ error: COMMERCIAL_TRADING_CLOSED_MESSAGE }, { status: 403 });
+    }
     if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 50) {
       return NextResponse.json({ error: "Your basket is empty or invalid." }, { status: 400 });
     }

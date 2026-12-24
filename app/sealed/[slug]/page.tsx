@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Breadcrumbs, ShopFrame } from "@/components/shop-frame";
 import { JsonLd } from "@/components/json-ld";
 import { gbp } from "@/lib/catalog";
-import { SEALED_TRADING_OPEN } from "@/lib/sealed";
+import { SEALED_TRADING_CLOSED_MESSAGE, SEALED_TRADING_OPEN } from "@/lib/sealed";
 import { readSealedProduct } from "@/lib/sealed-store";
 import { breadcrumbJsonLd } from "@/lib/seo";
 import { SealedOffers } from "@/app/sealed/[slug]/sealed-offers";
@@ -17,7 +17,9 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const product = loaded.product;
   return {
     title: `${product.name} ${product.kindLabel} | GrandmasterTCG`,
-    description: `${product.name}, ${product.game}, ${product.setName}, ${product.language}. ${product.manufacturer}. Sealed product page. Prices are the sellers' prices in pounds.`,
+    description: SEALED_TRADING_OPEN
+      ? `${product.name}, ${product.game}, ${product.setName}, ${product.language}. ${product.manufacturer}. Sealed product page. Prices are the sellers' prices in pounds.`
+      : `${product.name}, ${product.game}, ${product.setName}, ${product.language}. ${product.manufacturer}. Sealed catalogue page. This product is not for sale while sealed trading stays closed.`,
     alternates: { canonical: `/sealed/${product.slug}` },
     robots: { index: true, follow: true }
   };
@@ -63,6 +65,7 @@ export default async function SealedProductPage({ params }: { params: Promise<{ 
       <Breadcrumbs items={[{ name: "Home", href: "/" }, { name: "Sealed products", href: "/sealed" }, { name: product.name }]} />
       <h1>{product.name}</h1>
       <p>{product.kindLabel} · {product.game} · {product.setName}</p>
+      {!SEALED_TRADING_OPEN ? <p className="mk-banner" role="status">{SEALED_TRADING_CLOSED_MESSAGE}</p> : null}
       <dl className="sealed-facts">
         <div><dt>Language</dt><dd>{product.language}</dd></div>
         <div><dt>Edition</dt><dd>{edition}</dd></div>
@@ -75,7 +78,7 @@ export default async function SealedProductPage({ params }: { params: Promise<{ 
       {product.offers.length === 0 ? <p>No seller has listed this product yet. Prices, stock and photographs are added by sellers. None are shown until then.</p> : (
         <SealedOffers name={product.name} offers={product.offers} />
       )}
-      <p className="mk-fine">Postage uses this package size and weight. It is not charged as a single card. The lowest listed price is {product.offers[0] ? gbp(product.offers[0].pricePence) : "not set"}.</p>
+      {SEALED_TRADING_OPEN ? <p className="mk-fine">Postage uses this package size and weight. It is not charged as a single card. The lowest listed price is {product.offers[0] ? gbp(product.offers[0].pricePence) : "not set"}.</p> : <p className="mk-fine">This catalogue page records the package size and weight. It is not an offer to sell.</p>}
     </ShopFrame>
   );
 }

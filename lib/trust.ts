@@ -66,6 +66,20 @@ export type ReviewGate = {
   existing: boolean;
 };
 
+/** Paid card sales count every paid card quantity that is not on a refunded parcel. */
+export function paidCardSaleCount(rows: { order_id?: string | null; quantity?: number | null }[], refundedOrders: Set<string>) {
+  return rows.reduce((sum, row) => {
+    if (!row.order_id || refundedOrders.has(row.order_id)) return sum;
+    const quantity = Number(row.quantity);
+    return sum + (Number.isInteger(quantity) && quantity > 0 ? quantity : 1);
+  }, 0);
+}
+
+/** A paid parcel is a paid, unrefunded seller shipment that belongs to a paid card sale. */
+export function paidSaleParcels<T extends { order_id?: string | null; refunded_at?: string | null }>(parcels: T[], soldOrders: Set<string>) {
+  return parcels.filter((row) => Boolean(row.order_id) && !row.refunded_at && soldOrders.has(row.order_id as string));
+}
+
 export function reviewDecision(input: ReviewGate) {
   if (!input.sellerId) return "missing" as const;
   if (input.buyerId === input.sellerId) return "self" as const;

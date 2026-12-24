@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { ThemeToggle } from "@/components/site-chrome";
+import { SkipLink } from "@/components/skip-link";
 import { recoveryCopy, recoveryFailure, recoveryLink } from "@/lib/auth-recovery";
 import { accountServiceMessage, withTimeout } from "@/lib/auth-feedback";
 import { supabase } from "@/lib/supabase-browser";
@@ -103,7 +104,8 @@ export default function Page() {
   const problem = phase === "expired" || phase === "invalid" || phase === "missing" ? recoveryCopy[phase] : "";
 
   return (
-    <main className="join">
+    <main className="join" id="content" tabIndex={-1}>
+      <SkipLink />
       <div className="page-tools"><ThemeToggle /></div>
       <section className="join-card">
         <a href="/">GrandmasterTCG</a>

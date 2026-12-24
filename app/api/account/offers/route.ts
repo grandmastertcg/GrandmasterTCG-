@@ -22,6 +22,7 @@ import { parcelQuote } from "@/lib/shipping";
 import { readMinimumOrder } from "@/lib/shop-settings";
 import { sellingBlockedResult } from "@/lib/seller-controls";
 import { SEALED_TRADING_CLOSED_MESSAGE } from "@/lib/sealed";
+import { COMMERCIAL_TRADING_CLOSED_MESSAGE, COMMERCIAL_TRADING_OPEN } from "@/lib/trading";
 import { sealedPurchaseBlockedIds } from "@/lib/sealed-store";
 import { supabaseAdmin } from "@/lib/supabase";
 
@@ -164,6 +165,7 @@ async function saveSettings(userId: string, body: { listingId?: unknown; enabled
 }
 
 async function submitOffer(userId: string, body: { listingId?: unknown; amount?: unknown }) {
+  if (!COMMERCIAL_TRADING_OPEN) return json({ error: COMMERCIAL_TRADING_CLOSED_MESSAGE }, 403);
   const listingId = String(body.listingId ?? "");
   if (!UUID.test(listingId)) return json({ error: "Unknown listing." }, 400);
   const amount = offerPence(String(body.amount ?? ""));
@@ -257,6 +259,9 @@ async function changeOffer(userId: string, body: { action?: unknown; offerId?: u
   if (action !== "accept" && action !== "decline" && action !== "counter" && action !== "withdraw") {
     return json({ error: "That offer action is not available." }, 400);
   }
+  if ((action === "accept" || action === "counter") && !COMMERCIAL_TRADING_OPEN) {
+    return json({ error: COMMERCIAL_TRADING_CLOSED_MESSAGE }, 403);
+  }
   const offerId = String(body.offerId ?? "");
   if (!UUID.test(offerId)) return json({ error: "That offer could not be found." }, 400);
   const db = supabaseAdmin();
@@ -273,6 +278,7 @@ async function changeOffer(userId: string, body: { action?: unknown; offerId?: u
   const blocked = offerActionError({ actor, action, status: offer.status, turn: offer.turn, expired: false });
   if (blocked) return json({ error: blocked }, 400);
   if (action === "accept" || action === "counter") {
+    if (!COMMERCIAL_TRADING_OPEN) return json({ error: COMMERCIAL_TRADING_CLOSED_MESSAGE }, 403);
     const sellingGate = await sellingBlockedResult(offer.seller_id);
     if (sellingGate.error) return json({ error: "This offer could not be checked, so it was not saved." }, 503);
     if (sellingGate.blocked) return json({ error: sellingGate.blocked }, 403);

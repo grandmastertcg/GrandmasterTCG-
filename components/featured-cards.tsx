@@ -72,7 +72,7 @@ export function FeaturedCards({ cards }: { cards: FeaturedCard[] }) {
               <span aria-hidden="true">‹</span>
             </button>
           )}
-          <a className="mk-feature-photo" href={listingPath(card.id)} onPointerDown={onPointerDown} onPointerUp={onPointerUp} onClick={onPhotoClick}>
+          <a className="mk-feature-photo" href={listingPath(card.id)} aria-label={`View ${name}`} onPointerDown={onPointerDown} onPointerUp={onPointerUp} onClick={onPhotoClick}>
             {cards.map((item, itemIndex) => {
               if (itemIndex !== 0 && itemIndex !== current) return null;
               const sources = featuredPhotoSources(item.image_url);

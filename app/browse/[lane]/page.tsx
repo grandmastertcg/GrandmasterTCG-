@@ -10,9 +10,9 @@ import { breadcrumbJsonLd, pageCount, socialMetadata } from "@/lib/seo";
 export const dynamic = "force-dynamic";
 
 const LANES = {
-  graded: { lane: "graded" as MarketLane, title: "Graded cards for sale in the UK | GrandmasterTCG", heading: "Graded cards", description: "Graded trading cards currently for sale on GrandmasterTCG. Compare the grade, seller and price in pounds." },
-  sealed: { lane: "sealed" as MarketLane, title: "Sealed trading card products | GrandmasterTCG", heading: "Sealed products", description: "Sealed trading card products currently for sale on GrandmasterTCG. Prices are in pounds." },
-  sports: { lane: "sports" as MarketLane, title: "Sports cards for sale in the UK | GrandmasterTCG", heading: "Sports cards", description: "Sports cards currently for sale on GrandmasterTCG. Compare condition, seller and price in pounds." }
+  graded: { lane: "graded" as MarketLane, title: "Graded cards listed in the UK | GrandmasterTCG", heading: "Graded cards", description: "Graded trading cards currently listed on GrandmasterTCG. Compare the grade, seller and price in pounds. Buying stays closed until a separate approval." },
+  sealed: { lane: "sealed" as MarketLane, title: "Sealed trading card catalogue | GrandmasterTCG", heading: "Sealed products", description: "Browse sealed trading card products on GrandmasterTCG. Sealed products are not for sale while sealed trading stays closed." },
+  sports: { lane: "sports" as MarketLane, title: "Sports cards listed in the UK | GrandmasterTCG", heading: "Sports cards", description: "Sports cards currently listed on GrandmasterTCG. Compare condition, seller and price in pounds. Buying stays closed until a separate approval." }
 };
 
 function pageNumber(value: string | string[] | undefined) {

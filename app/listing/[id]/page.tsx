@@ -5,12 +5,14 @@ import { BackToMarket } from "@/components/site-chrome";
 import { SellerMates } from "@/components/seller-mates";
 import { JsonLd } from "@/components/json-ld";
 import { conditionLabel, gbp, saleCondition } from "@/lib/catalog";
-import { SEALED_TRADING_CLOSED_MESSAGE, sealedPurchaseBlocked } from "@/lib/sealed";
+import { sealedPurchaseBlocked } from "@/lib/sealed";
+import { COMMERCIAL_TRADING_OPEN, purchaseClosedMessage } from "@/lib/trading";
 import { displayCardName, shownCardNumber } from "@/lib/card-display";
 import { bundleSize, parcelQuote } from "@/lib/shipping";
 import { ListingPurchase } from "@/components/listing-purchase";
 import { RarityBadge } from "@/components/rarity-control";
 import { loadListing } from "@/lib/public-market";
+import { publicSellerHref } from "@/lib/seller-store";
 import { MakeOffer } from "@/components/make-offer";
 import { PhotoZoom } from "@/components/photo-zoom";
 import { ContactSeller } from "@/components/contact-seller";
@@ -31,8 +33,8 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const title = listingTitle(shown);
   const description = listingDescription(shown);
   const path = listingCanonicalPath(listing);
-  const forSale = listing.forSale !== false && listing.stock > 0 && !sealedPurchaseBlocked(listing);
-  const index = forSale && path === listingPath(listing.id);
+  const listed = listing.forSale !== false && listing.stock > 0 && !sealedPurchaseBlocked(listing);
+  const index = listed && path === listingPath(listing.id);
   return {
     title,
     description,
@@ -52,7 +54,9 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
   if (!listing) notFound();
   const path = listingPath(listing.id);
   const sealedClosed = sealedPurchaseBlocked(listing);
-  const forSale = listing.forSale !== false && listing.stock > 0 && !sealedClosed;
+  const listed = listing.forSale !== false && listing.stock > 0 && !sealedClosed;
+  const forSale = listed && COMMERCIAL_TRADING_OPEN;
+  const closedNote = purchaseClosedMessage(listing);
   const canonical = listingCanonicalPath(listing);
   const card = canonical === path ? null : canonical;
   const shownName = displayCardName(listing);
@@ -65,6 +69,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
   ];
   const minimumNotice = minimumSetting?.enabled ? minimumBeforePurchase(minimumSetting.minimumPence) : "";
   const seller = listing.seller_name?.trim() || "";
+  const sellerHref = await publicSellerHref(listing.sellerId, seller);
   const postage = parcelQuote([{
     postageSize: listing.postage_size,
     quantity: 1,
@@ -83,7 +88,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
         game: listing.game,
         setName: listing.set_name,
         number: shownNumber,
-        offers: forSale ? [{ pricePence: listing.price_pence, stock: listing.stock, url: absoluteUrl(path), sellerName: listing.seller_name }] : []
+        offers: listed && COMMERCIAL_TRADING_OPEN ? [{ pricePence: listing.price_pence, stock: listing.stock, url: absoluteUrl(path), sellerName: listing.seller_name }] : []
       })} />
       <Breadcrumbs items={crumbs} />
       <article className="mk-listing">
@@ -100,19 +105,20 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
             <div><dt>Rarity</dt><dd><RarityBadge game={listing.game} rarity={listing.rarity} /></dd></div>
             <div><dt>Edition</dt><dd>{listing.edition || "Not listed"}</dd></div>
             <div><dt>Finish</dt><dd>{listing.finish || "Not listed"}</dd></div>
-            <div><dt>Language</dt><dd>{listing.language || "Not listed"}</dd></div>
-            <div><dt>Condition</dt><dd>{conditionLabel(listing.condition)}</dd></div>
-            <div><dt>Stock</dt><dd className={forSale ? (listing.stock === 1 ? "mk-stock-low" : "mk-stock-ok") : "mk-stock-off"}>{forSale ? (listing.stock === 1 ? "Only 1 in stock" : `${listing.stock} available`) : "None for sale"}</dd></div>
+            <div><dt className="mk-keep">Language</dt><dd className="mk-keep">{listing.language || "Not listed"}</dd></div>
+            <div><dt className="mk-keep">Condition</dt><dd className="mk-keep">{conditionLabel(listing.condition)}</dd></div>
+            <div><dt>Stock</dt><dd className={listed ? (listing.stock === 1 ? "mk-stock-low" : "mk-stock-ok") : "mk-stock-off"}>{listed ? (listing.stock === 1 ? "Only 1 in stock" : `${listing.stock} listed`) : "None listed"}</dd></div>
           </dl>
-          <section className="mk-purchase" aria-label="Buy this card">
-          <p className="mk-price">{forSale ? gbp(listing.price_pence) : sealedClosed ? SEALED_TRADING_CLOSED_MESSAGE : listing.saleNote || "This listing is no longer in stock."}</p>
-          <p>{seller ? `Sold by ${seller}${listing.seller_business ? ", a business seller" : ", a private seller"}.` : "This listing does not name its seller."} GrandmasterTCG runs the marketplace{seller === "GrandmasterTCG" ? " and is the seller named here." : " and is not the seller of this card."} GrandmasterTCG does not authenticate cards and does not guarantee this seller.</p>
+          <section className="mk-purchase" aria-label="Listing price">
+          <p className="mk-price">{listed ? gbp(listing.price_pence) : listing.saleNote || "This listing is no longer in stock."}</p>
+          {!forSale && closedNote ? <p className="mk-banner" role="status">{closedNote}</p> : null}
+          <p>{seller ? <>Sold by {sellerHref ? <a href={sellerHref}>{seller}</a> : seller}{listing.seller_business ? ", a business seller" : ", a private seller"}.</> : "This listing does not name its seller."} GrandmasterTCG runs the marketplace{seller === "GrandmasterTCG" ? " and is the seller named here." : " and is not the seller of this card."} GrandmasterTCG does not authenticate cards and does not guarantee this seller.</p>
           <ListingPurchase
             id={listing.id}
             name={shownName}
             stock={listing.stock}
             forSale={forSale}
-            saleNote={sealedClosed ? SEALED_TRADING_CLOSED_MESSAGE : listing.saleNote || ""}
+            saleNote={closedNote || listing.saleNote || ""}
             sellerId={listing.sellerId ?? null}
             postageLabel={postage.label}
             postagePence={postage.pence}

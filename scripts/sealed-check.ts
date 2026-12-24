@@ -3,6 +3,7 @@ import { commissionOnBasket, MAX_CARD_PENCE } from "../lib/commission";
 import { groupKeyFor, isSealedListing } from "../lib/market-query";
 import { quoteLines, sameRequestedCard, type RequestedCard } from "../lib/basket-optimise";
 import { SEALED_TRADING_OPEN, isSealedCondition, readSealedDraft, sealedIdentityKey, sealedListingIsGraded, sealedProposalIssues, sealedPurchaseBlocked } from "../lib/sealed";
+import { COMMERCIAL_TRADING_OPEN } from "../lib/trading";
 import { previewSealedCsv } from "../lib/sealed-import";
 import { allocateActualCardFee } from "../lib/loss-prevention";
 import { parcelProceedsStillExposed, parcelReserveOverlap, parcelTailPence } from "../lib/risk-controls";
@@ -89,8 +90,9 @@ check("recovered proceeds are removed once and are not added again as a reserve"
 const csv = previewSealedCsv("name,game,set_name,language,edition,product_kind,release_date,barcode,manufacturer,length_mm,width_mm,height_mm,weight_g,stackable,photograph_file,photograph_rights,source_note\nLocal import box,Other,Local set,English,,booster-box,,12345678,Local maker,200,200,80,500,yes,local.jpg,Shop photograph,Measured by the shop\nLocal import box,Other,Local set,English,,booster-box,,12345678,Local maker,200,200,80,500,yes,https://example.test/a.jpg,Copied,Measured by the shop\n", []);
 check("a catalogue preview accepts one checked row and rejects a copied photograph", csv[0]?.status === "ready" && csv[1]?.status === "invalid");
 check("sealed selling and buying stay closed", SEALED_TRADING_OPEN === false);
+check("commercial trading stays closed", COMMERCIAL_TRADING_OPEN === false);
 check("a factory-sealed product cannot be purchased while trading is closed", sealedPurchaseBlocked({ condition: "Factory sealed" }) && sealedPurchaseBlocked({ condition: "Near Mint (NM)", sealed_product_id: "22222222-2222-4222-8222-222222222222" }));
-check("a near mint card can still be purchased", sealedPurchaseBlocked({ condition: "Near Mint (NM)" }) === false);
+check("a near mint card is not blocked by the sealed gate", sealedPurchaseBlocked({ condition: "Near Mint (NM)" }) === false);
 check("commission on £20 of goods stays 70 pence", commissionOnBasket(2000) === 70);
 check("the £2,500 listing ceiling is unchanged", MAX_CARD_PENCE === 250000);
 

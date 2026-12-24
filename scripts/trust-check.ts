@@ -9,6 +9,8 @@ import {
   moderationNote,
   planMessageBytes,
   publicName,
+  paidCardSaleCount,
+  paidSaleParcels,
   publishedReviewRemains,
   reputationSummary,
   reviewDecision,
@@ -64,6 +66,8 @@ const harsh = reputationSummary({ stars: [1], completedSales: 1, business: true,
 assert(harsh.average === 1 && harsh.positivePercent === 0 && harsh.reviewCount === 1, "One genuine low review stays a low review.");
 const mixed = reputationSummary({ stars: [5, 4, 2], completedSales: 4, business: false, memberSince: null, paidParcels: 3, dispatchedParcels: 2 });
 assert(mixed.average === 3.7 && mixed.positivePercent === 67 && mixed.dispatch?.dispatched === 2, "The average and the dispatch count use the real rows.");
+assert(paidCardSaleCount([{ order_id: "a", quantity: 2 }, { order_id: "b", quantity: 1 }], new Set(["b"])) === 2, "Paid card sales add the paid quantities that were not refunded.");
+assert(paidSaleParcels([{ order_id: "a", refunded_at: null }, { order_id: "c", refunded_at: null }, { order_id: "a", refunded_at: "now" }], new Set(["a"])).length === 1, "A paid parcel is counted only when it belongs to a paid card sale.");
 assert(unreadCount([{ senderId: "seller", createdAt: "2026-12-09T12:00:00Z" }, { senderId: "buyer", createdAt: "2026-12-09T12:05:00Z" }], "buyer", "2026-12-09T11:00:00Z") === 1, "Unread counts only the other person's new messages.");
 assert(sendDecision({ participant: true, blocked: true, restricted: false, body: "Hello" }) === "blocked", "A block stops a new message.");
 assert(sendDecision({ participant: false, blocked: false, restricted: false, body: "Hello" }) === "forbidden", "Someone outside the conversation cannot send.");

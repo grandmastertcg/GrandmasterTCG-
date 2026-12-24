@@ -2,13 +2,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { gbp, saleCondition, type Product } from "@/lib/catalog";
-import { SEALED_TRADING_CLOSED_MESSAGE, sealedPurchaseBlocked } from "@/lib/sealed";
+import { COMMERCIAL_TRADING_OPEN, purchaseBlocked, purchaseClosedMessage } from "@/lib/trading";
 import { chartableBuckets, type CompletedSale } from "@/lib/price-history";
 import { bundleSize, parcelQuote } from "@/lib/shipping";
 import { PostageRates } from "@/components/postage-rates";
 import { RarityBadge } from "@/components/rarity-control";
 import { displayableImage, tcgdexImage } from "@/lib/tcgdex";
-import { BottomNav } from "@/components/site-chrome";
 
 type Offer = Product & { completed_parcels?: number };
 type Sale = CompletedSale;
@@ -118,7 +117,7 @@ export function CardScreen({ slug, initial = null }: { slug: string; initial?: {
   }, [offers, sort]);
 
   function add(offer: Offer) {
-    if (sealedPurchaseBlocked(offer)) return;
+    if (purchaseBlocked(offer)) return;
     const basket = readBasket();
     basket[offer.id] = Math.min((basket[offer.id] || 0) + 1, offer.stock);
     localStorage.setItem(BASKET_KEY, JSON.stringify(basket));
@@ -131,22 +130,7 @@ export function CardScreen({ slug, initial = null }: { slug: string; initial?: {
   const maxPrice = chart.reduce((highest, sale) => Math.max(highest, sale.pricePence), 0);
 
   return (
-    <div className="market">
-      <header className="mk-top">
-        <div className="mk-shell mk-nav">
-          <a className="mk-logo" href="/"><span>G</span>Grandmaster<b>TCG</b></a>
-          <nav className="mk-links" aria-label="Marketplace">
-            <a href="/#market">Market</a>
-            <a href="/account">Sell</a>
-            <a href="/account/collection">Collection</a>
-          </nav>
-          <div className="mk-nav-actions">
-            <a className="mk-account" href="/account">Account</a>
-            <a className="mk-basket-btn" href="/?basket=open">Basket</a>
-          </div>
-        </div>
-      </header>
-      <main className="mk-shell mk-main">
+    <>
         {error && <p className="mk-banner" role="alert">{error}</p>}
         {card && (
           <>
@@ -158,7 +142,7 @@ export function CardScreen({ slug, initial = null }: { slug: string; initial?: {
                 <p>{[card.set_name, card.set_code, card.card_number, card.language, card.finish, card.edition].filter(Boolean).join(" · ")} <RarityBadge game={card.game} rarity={card.rarity} /></p>
                 {card.release_date && <p>Released {card.release_date}</p>}
                 {(card.pictureWithheld || card.image_url?.includes("assets.tcgdex.net")) && <p className="mk-fine">Card text: <a href="https://tcgdex.dev">TCGdex</a>, MIT Licence. Copyright (c) 2021 TCGdex. The picture is not shown. The MIT licence does not cover Pokémon artwork, and a hotlink is not permission to display it. Not affiliated with Nintendo or The Pokémon Company.</p>}
-                <p>{low == null ? "No copies are for sale." : `From ${gbp(low)} · ${sellers} seller${sellers === 1 ? "" : "s"} · ${stock} in stock`}</p>
+                <p>{low == null ? "No copies are listed." : `From ${gbp(low)} · ${sellers} seller${sellers === 1 ? "" : "s"} · ${stock} listed`}</p>
               </div>
             </section>
 
@@ -192,7 +176,7 @@ export function CardScreen({ slug, initial = null }: { slug: string; initial?: {
               <div className="mk-toolbar">
                 <div>
                   <h2>Sellers</h2>
-                  <p>Each row is one seller’s listing. Checkout still buys that listing.</p>
+                  <p>Each row is one seller’s listing. {COMMERCIAL_TRADING_OPEN ? "Checkout still buys that listing." : "Buying stays closed until a separate approval."}</p>
                 </div>
                 <label>
                   <span className="sr">Sort sellers</span>
@@ -211,8 +195,8 @@ export function CardScreen({ slug, initial = null }: { slug: string; initial?: {
                 <input value={grader} placeholder="Grading company" aria-label="Filter by grading company" onChange={(event) => setGrader(event.target.value)} />
                 <input value={grade} placeholder="Grade" aria-label="Filter by grade" onChange={(event) => setGrade(event.target.value)} />
               </div>
-              <p>{totalOffers} seller offer{totalOffers === 1 ? "" : "s"} match. Showing {ordered.length}.</p>
-              {ordered.length === 0 ? <p className="mk-empty">No copies are for sale.</p> : ordered.map((offer) => {
+              <p>{totalOffers} seller {totalOffers === 1 ? "offer" : "offers"} match. Showing {ordered.length}.</p>
+              {ordered.length === 0 ? <p className="mk-empty">No copies are listed.</p> : ordered.map((offer) => {
                 const quote = landed(offer);
                 const record = offer.completed_parcels ? `${offer.completed_parcels} completed parcel${offer.completed_parcels === 1 ? "" : "s"}` : "New seller";
                 return (
@@ -227,7 +211,7 @@ export function CardScreen({ slug, initial = null }: { slug: string; initial?: {
                       </div>
                     </div>
                     <div className="mk-price">{gbp(offer.price_pence)}<small>{gbp(quote.pence)} with postage</small></div>
-                    {sealedPurchaseBlocked(offer) ? <p>{SEALED_TRADING_CLOSED_MESSAGE}</p> : <button className="mk-add" type="button" aria-label={`Add ${card.name} from ${offer.seller_name || "GrandmasterTCG"} to the basket`} onClick={() => add(offer)}>Add to basket</button>}
+                    {purchaseBlocked(offer) ? <p>{purchaseClosedMessage(offer)}</p> : <button className="mk-add" type="button" aria-label={`Add ${card.name} from ${offer.seller_name || "GrandmasterTCG"} to the basket`} onClick={() => add(offer)}>Add to basket</button>}
                   </article>
                 );
               })}
@@ -236,8 +220,6 @@ export function CardScreen({ slug, initial = null }: { slug: string; initial?: {
             </section>
           </>
         )}
-      </main>
-      <BottomNav />
-    </div>
+    </>
   );
 }

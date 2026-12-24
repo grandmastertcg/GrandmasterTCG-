@@ -65,9 +65,9 @@ export function ListingPurchase({
   return (
     <div className="mk-buy">
       <p className={forSale ? (cap === 1 ? "mk-stock-low" : "mk-stock-ok") : "mk-stock-off"}>
-        {forSale ? (cap === 1 ? "Only 1 in stock" : `${cap} available`) : saleNote || "This listing is no longer in stock."}
+        {forSale ? (cap === 1 ? "Only 1 in stock" : `${cap} available`) : saleNote || "This listing cannot be bought."}
       </p>
-      <p className="mk-fine">Postage for this {postageNoun} on its own is {postageLabel}, {gbp(postagePence)}. It is charged once for this seller at checkout.</p>
+      {forSale ? <p className="mk-fine">Postage for this {postageNoun} on its own is {postageLabel}, {gbp(postagePence)}. It is charged once for this seller at checkout.</p> : <p className="mk-fine">Postage is shown so listings can be compared. Checkout stays closed until a separate approval.</p>}
       {forSale && own ? <p className="mk-yours">This is your listing. You cannot buy it.</p> : null}
       {forSale && !own ? (
         <div className="mk-buy-row">
@@ -80,7 +80,8 @@ export function ListingPurchase({
           <button type="button" className="mk-add mk-buy-btn" onClick={add}>Add to basket</button>
         </div>
       ) : null}
-      {inBasket > 0 ? <p className="mk-fine">{inBasket} already in your basket. <a href="/?basket=open">Open basket</a></p> : <p className="mk-fine"><a href="/?basket=open">Open basket</a></p>}
+      {forSale && inBasket > 0 ? <p className="mk-fine">{inBasket} already in your basket. <a href="/?basket=open">Open basket</a></p> : null}
+      {forSale && inBasket === 0 ? <p className="mk-fine"><a href="/?basket=open">Open basket</a></p> : null}
       <p className="mk-fine"><a href="/account/collection?tab=Wishlist">Save to your wishlist</a>. A wishlist entry is not added to the basket.</p>
       {note ? <p role="status">{note}</p> : null}
     </div>

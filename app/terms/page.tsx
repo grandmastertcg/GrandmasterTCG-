@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { CompanyDetails } from "@/components/company-details";
-import { ThemeToggle } from "@/components/site-chrome";
+import { ShopFrame } from "@/components/shop-frame";
 import { PostageRates } from "@/components/postage-rates";
 import { REGISTERED_OFFICE_NOTE } from "@/lib/company";
 import { termsCommissionParagraphs } from "@/lib/commission-copy";
@@ -15,9 +15,8 @@ export const metadata: Metadata = {
 export default async function TermsPage() {
   const commissionParagraphs = termsCommissionParagraphs(await readCommissionSchedule());
   return (
-    <main className="terms">
-      <div className="page-tools"><ThemeToggle /></div>
-      <a href="/">GrandmasterTCG</a>
+    <ShopFrame>
+    <div className="terms">
       <h1>Terms and conditions</h1>
       <p>These terms cover buying and selling on grandmastertcg.co.uk. GrandmasterTCG runs the marketplace. Questions about an order, a listing, a refund, or your information go to <a href="mailto:support@grandmastertcg.co.uk">support@grandmastertcg.co.uk</a>. Creating an account, listing a card, or paying for a card means you accept these terms and the <a href="/privacy">privacy notice</a>. Last updated 15 December 2026.</p>
 
@@ -115,6 +114,7 @@ export default async function TermsPage() {
       <p>The shop keeps your display name, email, listings, photos, orders, tracking numbers, and the UK delivery name and address Stripe collects. That address is shown to the seller of the parcel so they can post it, and to the shop when the shop is the seller. The seller’s sale email includes that address so they can post the card. Stripe handles the card payment and emails the buyer a receipt. The shop does not show your card number on the account page.</p>
 
       <p>These terms are governed by the laws of England and Wales.</p>
-    </main>
+    </div>
+    </ShopFrame>
   );
 }

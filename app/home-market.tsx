@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CONDITIONS, GAMES, POKEMON_NOTES, SALE_CONDITIONS, cardLanguage, gameHue, gameLabel, gbp, languagesFor, marketLanguages, saleCondition, setMatchesLanguage, type Product } from "@/lib/catalog";
-import { SEALED_TRADING_CLOSED_MESSAGE, sealedPurchaseBlocked } from "@/lib/sealed";
+import { COMMERCIAL_TRADING_CLOSED_MESSAGE, COMMERCIAL_TRADING_OPEN, purchaseBlocked, purchaseClosedMessage } from "@/lib/trading";
+import { LoadingBlock } from "@/components/loading-block";
+import { SkipLink } from "@/components/skip-link";
 import { displayCardName, shownCardNumber } from "@/lib/card-display";
 import { COMPANY_STATEMENT, REGISTERED_OFFICE_NOTE } from "@/lib/company";
 import { RarityBadge } from "@/components/rarity-control";
@@ -499,8 +501,8 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
   }
 
   function add(product: Product) {
-    if (sealedPurchaseBlocked(product)) {
-      setNotice(SEALED_TRADING_CLOSED_MESSAGE);
+    if (purchaseBlocked(product)) {
+      setNotice(purchaseClosedMessage(product) || COMMERCIAL_TRADING_CLOSED_MESSAGE);
       return;
     }
     setCart((current) => ({
@@ -695,6 +697,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
 
   return (
     <div className="market">
+      <SkipLink />
       <header className={navOpen ? "mk-top is-open" : "mk-top"}>
         <div className="mk-shell mk-nav">
           <a className="mk-logo" href="/">
@@ -728,7 +731,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
               <input
                 value={qInput}
                 onChange={(event) => setQInput(event.target.value)}
-                placeholder="Search cards, sets or collector numbers"
+                placeholder="Search cards or sets"
                 aria-autocomplete="list"
                 aria-controls={suggestions.length > 0 && qInput.trim().length >= 2 ? "search-suggestions" : undefined}
               />
@@ -789,9 +792,10 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
         </div>
       </header>
 
-      <main className="mk-shell mk-main">
-        {source === "loading" && <p className="mk-banner">Loading the market.</p>}
-        {source === "unavailable" && <p className="mk-banner">The market could not be loaded. Refresh the page to try again.</p>}
+      <main className="mk-shell mk-main" id="content" tabIndex={-1}>
+        {source === "loading" && <LoadingBlock label="Loading the market." />}
+        {source === "unavailable" && <p className="mk-banner" role="alert">The market could not be loaded. Refresh the page to try again.</p>}
+        {!COMMERCIAL_TRADING_OPEN ? <p className="mk-banner" role="status">{COMMERCIAL_TRADING_CLOSED_MESSAGE}</p> : null}
         {notice && <p className="mk-notice" role="status">{notice}</p>}
 
         <section className="mk-hero">
@@ -799,9 +803,9 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
             <div>
               <p className="mk-kicker">UK trading card marketplace</p>
               <h1>Collect More. Sell Smarter.</h1>
-              <p>Compare a real listing’s condition, price and seller, then check out in pounds.</p>
+              <p>{COMMERCIAL_TRADING_OPEN ? "Compare a real listing’s condition, price and seller, then check out in pounds." : "Compare a real listing’s condition, price and seller. Buying stays closed until a separate approval."}</p>
               <div className="mk-hero-actions">
-                <a className="mk-cta" href="#market">Buy cards</a>
+                <a className="mk-cta" href="#market">{COMMERCIAL_TRADING_OPEN ? "Buy cards" : "Browse cards"}</a>
                 <a className="mk-cta mk-cta-gold" href={userId ? "/account" : "/signup"}>Start selling</a>
               </div>
             </div>
@@ -1091,7 +1095,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
               </div>
             )}
 
-            {source === "loading" || (searching && groups.length === 0) ? <p className="mk-banner">Loading results.</p> : source !== "live" ? null : totalGroups === 0 ? (
+            {source === "loading" || (searching && groups.length === 0) ? <LoadingBlock label="Loading results." /> : source !== "live" ? null : totalGroups === 0 ? (
               <div className="mk-empty">
                 <p>{homeBrowse ? "No cards are listed right now." : "No listings match those filters."}</p>
                 <button onClick={resetFilters}>Clear filters</button>
@@ -1127,14 +1131,14 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
                     <div className="mk-price">{gbp(group.low)}</div>
                     <button
                       className="mk-add"
-                      aria-label={group.sellers === 1 && !group.slug && !sealedPurchaseBlocked(group.product) ? `Add ${displayCardName(group.product)} to the basket` : `View ${displayCardName(group.product)}`}
+                      aria-label={group.sellers === 1 && !group.slug && !purchaseBlocked(group.product) ? `Add ${displayCardName(group.product)} to the basket` : `View ${displayCardName(group.product)}`}
                       onClick={(event) => {
                         event.stopPropagation();
-                        if (group.sellers === 1 && !group.slug && !sealedPurchaseBlocked(group.product)) add(group.product);
+                        if (group.sellers === 1 && !group.slug && !purchaseBlocked(group.product)) add(group.product);
                         else openGroup(group);
                       }}
                     >
-                      {group.sellers === 1 && !group.slug && !sealedPurchaseBlocked(group.product) ? "Add" : "View"}
+                      {group.sellers === 1 && !group.slug && !purchaseBlocked(group.product) ? "Add" : "View"}
                     </button>
                   </article>
                 ))}
@@ -1150,7 +1154,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
                     <p>{group.sellers} seller{group.sellers === 1 ? "" : "s"}</p>
                     <div>
                       <strong className="mk-price">{gbp(group.low)}</strong>
-                      <button className="mk-add" aria-label={group.sellers === 1 && !group.slug && !sealedPurchaseBlocked(group.product) ? `Add ${displayCardName(group.product)} to the basket` : `View ${displayCardName(group.product)}`} onClick={(event) => { event.stopPropagation(); if (group.sellers === 1 && !group.slug && !sealedPurchaseBlocked(group.product)) add(group.product); else openGroup(group); }}>{group.sellers === 1 && !group.slug && !sealedPurchaseBlocked(group.product) ? "Add" : "View"}</button>
+                      <button className="mk-add" aria-label={group.sellers === 1 && !group.slug && !purchaseBlocked(group.product) ? `Add ${displayCardName(group.product)} to the basket` : `View ${displayCardName(group.product)}`} onClick={(event) => { event.stopPropagation(); if (group.sellers === 1 && !group.slug && !purchaseBlocked(group.product)) add(group.product); else openGroup(group); }}>{group.sellers === 1 && !group.slug && !purchaseBlocked(group.product) ? "Add" : "View"}</button>
                     </div>
                   </article>
                 ))}
@@ -1176,7 +1180,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
           <ol>
             <li><strong>Search the card.</strong> Filter by game, set, condition, rarity and the most you want to pay.</li>
             <li><strong>Read the copy.</strong> Each row is one listing, so a played copy never hides behind a near mint price.</li>
-            <li><strong>Check out in GBP.</strong> Stripe takes payment and collects a UK shipping address.</li>
+            <li><strong>{COMMERCIAL_TRADING_OPEN ? "Check out in GBP." : "Buying stays closed."}</strong> {COMMERCIAL_TRADING_OPEN ? "Stripe takes payment and collects a UK shipping address." : "Listings can be compared. Checkout stays closed until a separate approval."}</li>
           </ol>
         </details>
       </main>
@@ -1191,14 +1195,17 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
             <span>{REGISTERED_OFFICE_NOTE}</span>
           </div>
           <nav aria-label="Shop">
-            <a href="#market">Buy cards</a>
+            <a href="#market">{COMMERCIAL_TRADING_OPEN ? "Buy cards" : "Browse cards"}</a>
             <a href={userId ? "/account" : "/signup"}>Start selling</a>
+            <a href="/sealed">Sealed products</a>
+            <a href="/support">Support centre</a>
             <a href="mailto:support@grandmastertcg.co.uk">support@grandmastertcg.co.uk</a>
           </nav>
           <nav aria-label="Legal">
             <a href="/terms">Terms and conditions</a>
             <a href="/privacy">Privacy notice</a>
             <a href="/contact">Contact</a>
+            <a href="/fees">Fees</a>
           </nav>
           <span>© {new Date().getFullYear()}</span>
         </div>
@@ -1223,12 +1230,12 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
               <div className="mk-copies">
                 <h3>More cards from this seller</h3>
                 <p className="mk-fine">Postage from {selected.seller_name || "GrandmasterTCG"} is {gbp(postageNote.now.pence)}, {postageNote.now.label}. {postageNote.another.pence === postageNote.now.pence ? "Another raw card from this seller does not change that postage." : `Another raw card from this seller changes it to ${gbp(postageNote.another.pence)}, ${postageNote.another.label}.`}</p>
-                {cheapMates.map((product) => (
+                {COMMERCIAL_TRADING_OPEN ? cheapMates.map((product) => (
                   <button key={product.id} onClick={() => add(product)}>
                     <span>{displayCardName(product)}{bundleSize(product.bundle_size) > 1 ? ` · ${bundleSize(product.bundle_size)} cards` : ""}</span>
                     <b>{gbp(product.price_pence)}</b>
                   </button>
-                ))}
+                )) : null}
               </div>
             )}
             <div className="mk-offer">
@@ -1237,7 +1244,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
                 <strong>{gbp(selected.price_pence)}</strong>
                 <small>{selected.stock === 1 ? "Only 1 in stock" : `${selected.stock} available`}</small>
               </div>
-              {sealedPurchaseBlocked(selected) ? <p>{SEALED_TRADING_CLOSED_MESSAGE}</p> : <button className="mk-add" aria-label={`Add ${displayCardName(selected)} to the basket`} onClick={() => add(selected)}>Add to basket</button>}
+              {purchaseBlocked(selected) ? <p>{purchaseClosedMessage(selected)}</p> : <button className="mk-add" aria-label={`Add ${displayCardName(selected)} to the basket`} onClick={() => add(selected)}>Add to basket</button>}
             </div>
             {copies.length > 0 && (
               <div className="mk-copies">
@@ -1390,8 +1397,9 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
                       : `You cannot buy these cards you listed: ${ownInBasket.map((product) => displayCardName(product)).join("; ")}.`)}
                   </p>
                 )}
-                <button className="mk-checkout" disabled={busy || !sellersReady || overCover || ownInBasket.length > 0 || belowMinimum.length > 0 || (plan !== null && !plan.payable)} onClick={checkout}>
-                  {busy ? "Starting checkout…" : belowMinimum.length > 0 ? "Below the seller minimum" : overCover ? "Over the £2,500 cover" : ownInBasket.length > 0 ? "Remove your own listings" : plan !== null && !plan.payable ? "Current basket cannot be checked out" : sellersReady ? "Secure checkout" : "Loading seller details…"}
+                {!COMMERCIAL_TRADING_OPEN ? <p className="mk-banner" role="status">{COMMERCIAL_TRADING_CLOSED_MESSAGE}</p> : null}
+                <button className="mk-checkout" disabled={!COMMERCIAL_TRADING_OPEN || busy || !sellersReady || overCover || ownInBasket.length > 0 || belowMinimum.length > 0 || (plan !== null && !plan.payable)} onClick={checkout}>
+                  {!COMMERCIAL_TRADING_OPEN ? "Checkout is closed" : busy ? "Starting checkout…" : belowMinimum.length > 0 ? "Below the seller minimum" : overCover ? "Over the £2,500 cover" : ownInBasket.length > 0 ? "Remove your own listings" : plan !== null && !plan.payable ? "Current basket cannot be checked out" : sellersReady ? "Secure checkout" : "Loading seller details…"}
                 </button>
                 <p className="mk-fine">Sign in to check out. Stripe collects the UK shipping address. A business seller, including GrandmasterTCG, can be cancelled for 14 days after the parcel arrives. A private seller is not covered by that right. The card still has to match the listing. Paying the seller does not remove a legal right. Email orders@grandmastertcg.co.uk after a payout.</p>
               </>

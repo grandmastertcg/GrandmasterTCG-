@@ -1,10 +1,11 @@
 import { SALE_GAMES } from "@/lib/catalog";
+import { COMMERCIAL_TRADING_OPEN } from "@/lib/trading";
 import { SPORTS_GAMES, defaultMarketFilters, filtersAreHome, sameCatalogueLanguage, type MarketFilters } from "@/lib/market-query";
 import { COMPANY_LEGAL_NAME, COMPANY_NUMBER, COMPANY_SITE, COMPANY_STATEMENT } from "@/lib/company";
 import { siteOrigin } from "@/lib/indexing";
 
 export const HOME_TITLE = "GrandmasterTCG | UK Trading Card Market";
-export const HOME_DESCRIPTION = "Search Pokémon, Magic, Yu-Gi-Oh!, One Piece and Lorcana singles, plus sports, graded and sealed cards. Compare condition and price, then check out in pounds. The shop keeps 3.5% of the card prices, up to £150, and does not add that fee on top.";
+export const HOME_DESCRIPTION = "Search Pokémon, Magic, Yu-Gi-Oh!, One Piece and Lorcana singles, plus sports, graded and sealed cards. Compare condition and price in pounds. Commercial trading stays closed until a separate approval. The shop keeps 3.5% of the card prices, up to £150, and does not add that fee on top.";
 
 const PRIVATE_PREFIXES = ["/account", "/admin", "/login", "/signup", "/reset-password"] as const;
 
@@ -157,15 +158,19 @@ export function listingDescription(product: { name: string; game: string; set_na
   const place = [product.set_name, product.card_number].filter(Boolean).join(" ");
   const facts = [product.language, product.finish, product.edition, product.rarity, product.condition].filter(Boolean).join(", ");
   const seller = product.seller_name?.trim() || "an independent seller";
-  return `${product.game} card ${product.name}${place ? ` from ${place}` : ""}${facts ? `. ${facts}` : ""}. Sold by ${seller} on GrandmasterTCG, a UK trading card marketplace.`;
+  return `${product.game} card ${product.name}${place ? ` from ${place}` : ""}${facts ? `. ${facts}` : ""}. ${COMMERCIAL_TRADING_OPEN ? "Sold" : "Listed"} by ${seller} on GrandmasterTCG, a UK trading card marketplace.`;
 }
 
 export function gameTitle(game: string) {
-  return `${game} cards for sale in the UK | GrandmasterTCG`;
+  return COMMERCIAL_TRADING_OPEN
+    ? `${game} cards for sale in the UK | GrandmasterTCG`
+    : `${game} cards listed in the UK | GrandmasterTCG`;
 }
 
 export function gameDescription(game: string, listings: number) {
-  return `${listings} ${game} ${listings === 1 ? "listing is" : "listings are"} for sale on GrandmasterTCG. Compare condition, seller and price in pounds.`;
+  return COMMERCIAL_TRADING_OPEN
+    ? `${listings} ${game} ${listings === 1 ? "listing is" : "listings are"} for sale on GrandmasterTCG. Compare condition, seller and price in pounds.`
+    : `${listings} ${game} ${listings === 1 ? "listing is" : "listings are"} listed on GrandmasterTCG. Compare condition, seller and price in pounds. Buying stays closed until a separate approval.`;
 }
 
 export function setTitle(setName: string, game: string) {
@@ -173,7 +178,9 @@ export function setTitle(setName: string, game: string) {
 }
 
 export function setDescription(setName: string, game: string, listings: number) {
-  return `${listings} ${setName} ${game} ${listings === 1 ? "listing is" : "listings are"} for sale on GrandmasterTCG. Compare condition, seller and price in pounds.`;
+  return COMMERCIAL_TRADING_OPEN
+    ? `${listings} ${setName} ${game} ${listings === 1 ? "listing is" : "listings are"} for sale on GrandmasterTCG. Compare condition, seller and price in pounds.`
+    : `${listings} ${setName} ${game} ${listings === 1 ? "listing is" : "listings are"} listed on GrandmasterTCG. Compare condition, seller and price in pounds. Buying stays closed until a separate approval.`;
 }
 
 type OfferInput = {

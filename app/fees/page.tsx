@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { ThemeToggle } from "@/components/site-chrome";
+import { ShopFrame } from "@/components/shop-frame";
 import { commissionSummary, publishedRates, termsCommissionParagraphs } from "@/lib/commission-copy";
 import { formatRate } from "@/lib/commission";
 import { readCommissionSchedule } from "@/lib/commission-store";
@@ -15,9 +15,8 @@ export default async function FeesPage() {
   const rates = publishedRates(schedule);
   const paragraphs = termsCommissionParagraphs(schedule);
   return (
-    <main className="terms">
-      <div className="page-tools"><ThemeToggle /></div>
-      <a href="/">GrandmasterTCG</a>
+    <ShopFrame>
+    <div className="terms">
       <h1>Marketplace fees</h1>
       <p>{commissionSummary(schedule)}</p>
       <h2>Commission</h2>
@@ -25,6 +24,7 @@ export default async function FeesPage() {
       {paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
       <p>The £150 cap stays on the basket. A sale already paid keeps the rate and the commission saved on that order. Later rate changes do not rewrite an existing order.</p>
       <p>Read the <a href="/terms">terms and conditions</a> for postage, refunds and payouts.</p>
-    </main>
+    </div>
+    </ShopFrame>
   );
 }

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { CompanyDetails } from "@/components/company-details";
-import { ThemeToggle } from "@/components/site-chrome";
+import { ShopFrame } from "@/components/shop-frame";
 
 export const metadata: Metadata = {
   title: "Privacy notice | GrandmasterTCG",
@@ -10,9 +10,8 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <main className="terms">
-      <div className="page-tools"><ThemeToggle /></div>
-      <a href="/">GrandmasterTCG</a>
+    <ShopFrame>
+    <div className="terms">
       <h1>Privacy notice</h1>
       <p>This notice says what the shop keeps, why, and how to ask about it. Last updated 15 December 2026. The <a href="/terms">terms and conditions</a> explain the buying and selling rules. Questions go to <a href="mailto:support@grandmastertcg.co.uk">support@grandmastertcg.co.uk</a>.</p>
       <CompanyDetails />
@@ -38,6 +37,7 @@ export default function PrivacyPage() {
 
       <h2>Your choices</h2>
       <p>You can ask what the shop holds about you, ask for a correction, ask for a copy of the information the law lets you take with you, ask the shop to limit or stop a use, or ask for deletion where the shop does not still need the record for an open order, a refund, or its accounts. Write to <a href="mailto:support@grandmastertcg.co.uk">support@grandmastertcg.co.uk</a>. You can also complain to the Information Commissioner’s Office at ico.org.uk.</p>
-    </main>
+    </div>
+    </ShopFrame>
   );
 }

@@ -3,6 +3,8 @@ import {
   cleanMessage,
   cleanNote,
   moderationNote,
+  paidCardSaleCount,
+  paidSaleParcels,
   publicName,
   reportReason,
   RESPONSE_LIMIT,
@@ -289,8 +291,34 @@ export async function loadReviews(userId: string) {
       existing: reviewed.has(`${row.order_id}:${row.seller_id}`)
     });
     if (decision !== "ok") return [];
-    return [{ shipmentId: row.id, orderId: row.order_id, sellerId: row.seller_id }];
+    const arrived = row.received_at || row.delivered_at;
+    return [{
+      shipmentId: row.id,
+      orderId: row.order_id,
+      sellerId: row.seller_id,
+      arrivedAt: arrived,
+      sellerName: "",
+      label: ""
+    }];
   });
+  const sellerIds = [...new Set(eligible.map((row) => row.sellerId))];
+  const names = new Map<string, string>();
+  if (sellerIds.length) {
+    const profiles = await db.from("seller_profiles").select("seller_id,display_name").in("seller_id", sellerIds);
+    for (const row of profiles.data ?? []) {
+      if (row.seller_id && row.display_name) names.set(row.seller_id, row.display_name);
+    }
+    const listings = await db.from("products").select("seller_id,seller_name").in("seller_id", sellerIds);
+    for (const row of listings.data ?? []) {
+      if (row.seller_id && row.seller_name && !names.has(row.seller_id)) names.set(row.seller_id, row.seller_name);
+    }
+  }
+  for (const parcel of eligible) {
+    const sellerName = names.get(parcel.sellerId) || "Seller";
+    const arrived = parcel.arrivedAt ? new Date(parcel.arrivedAt).toLocaleDateString("en-GB") : "arrived";
+    parcel.sellerName = sellerName;
+    parcel.label = `${sellerName} · order ${parcel.orderId.slice(0, 8)} · ${arrived}`;
+  }
   for (const parcel of eligible) {
     const prior = await db.from("trust_notifications").select("id").eq("owner_id", userId).eq("kind", "review").eq("ref_id", parcel.shipmentId).limit(1);
     if (!prior.error && (prior.data ?? []).length === 0) {
@@ -417,12 +445,13 @@ export async function loadPublicReputation(sellerId: string) {
   } catch {
     memberSince = profile.data?.created_at ?? null;
   }
-  const sales = await db.from("order_items").select("order_id, orders!inner(status)").eq("seller_id", sellerId).eq("orders.status", "paid");
+  const sales = await db.from("order_items").select("order_id, quantity, orders!inner(status)").eq("seller_id", sellerId).eq("orders.status", "paid");
   const refunded = await db.from("shipments").select("order_id").eq("seller_id", sellerId).not("refunded_at", "is", null);
   const refundedOrders = new Set((refunded.data ?? []).map((row) => row.order_id));
-  const completedSales = sales.error ? 0 : (sales.data ?? []).filter((row) => !refundedOrders.has(row.order_id)).length;
-  const parcels = await db.from("shipments").select("shipped_at,refunded_at,orders!inner(status)").eq("seller_id", sellerId).eq("orders.status", "paid");
-  const paid = (parcels.data ?? []).filter((row) => !row.refunded_at);
+  const soldOrders = new Set((sales.data ?? []).filter((row) => row.order_id && !refundedOrders.has(row.order_id)).map((row) => row.order_id as string));
+  const completedSales = sales.error ? 0 : paidCardSaleCount(sales.data ?? [], refundedOrders);
+  const parcels = await db.from("shipments").select("order_id,shipped_at,refunded_at,orders!inner(status)").eq("seller_id", sellerId).eq("orders.status", "paid");
+  const paid = parcels.error || sales.error ? [] : paidSaleParcels(parcels.data ?? [], soldOrders);
   return {
     business: profile.data?.seller_business === true,
     memberSince,
