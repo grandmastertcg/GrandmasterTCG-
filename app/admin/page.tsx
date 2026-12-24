@@ -753,7 +753,7 @@ function TransactionsScreen({
         {requests.length === 0 ? <p className="desk-empty">No open refund or dispute requests.</p> : requests.map((request) => (
           <article key={request.id}>
             <div>
-              <strong>{request.kind === "refund" ? "Refund request" : request.kind === "unposted" ? "Not posted in 5 days" : request.kind === "oversold" ? "Sold out at payment" : request.kind === "review" ? "Over £500" : request.kind === "check" ? "No delivery scan" : request.kind === "chargeback" ? "Chargeback" : "Dispute"}</strong>
+              <strong>{request.kind === "refund" ? "Refund request" : request.kind === "refund_failed" ? "Failed refund" : request.kind === "unposted" ? "Not posted in 5 days" : request.kind === "oversold" ? "Sold out at payment" : request.kind === "review" ? "Over £500" : request.kind === "check" ? "No delivery scan" : request.kind === "chargeback" ? "Chargeback" : "Dispute"}</strong>
               <span>{request.email || "No email"} · seller {request.sellerName}</span>
               <span>{request.reason}</span>
               {request.trackingNumber && <span>{request.carrier} {request.trackingNumber}</span>}
@@ -763,7 +763,12 @@ function TransactionsScreen({
             </ul>
             <div>
               <b>{gbp(request.refundPence)}</b>
-              {request.kind === "chargeback" ? <span>Stripe has returned this payment to the buyer’s bank. The seller is not paid.</span> : (
+              {request.kind === "chargeback" ? <span>Stripe has returned this payment to the buyer’s bank. The seller is not paid.</span> : request.kind === "refund_failed" ? (
+                <>
+                  <span>The buyer is still owed this parcel. Retry the refund. Do not release the seller payout.</span>
+                  <button type="button" onClick={() => onDecide(request.id, "refund")}>Retry the refund</button>
+                </>
+              ) : (
                 <>
                   <button type="button" onClick={() => onDecide(request.id, "refund")}>Refund the buyer</button>
                   {request.kind === "check" || request.kind === "review"

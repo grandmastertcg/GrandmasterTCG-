@@ -13,6 +13,7 @@ import { enforceRateLimit } from "@/lib/rate-limit";
 import { sellingBlockedResult } from "@/lib/seller-controls";
 import { BUYER_SELLING_BLOCK_MESSAGE } from "@/lib/support-centre";
 import { sellerPayoutsReady } from "@/lib/seller-payout";
+import { releaseCheckoutStock, reserveCheckoutStock } from "@/lib/checkout-holds";
 import { holdCount } from "@/lib/offer-store";
 import { minimumOrderMessage } from "@/lib/loss-prevention";
 import { acceptedCheckout, offerPaymentError, offerStorageMissing } from "@/lib/offers";
@@ -21,6 +22,7 @@ import { readMinimumOrder } from "@/lib/shop-settings";
 
 export async function POST(req: NextRequest) {
   let releaseOffer: string | null = null;
+  let reservedSession: string | null = null;
   try {
     const body = await req.json();
     if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 50) {
@@ -233,7 +235,7 @@ export async function POST(req: NextRequest) {
       payment_intent_data: { receipt_email: buyer.email },
       success_url: `${base}/account?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${base}/?checkout=cancelled`,
-      ...(offerId ? { expires_at: Math.floor(Date.now() / 1000) + 31 * 60 } : {}),
+      expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
       billing_address_collection: "required",
       shipping_address_collection: { allowed_countries: ["GB"] },
       metadata: {
@@ -244,6 +246,17 @@ export async function POST(req: NextRequest) {
         ...(offerId ? { offer_id: offerId } : {})
       }
     });
+    const held = await reserveCheckoutStock(
+      session.id,
+      new Date((session.expires_at ?? Math.floor(Date.now() / 1000) + 31 * 60) * 1000),
+      lines.map((line) => ({ listingId: line.product_id, quantity: line.quantity })),
+      offerId || null
+    );
+    if (!held) {
+      await stripe.checkout.sessions.expire(session.id);
+      throw new Error("A card is no longer available in that quantity.");
+    }
+    reservedSession = session.id;
     const orderId = await createPendingOrder({
       sessionId: session.id,
       buyerId: buyer.id,
@@ -260,8 +273,10 @@ export async function POST(req: NextRequest) {
       if (bound.data !== true) throw new Error("The offer checkout could not be saved.");
       releaseOffer = null;
     }
+    reservedSession = null;
     return NextResponse.json({ url: session.url });
   } catch (e) {
+    if (reservedSession) await releaseCheckoutStock(reservedSession);
     if (releaseOffer) await supabaseAdmin().rpc("offer_release_payment", { p_offer: releaseOffer });
     const message = e instanceof Error ? e.message : "Unable to start checkout.";
     return NextResponse.json({ error: message }, { status: 400 });

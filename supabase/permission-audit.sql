@@ -122,6 +122,12 @@ begin
     foreach offer_fn in array array[
       'public.offer_try_accept(uuid, integer)',
       'public.take_listing_stock(uuid, integer, uuid)',
+      'public.take_listing_stock(uuid, integer, uuid, text)',
+      'public.checkout_hold_count(uuid, text)',
+      'public.checkout_reserve_basket(text, timestamptz, jsonb, uuid)',
+      'public.checkout_release_session(text)',
+      'public.checkout_release_expired()',
+      'public.checkout_mark_taken(text, uuid)',
       'public.offer_is_reserved(uuid)',
       'public.offer_reserved_count(uuid, uuid)',
       'public.market_available_stock(uuid, integer)',

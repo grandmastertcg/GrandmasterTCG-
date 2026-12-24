@@ -54,6 +54,7 @@ export async function parcelNeedsReview(orderId: string, sellerId: string | null
 
 function holdMessage(kind: string | null) {
   if (kind === "refund") return "Payout is on hold because the buyer requested a refund.";
+  if (kind === "refund_failed") return "The card refund failed. The buyer is still owed this parcel.";
   if (kind === "unposted") return "Payout is on hold because this parcel was not posted within 5 days.";
   if (kind === "oversold") return "Payout is on hold because the card was no longer in stock when payment finished.";
   return "Payout is on hold because the buyer opened a dispute.";
@@ -264,7 +265,7 @@ export async function finalizeCheckout(sessionId: string, verifiedEventCreated?:
 
   const { data: claimed, error: claimError } = await db.from("orders").update({ stock_adjusted: true }).eq("id", order.id).eq("stock_adjusted", false).select("id").maybeSingle();
   if (claimError) throw new Error(claimError.message);
-  if (claimed) await takeOrderStock(order.id);
+  if (claimed) await takeOrderStock(order.id, sessionId);
 
   await applyStripeFee(order.id);
   if (justPaid) await sendSaleEmails(order.id);
@@ -583,9 +584,21 @@ async function booksForTransfer(transferId: string, requested: number) {
   if (!connectedBalanceAccepted(stripeBalanceMode(), readingLivemode(transferBalance), false)) return null;
   const transferStatus = transferBalance.status === "pending" || transferBalance.status === "available" ? transferBalance.status : null;
   const reversals = await stripe.transfers.listReversals(transferId, { limit: 10 });
-  const reserveList = await stripe.balanceTransactions.list({ limit: 100 });
-  if (reserveList.has_more || reserveList.data.some((row) => !connectedBalanceAccepted(stripeBalanceMode(), readingLivemode(row), false))) return null;
-  const unusedReserves = reserveList.data.filter((row) => row.currency === "gbp" && row.reporting_category === "connect_reserved_funds");
+  const reserveRows: { id: string; amount: number; created?: number; currency: string; reporting_category: string; livemode?: boolean }[] = [];
+  let startingAfter = "";
+  for (let page = 0; page < 20; page += 1) {
+    const reserveList = await stripe.balanceTransactions.list({
+      limit: 100,
+      ...(startingAfter ? { starting_after: startingAfter } : {})
+    });
+    if (reserveList.data.some((row) => !connectedBalanceAccepted(stripeBalanceMode(), readingLivemode(row), false))) return null;
+    reserveRows.push(...reserveList.data);
+    if (!reserveList.has_more || reserveList.data.length === 0) break;
+    startingAfter = reserveList.data[reserveList.data.length - 1]?.id ?? "";
+    if (!startingAfter) return null;
+    if (page === 19 && reserveList.has_more) return null;
+  }
+  const unusedReserves = reserveRows.filter((row) => row.currency === "gbp" && row.reporting_category === "connect_reserved_funds");
   const refunds: ReversalRefund[] = [];
   for (const reversal of reversals.data ?? []) {
     const balanceId = typeof reversal.balance_transaction === "string" ? reversal.balance_transaction : reversal.balance_transaction?.id;
@@ -787,13 +800,35 @@ export async function refundShipment(shipmentId: string) {
     note = fresh?.payout_error ?? note;
   }
   const existingRefunds = await stripe.refunds.list({ charge: order.charge_id, limit: 100 });
-  const existingRefund = existingRefunds.data.find((refund) => refund.metadata?.shipment_id === current.id);
+  const parcelRefunds = existingRefunds.data.filter((refund) => refund.metadata?.shipment_id === current.id);
+  const existingRefund = parcelRefunds.find((refund) => refund.status !== "failed" && refund.status !== "canceled");
+  const failedRefund = parcelRefunds.find((refund) => refund.status === "failed" || refund.status === "canceled");
   if (!existingRefund && existingRefunds.has_more) throw new Error("The existing refund could not be confirmed, so another one was not sent.");
-  const refund = existingRefund ?? await stripe.refunds.create({
-    charge: order.charge_id,
-    amount: gross,
-    metadata: { shipment_id: current.id }
-  }, { idempotencyKey: refundIdempotencyKey(current.id) });
+  let refund = existingRefund;
+  if (!refund) {
+    try {
+      refund = await stripe.refunds.create({
+        charge: order.charge_id,
+        amount: gross,
+        metadata: { shipment_id: current.id }
+      }, { idempotencyKey: refundIdempotencyKey(current.id, failedRefund?.id) });
+    } catch {
+      await reopenFailedRefund({
+        id: failedRefund?.id,
+        metadata: { shipment_id: current.id },
+        failure_reason: "retry_refused"
+      });
+      throw new Error("The card refund failed. The buyer is still owed this parcel.");
+    }
+  }
+  if (refund.status === "failed" || refund.status === "canceled") {
+    await reopenFailedRefund({
+      id: refund.id,
+      metadata: { shipment_id: current.id },
+      failure_reason: refund.failure_reason ?? "failed"
+    });
+    throw new Error("The card refund failed. The buyer is still owed this parcel.");
+  }
   const { error: saveError } = await db.from("shipments").update({
     refunded_at: new Date().toISOString(),
     stripe_refund_id: refund.id,
@@ -801,6 +836,29 @@ export async function refundShipment(shipmentId: string) {
     payout_error: preservedLedger(note)
   }).eq("id", current.id);
   if (saveError) throw new Error(saveError.message);
+}
+
+export async function reopenFailedRefund(refund: { id?: unknown; metadata?: unknown; failure_reason?: unknown }) {
+  const refundId = typeof refund.id === "string" ? refund.id : "";
+  const metadata = refund.metadata && typeof refund.metadata === "object" ? refund.metadata as { shipment_id?: unknown } : null;
+  const shipmentId = typeof metadata?.shipment_id === "string" ? metadata.shipment_id : "";
+  if (!refundId && !shipmentId) return;
+  const db = supabaseAdmin();
+  const loaded = shipmentId
+    ? await db.from("shipments").select("id,hold_at,hold_kind,payout_error,stripe_refund_id").eq("id", shipmentId).maybeSingle()
+    : await db.from("shipments").select("id,hold_at,hold_kind,payout_error,stripe_refund_id").eq("stripe_refund_id", refundId).maybeSingle();
+  if (loaded.error || !loaded.data?.id) return;
+  if (loaded.data.stripe_refund_id && refundId && loaded.data.stripe_refund_id !== refundId) return;
+  const reason = typeof refund.failure_reason === "string" && refund.failure_reason ? refund.failure_reason : "failed";
+  const { error } = await db.from("shipments").update({
+    refunded_at: null,
+    released_at: null,
+    hold_at: loaded.data.hold_at ?? new Date().toISOString(),
+    hold_kind: "refund_failed",
+    hold_reason: "The card refund failed. The buyer is still owed this parcel.",
+    payout_error: `The card refund failed (${reason}). The buyer is still owed this parcel.`
+  }).eq("id", loaded.data.id);
+  if (error) throw new Error(error.message);
 }
 
 export async function releaseHold(shipmentId: string) {
@@ -1062,15 +1120,26 @@ async function settleTakenStock(productId: string, quantity: number, exceptOffer
   return false;
 }
 
-async function takeStock(productId: string, quantity: number, exceptOfferId?: string) {
+async function takeStock(productId: string, quantity: number, exceptOfferId?: string, exceptSession?: string) {
   const db = supabaseAdmin();
   const locked = await db.rpc("take_listing_stock", {
     p_listing: productId,
     p_qty: quantity,
-    p_except_offer: exceptOfferId ?? null
+    p_except_offer: exceptOfferId ?? null,
+    p_except_session: exceptSession ?? null
   });
   if (!locked.error) return locked.data === true ? settleTakenStock(productId, quantity, exceptOfferId) : false;
-  if (!offerStorageMissing(locked.error.message)) throw new Error(locked.error.message);
+  if (/p_except_session|could not find the function/i.test(locked.error.message)) {
+    const retry = await db.rpc("take_listing_stock", {
+      p_listing: productId,
+      p_qty: quantity,
+      p_except_offer: exceptOfferId ?? null
+    });
+    if (!retry.error) return retry.data === true ? settleTakenStock(productId, quantity, exceptOfferId) : false;
+    if (!offerStorageMissing(retry.error.message)) throw new Error(retry.error.message);
+  } else if (!offerStorageMissing(locked.error.message)) {
+    throw new Error(locked.error.message);
+  }
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const { data: product, error } = await db.from("products").select("stock").eq("id", productId).maybeSingle();
     if (error) throw new Error(error.message);
@@ -1141,7 +1210,7 @@ async function moveLinkedCopies(productId: string, direction: "sale" | "restore"
   return "failed" as const;
 }
 
-async function takeOrderStock(orderId: string) {
+async function takeOrderStock(orderId: string, sessionId?: string) {
   const db = supabaseAdmin();
   const { data: items, error } = await db.from("order_items").select("product_id,quantity,seller_id").eq("order_id", orderId);
   if (error) throw new Error(error.message);
@@ -1162,7 +1231,7 @@ async function takeOrderStock(orderId: string) {
     for (const [productId, quantity] of combined) {
       const line = { productId, quantity };
       const exceptOfferId = reservedOffer && reservedOffer.listingId === line.productId ? reservedOffer.offerId : undefined;
-      const ok = await takeStock(line.productId, line.quantity, exceptOfferId);
+      const ok = await takeStock(line.productId, line.quantity, exceptOfferId, sessionId);
       if (!ok) {
         short = true;
         break;
@@ -1223,8 +1292,13 @@ async function applyStripeFee(orderId: string) {
 
   let fee = order.stripe_fee_pence;
   if (fee == null) {
-    const charge = await stripeClient().charges.retrieve(order.charge_id, { expand: ["balance_transaction"] });
-    const balance = charge.balance_transaction;
+    let balance: string | { fee: number } | null = null;
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const charge = await stripeClient().charges.retrieve(order.charge_id, { expand: ["balance_transaction"] });
+      balance = charge.balance_transaction;
+      if (balance && typeof balance !== "string") break;
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
     if (!balance || typeof balance === "string") return;
     fee = balance.fee;
     const { data: saved } = await db.from("orders").update({ stripe_fee_pence: fee }).eq("id", order.id).is("stripe_fee_pence", null).select("stripe_fee_pence").maybeSingle();

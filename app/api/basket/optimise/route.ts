@@ -354,7 +354,9 @@ async function withAvailableStock(rows: ListingRow[]) {
       if (/offer_reserved_count|does not exist|schema cache|could not find/i.test(counted.error.message)) return;
       throw new Error(counted.error.message);
     }
-    holds.set(id, Number(counted.data) || 0);
+    const checkoutHeld = await db.rpc("checkout_hold_count", { p_listing: id, p_except_session: null });
+    const extra = !checkoutHeld.error && typeof checkoutHeld.data === "number" ? checkoutHeld.data : 0;
+    holds.set(id, (Number(counted.data) || 0) + extra);
   }));
   return rows.map((row) => ({ ...row, stock: Math.max(0, row.stock - (holds.get(row.id) ?? 0)) }));
 }

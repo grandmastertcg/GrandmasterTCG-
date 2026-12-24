@@ -1,3 +1,4 @@
+import { checkoutHoldCount } from "@/lib/checkout-holds";
 import { offerStorageMissing } from "@/lib/offers";
 import { supabaseAdmin } from "@/lib/supabase";
 
@@ -6,16 +7,16 @@ type Database = ReturnType<typeof supabaseAdmin>;
 export async function holdCount(listingId: string, exceptOfferId: string | null) {
   const db = supabaseAdmin();
   const counted = await db.rpc("offer_reserved_count", { p_listing: listingId, p_except: exceptOfferId });
-  if (!counted.error && typeof counted.data === "number") return counted.data;
+  if (!counted.error && typeof counted.data === "number") return counted.data + await checkoutHoldCount(listingId, null);
   if (counted.error && !offerStorageMissing(counted.error.message)) throw new Error(counted.error.message);
   let query = db.from("offers").select("id", { count: "exact", head: true }).eq("listing_id", listingId).eq("status", "accepted").gt("expires_at", new Date().toISOString());
   if (exceptOfferId) query = query.neq("id", exceptOfferId);
   const result = await query;
   if (result.error) {
-    if (offerStorageMissing(result.error.message)) return 0;
+    if (offerStorageMissing(result.error.message)) return checkoutHoldCount(listingId, null);
     throw new Error(result.error.message);
   }
-  return result.count ?? 0;
+  return (result.count ?? 0) + await checkoutHoldCount(listingId, null);
 }
 
 export async function releaseOfferSession(sessionId: string) {

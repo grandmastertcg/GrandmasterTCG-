@@ -7,8 +7,8 @@ export function reversalIdempotencyKey(shipmentId: string, amount: number) {
   return `reversal_${shipmentId}_${amount}`;
 }
 
-export function refundIdempotencyKey(shipmentId: string) {
-  return `refund_${shipmentId}`;
+export function refundIdempotencyKey(shipmentId: string, failedRefundId?: string | null) {
+  return failedRefundId ? `refund_${shipmentId}_${failedRefundId}` : `refund_${shipmentId}`;
 }
 
 export function reinstateIdempotencyKey(shipmentId: string, disputeId: string) {

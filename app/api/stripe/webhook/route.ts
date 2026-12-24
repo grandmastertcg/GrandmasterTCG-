@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { stripeClient } from "@/lib/stripe";
-import { finalizeCheckout, holdChargeback, recoverPaidSellers, repayChargeback, syncDisputeFee } from "@/lib/fulfillment";
+import { finalizeCheckout, holdChargeback, recoverPaidSellers, reopenFailedRefund, repayChargeback, syncDisputeFee } from "@/lib/fulfillment";
+import { releaseCheckoutStock, releaseExpiredCheckoutStock } from "@/lib/checkout-holds";
 import { releaseOfferSession } from "@/lib/offer-store";
 import { claimStripeEvent, disputeIsStale, failStripeEvent, finishStripeEvent, newerDisputeEvents, type StripeEventRecord } from "@/lib/stripe-events";
 import { webhookRequestRejection } from "@/lib/payment-guards";
@@ -66,7 +67,12 @@ async function applyEvent(event: StripeEvent): Promise<"applied" | "skipped"> {
   }
   if ((event.type === "checkout.session.expired" || event.type === "checkout.session.async_payment_failed") && typeof event.data.object.id === "string") {
     await releaseOfferSession(event.data.object.id);
+    await releaseCheckoutStock(event.data.object.id);
   }
+  if (event.type === "refund.failed") {
+    await reopenFailedRefund(event.data.object);
+  }
+  await releaseExpiredCheckoutStock();
   return "applied" as const;
 }
 
