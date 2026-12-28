@@ -790,6 +790,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
           <nav id="market-menu" className="mk-links" aria-label="Marketplace">
             <button type="button" className={lane === "singles" ? "is-on" : ""} aria-pressed={lane === "singles"} onClick={() => chooseLane("singles")}>Singles</button>
             <button type="button" className={lane === "graded" ? "is-on" : ""} aria-pressed={lane === "graded"} onClick={() => chooseLane("graded")}>Graded cards</button>
+            <a href="/games">Games</a>
             <a href="/sealed">Sealed</a>
             {sealedListings.length > 0 && <button type="button" className={lane === "sealed" ? "is-on" : ""} aria-pressed={lane === "sealed"} onClick={() => chooseLane("sealed")}>Sealed products</button>}
             <button type="button" className={lane === "sports" ? "is-on" : ""} aria-pressed={lane === "sports"} onClick={() => chooseLane("sports")}>Sports cards</button>
