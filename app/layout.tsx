@@ -16,7 +16,8 @@ export const metadata: Metadata = {
   applicationName: "GrandmasterTCG",
   manifest: "/manifest.webmanifest",
   icons: { icon: "/icon.svg" },
-  openGraph: { siteName: "GrandmasterTCG", locale: "en_GB", type: "website" },
+  openGraph: { siteName: "GrandmasterTCG", locale: "en_GB", type: "website", images: [{ url: "/icon.svg", alt: "GrandmasterTCG" }] },
+  twitter: { card: "summary", title: HOME_TITLE, description: HOME_DESCRIPTION },
   ...(googleVerification ? { verification: { google: googleVerification } } : {})
 };
 

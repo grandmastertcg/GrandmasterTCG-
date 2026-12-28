@@ -4,6 +4,7 @@ import { JsonLd } from "@/components/json-ld";
 import { Breadcrumbs, ShopFrame } from "@/components/shop-frame";
 import { loadCatalogueCard } from "@/lib/public-market";
 import { absoluteUrl, breadcrumbJsonLd, cardPath, gamePath, listingDescription, listingPath, productJsonLd, setPath, socialMetadata } from "@/lib/seo";
+import { COMMERCIAL_TRADING_OPEN } from "@/lib/trading";
 import { CardScreen } from "./card-screen";
 
 export const dynamic = "force-dynamic";
@@ -54,12 +55,12 @@ export default async function CardPage({ params }: { params: Promise<{ slug: str
         game: card.game,
         setName: card.set_name,
         number: card.card_number,
-        offers: loaded.offers.filter((offer) => offer.stock > 0).map((offer) => ({
+        offers: COMMERCIAL_TRADING_OPEN ? loaded.offers.filter((offer) => offer.stock > 0).map((offer) => ({
           pricePence: offer.price_pence,
           stock: offer.stock,
           url: absoluteUrl(listingPath(offer.id)),
           sellerName: offer.seller_name
-        }))
+        })) : []
       })} />
       <CardScreen slug={slug} initial={{
         card,

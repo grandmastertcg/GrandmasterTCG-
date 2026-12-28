@@ -70,9 +70,8 @@ const offer = productJsonLd({
   game: "Pokémon",
   offers: [{ pricePence: 99, stock: 1, url: "https://grandmastertcg.co.uk/listing/ce8c74c9-13a9-4f66-9182-1d85896c4764", sellerName: "Ada" }]
 });
-assert((offer.offers as { priceCurrency: string; price: number; seller: { name: string } }).priceCurrency === "GBP", "Offers use pounds.");
-assert((offer.offers as { price: number }).price === 0.99, "The structured price matches a 99p listing.");
-assert((offer.offers as { seller: { name: string } }).seller.name === "Ada", "An independent seller is named.");
+assert(!("offers" in offer), "Closed trading does not advertise a listing as available to buy.");
+assert(!JSON.stringify(offer).includes("InStock"), "Closed trading does not mark a card as in stock for purchase.");
 const unnamed = productJsonLd({
   name: "Unnamed seller card",
   description: "A card.",
@@ -80,7 +79,7 @@ const unnamed = productJsonLd({
   game: "Pokémon",
   offers: [{ pricePence: 99, stock: 1, url: "https://grandmastertcg.co.uk/listing/ce8c74c9-13a9-4f66-9182-1d85896c4764", sellerName: "" }]
 });
-assert(!("seller" in (unnamed.offers as object)), "A missing seller name is not replaced with the shop.");
+assert(!("offers" in unnamed), "A closed listing does not invent a seller offer.");
 assert(listingCanonicalPath({ id: "ce8c74c9-13a9-4f66-9182-1d85896c4764", catalogue_slug: "giovanni", catalogue_language: "English", language: "English" }) === "/card/giovanni", "A grouped listing points search at its card.");
 assert(listingCanonicalPath({ id: "ce8c74c9-13a9-4f66-9182-1d85896c4764", catalogue_slug: "giovanni", catalogue_language: "Japanese", language: "English" }) === "/listing/ce8c74c9-13a9-4f66-9182-1d85896c4764", "A different catalogue language keeps the listing address.");
 assert(!JSON.stringify(offer).includes("aggregateRating"), "Ratings are not invented.");

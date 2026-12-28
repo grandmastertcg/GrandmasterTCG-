@@ -216,15 +216,15 @@ export function productJsonLd(input: {
       input.number ? { "@type": "PropertyValue", name: "Collector number", value: input.number } : null
     ].filter(Boolean);
   }
-  if (priced.length === 1) {
+  if (COMMERCIAL_TRADING_OPEN && priced.length === 1) {
     product.offers = offerJsonLd(priced[0]);
-  } else if (priced.length > 1) {
+  } else if (COMMERCIAL_TRADING_OPEN && priced.length > 1) {
     const prices = priced.map((offer) => offer.pricePence);
     product.offers = {
       "@type": "AggregateOffer",
       priceCurrency: "GBP",
-    lowPrice: pounds(Math.min(...prices)),
-    highPrice: pounds(Math.max(...prices)),
+      lowPrice: pounds(Math.min(...prices)),
+      highPrice: pounds(Math.max(...prices)),
       offerCount: priced.length,
       url: input.url,
       availability: "https://schema.org/InStock",
@@ -304,7 +304,8 @@ export function homeJsonLd() {
 }
 
 export function socialMetadata(input: { title: string; description: string; path: string; image?: string | null; imageAlt?: string }) {
-  const images = input.image ? [{ url: input.image, alt: input.imageAlt || input.title }] : undefined;
+  const image = input.image?.trim() || "/icon.svg";
+  const images = [{ url: image, alt: input.imageAlt || input.title }];
   return {
     openGraph: {
       title: input.title,
@@ -316,10 +317,10 @@ export function socialMetadata(input: { title: string; description: string; path
       images
     },
     twitter: {
-      card: images ? "summary_large_image" as const : "summary" as const,
+      card: "summary_large_image" as const,
       title: input.title,
       description: input.description,
-      images: images?.map((image) => image.url)
+      images: images.map((item) => item.url)
     }
   };
 }

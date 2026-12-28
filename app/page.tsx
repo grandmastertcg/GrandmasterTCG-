@@ -7,7 +7,7 @@ import { type Product } from "@/lib/catalog";
 import { filtersAreHome, readMarketFilters, type MarketGroup } from "@/lib/market-query";
 import { loadFeaturedCards } from "@/lib/featured-cards";
 import { loadDirectory, loadMarketPage } from "@/lib/public-market";
-import { absoluteUrl, HOME_DESCRIPTION, homeJsonLd, marketIndexDecision, needsOwnCanonicalLink, publishedCanonical } from "@/lib/seo";
+import { absoluteUrl, HOME_DESCRIPTION, HOME_TITLE, homeJsonLd, marketIndexDecision, needsOwnCanonicalLink, publishedCanonical, socialMetadata } from "@/lib/seo";
 import { readMinimumOrder } from "@/lib/shop-settings";
 
 export const dynamic = "force-dynamic";
@@ -31,7 +31,8 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
     title: decision.title,
     description: decision.description || HOME_DESCRIPTION,
     alternates: needsOwnCanonicalLink(canonicalPath) ? undefined : { canonical: canonicalPath },
-    robots: { index: decision.index && !collapsed, follow: decision.follow }
+    robots: { index: decision.index && !collapsed, follow: decision.follow },
+    ...socialMetadata({ title: decision.title || HOME_TITLE, description: decision.description || HOME_DESCRIPTION, path: canonicalPath, image: "/icon.svg", imageAlt: "GrandmasterTCG" })
   };
 }
 

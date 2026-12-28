@@ -59,6 +59,7 @@ export function BottomNav() {
     <nav className="mk-dock" aria-label="Primary">
       <a href="/">Home</a>
       <a href="/#market">Market</a>
+      <a href="/games">Games</a>
       <a href="/sealed">Sealed</a>
       <a href="/account">Sell</a>
       <a href="/account/collection">Collection</a>
@@ -100,6 +101,7 @@ export function SiteChrome({ children }: { children: React.ReactNode }) {
           <a className="mk-logo" href="/"><span>G</span>Grandmaster<b>TCG</b></a>
           <nav className="mk-links" aria-label="Marketplace">
             <a href="/#market">Market</a>
+            <a href="/games">Games</a>
             <ShopLinks />
           </nav>
           <div className="mk-nav-actions">

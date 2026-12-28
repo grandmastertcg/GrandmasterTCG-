@@ -12,6 +12,7 @@ export function ShopFrame({ children }: { children: React.ReactNode }) {
           </div>
           <nav aria-label="Shop">
             <a href="/">Market</a>
+            <a href="/games">Games</a>
             <a href="/sealed">Sealed products</a>
             <a href="/account">Sell</a>
             <a href="/support">Support centre</a>

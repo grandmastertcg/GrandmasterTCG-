@@ -5,7 +5,7 @@ import { JsonLd } from "@/components/json-ld";
 import { gbp } from "@/lib/catalog";
 import { displayCardName, shownCardNumber } from "@/lib/card-display";
 import { loadSellerStore } from "@/lib/seller-store";
-import { absoluteUrl, sellerPath } from "@/lib/seo";
+import { absoluteUrl, sellerPath, socialMetadata } from "@/lib/seo";
 import { COMMERCIAL_TRADING_CLOSED_MESSAGE, COMMERCIAL_TRADING_OPEN } from "@/lib/trading";
 import { ContactSeller } from "@/components/contact-seller";
 import { SellerReputation } from "@/components/seller-reputation";
@@ -29,7 +29,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     description,
     alternates: { canonical: shop.path },
     robots: { index: true, follow: true },
-    openGraph: { title, description, url: absoluteUrl(shop.path), type: "website" }
+    ...socialMetadata({ title, description, path: shop.path, image: shop.imageUrl, imageAlt: `${shop.name} shop` })
   };
 }
 
