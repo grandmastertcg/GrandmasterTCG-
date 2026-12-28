@@ -87,7 +87,8 @@ export function poundsFromPence(pence: number | null) {
 export function authorisedScanImage(url: string | null | undefined) {
   if (!url) return null;
   if (url.includes("assets.tcgdex.net") || /scryfall\.(com|io)/i.test(url)) return null;
-  if (!url.startsWith("/") && !url.startsWith("https://")) return null;
+  const localPhoto = /^http:\/\/(127\.0\.0\.1|localhost):54321\/storage\/v1\/object\/public\/card-photos\//.test(url);
+  if (!url.startsWith("/") && !url.startsWith("https://") && !localPhoto) return null;
   return url;
 }
 

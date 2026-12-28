@@ -72,7 +72,7 @@ export default function MessagesPage() {
       <p>{TRUST_WARNING}</p>
       {!ready ? <LoadingBlock label="Loading your messages." /> : null}
       {ready && !token ? <p className="mk-empty"><a href="/login">Sign in</a> to see your messages.</p> : null}
-      {message ? <p className="mk-notice" role="status">{message}</p> : null}
+      {message ? <p className="mk-empty" role="alert">{message}</p> : null}
       <section className="account-panel">
         <h2>Inbox</h2>
         {ready && open.length === 0 ? <p className="mk-empty">No open conversations.</p> : open.map((row) => (

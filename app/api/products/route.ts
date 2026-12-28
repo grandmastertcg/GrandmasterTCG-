@@ -8,6 +8,7 @@ import {
   type MarketOffer
 } from "@/lib/market-query";
 import { enforceRateLimit } from "@/lib/rate-limit";
+import { loadMarketSuggestions } from "@/lib/market-suggest";
 import { supabaseAdmin } from "@/lib/supabase";
 import { applySellerClassification, classifyHomeRails, classifyMarketGroups } from "@/lib/seller-classification-store";
 
@@ -67,6 +68,10 @@ export async function GET(request: NextRequest) {
     const home = params.get("rails") === "1";
     const facets = params.get("facets") === "1";
     const offerPage = Math.max(1, Number(params.get("offerPage")) || 1);
+    if (params.get("suggest") === "1") {
+      const suggestions = await loadMarketSuggestions(filters.q);
+      return NextResponse.json({ suggestions }, { headers: { "Cache-Control": "no-store" } });
+    }
     const payload = ids.length
       ? { ids }
       : listing && UUID.test(listing)
@@ -114,10 +119,12 @@ export async function GET(request: NextRequest) {
     const counted = applyGroupCounts(groups, await parcelCounts(db, sellerIds));
     const classified = await classifyMarketGroups(counted);
     const rails = body.rails && typeof body.rails === "object" ? await classifyHomeRails(body.rails as { recent?: unknown[]; underFive?: unknown[]; sealed?: unknown[] }) : body.rails;
+    const suggestions = filters.q ? await loadMarketSuggestions(filters.q) : [];
     return NextResponse.json({
       ...body,
       groups: classified,
-      rails
+      rails,
+      suggestions
     }, { headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=30" } });
   } catch (error) {
     console.error("SUPABASE PRODUCTS ERROR:", error);

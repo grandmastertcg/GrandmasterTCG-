@@ -17,6 +17,7 @@ import { LISTING_DRAFT_KEY } from "@/lib/card-scan";
 import { CARRIERS } from "@/lib/shipping";
 import { confirmedPrintingLabel } from "@/lib/tcgdex";
 import { GRADERS, GRADES } from "@/lib/grades";
+import { BuyerDashboard } from "@/components/buyer-dashboard";
 
 type Parcel = {
   id: string;
@@ -82,6 +83,8 @@ export default function AccountPage() {
   const [tracking, setTracking] = useState<Record<string, { carrier: string; number: string }>>({});
   const [holds, setHolds] = useState<Record<string, { kind: string; reason: string }>>({});
   const [message, setMessage] = useState("");
+  const [purchaseError, setPurchaseError] = useState("");
+  const [purchasesReady, setPurchasesReady] = useState(false);
   const [saving, setSaving] = useState(false);
   const [batchGame, setBatchGame] = useState("Pokémon");
   const [batchLanguage, setBatchLanguage] = useState("English");
@@ -225,9 +228,13 @@ export default function AccountPage() {
       if (parcels.ok) {
         setSales(parcelBody.sales ?? []);
         setPurchases(parcelBody.purchases ?? []);
+        setPurchaseError("");
+        setPurchasesReady(true);
         setPayoutsConnected(Boolean(parcelBody.payoutsConnected));
         setPayoutsReady(Boolean(parcelBody.payoutsReady));
       } else {
+        setPurchaseError(parcelBody.error || "Purchases could not be loaded.");
+        setPurchasesReady(true);
         setMessage(parcelBody.error || "Parcels could not be loaded.");
       }
     } catch {
@@ -700,6 +707,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
         <div>
           <a href="/">GrandmasterTCG</a>
           <h1>{label}</h1>
+          <BuyerDashboard ready={purchasesReady} purchaseCount={purchases.length} purchaseError={purchaseError} />
           <p>Buy from the market, and sell cards under this name. <CommissionNotice kind="seller" /> Read the <a href="/terms">terms for sellers</a> and the <a href="/fees">fees</a> before you list a card.</p>
           {sellerClassification ? <p>This shop is classified as {sellerClassification.toLowerCase()}. {discountApproved ? "A discounted business commission is approved for this shop." : "A discounted business commission is not approved for this shop."} Discount approval does not change the legal classification.{classificationConflict ? " One or more listings use a different seller type from this shop classification. Public pages use the shop classification." : ""}</p> : null}
           {!COMMERCIAL_TRADING_OPEN ? <p className="mk-banner" role="status">{COMMERCIAL_TRADING_CLOSED_MESSAGE}</p> : null}
@@ -769,7 +777,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
           </article>
         ))}
         <h3>Purchases</h3>
-        {purchases.length === 0 ? <p>No paid purchases yet.</p> : purchases.map((parcel) => (
+        {!purchasesReady ? <p>Loading your order history.</p> : purchaseError ? <p className="mk-empty" role="alert">{purchaseError}</p> : purchases.length === 0 ? <p className="mk-empty">No paid purchases yet.</p> : purchases.map((parcel) => (
           <article className="my-listing" key={parcel.id}>
             <div>
               <strong>{parcel.items.map((item) => `${item.quantity} × ${item.name}`).join(", ") || "Cards"}</strong>

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase-browser";
+import { LoadingBlock } from "@/components/loading-block";
 
 type Scan = { time: string | null; description: string; location: string; status: string };
 type Parcel = {
@@ -50,7 +51,12 @@ export default function ParcelTrackingPage() {
   }, [params.id, router]);
 
   if (!parcel) {
-    return <main className="account"><p>{message}</p><p><a href="/account">Back to your account</a></p></main>;
+    return (
+      <main className="account">
+        {message === "Checking your account..." ? <LoadingBlock label="Loading this parcel." /> : <p className="mk-empty" role="alert">{message || "This parcel could not be opened."}</p>}
+        <p><a href="/account">Back to your account</a></p>
+      </main>
+    );
   }
 
   const latest = parcel.events[0];

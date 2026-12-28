@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { gbp, saleCondition, type Product } from "@/lib/catalog";
+import { gbp, saleCondition, SALE_CONDITIONS, languagesFor, type Product } from "@/lib/catalog";
 import { COMMERCIAL_TRADING_OPEN, purchaseBlocked, purchaseClosedMessage } from "@/lib/trading";
 import { chartableBuckets, type CompletedSale } from "@/lib/price-history";
 import { bundleSize, parcelQuote } from "@/lib/shipping";
@@ -191,31 +191,69 @@ export function CardScreen({ slug, initial = null }: { slug: string; initial?: {
                 </label>
               </div>
               <div className="mk-suggest">
-                <input value={condition} placeholder="Condition" aria-label="Filter by condition" onChange={(event) => setCondition(event.target.value)} />
-                <input value={language} placeholder="Language" aria-label="Filter by language" onChange={(event) => setLanguage(event.target.value)} />
+                <label>
+                  <span className="sr">Filter by condition</span>
+                  <select value={condition} aria-label="Filter by condition" onChange={(event) => setCondition(event.target.value)}>
+                    <option value="">Any condition</option>
+                    {SALE_CONDITIONS.map((item) => <option key={item}>{item}</option>)}
+                  </select>
+                </label>
+                <label>
+                  <span className="sr">Filter by language</span>
+                  <select value={language} aria-label="Filter by language" onChange={(event) => setLanguage(event.target.value)}>
+                    <option value="">Any language</option>
+                    {(card.language ? [card.language, ...languagesFor(card.game).filter((item) => item !== card.language)] : languagesFor(card.game)).map((item) => <option key={item}>{item}</option>)}
+                  </select>
+                </label>
                 <input value={grader} placeholder="Grading company" aria-label="Filter by grading company" onChange={(event) => setGrader(event.target.value)} />
                 <input value={grade} placeholder="Grade" aria-label="Filter by grade" onChange={(event) => setGrade(event.target.value)} />
               </div>
-              <p>{totalOffers} seller {totalOffers === 1 ? "offer" : "offers"} match. Showing {ordered.length}.</p>
-              {ordered.length === 0 ? <p className="mk-empty">No copies are listed.</p> : ordered.map((offer) => {
-                const quote = landed(offer);
-                const record = offer.completed_parcels ? `${offer.completed_parcels} completed parcel${offer.completed_parcels === 1 ? "" : "s"}` : "New seller";
-                return (
-                  <article className="mk-offer-row" key={offer.id}>
-                    <div className="mk-identity">
-                      {offer.image_url ? <img className="mk-face" src={offer.image_url} alt={`Photograph of ${card.name} from ${offer.seller_name || "GrandmasterTCG"}`} /> : <span className="mk-face" aria-hidden />}
-                      <div>
-                        <strong>{offer.seller_name || "GrandmasterTCG"}</strong>
-                        <small>{sellerKindLabel(offer.seller_kind ?? (offer.seller_business ? "business" : offer.seller_name ? "private" : "business"), offer.seller_name)} · {record}</small>
-                        <small>{offer.condition}{offer.language ? ` · ${offer.language}` : ""}{offer.cert_number ? ` · Cert ${offer.cert_number}` : ""}</small>
-                        <small>{quote.label} {gbp(quote.postage)} · {offer.stock} available</small>
-                      </div>
-                    </div>
-                    <div className="mk-price">{gbp(offer.price_pence)}<small>{gbp(quote.pence)} with postage</small></div>
-                    {purchaseBlocked(offer) ? <p>{purchaseClosedMessage(offer)}</p> : <button className="mk-add" type="button" aria-label={`Add ${card.name} from ${offer.seller_name || "GrandmasterTCG"} to the basket`} onClick={() => add(offer)}>Add to basket</button>}
-                  </article>
-                );
-              })}
+              <p>{totalOffers} seller {totalOffers === 1 ? "offer" : "offers"} match. Showing {ordered.length}. Different conditions stay on separate rows. Finish and edition are shown only when they are recorded.</p>
+              {ordered.length === 0 ? <p className="mk-empty">No copies are listed.</p> : (
+                <div className="mk-compare-wrap">
+                  <table className="mk-compare-table">
+                    <thead>
+                      <tr>
+                        <th>Seller</th>
+                        <th>Classification</th>
+                        <th>Condition</th>
+                        <th>Quantity</th>
+                        <th>Language</th>
+                        <th>Edition</th>
+                        <th>Finish</th>
+                        <th>Reputation</th>
+                        <th>Asking price</th>
+                        <th>Delivery</th>
+                        <th></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {ordered.map((offer) => {
+                        const quote = landed(offer);
+                        const record = offer.completed_parcels ? `${offer.completed_parcels} completed parcel${offer.completed_parcels === 1 ? "" : "s"}` : "New seller";
+                        return (
+                          <tr key={offer.id}>
+                            <td>{offer.seller_name || "GrandmasterTCG"}</td>
+                            <td>{sellerKindLabel(offer.seller_kind ?? (offer.seller_business ? "business" : offer.seller_name ? "private" : "business"), offer.seller_name)}</td>
+                            <td>{offer.condition || "Not listed"}</td>
+                            <td>{offer.stock}</td>
+                            <td>{offer.language || "Not recorded"}</td>
+                            <td>{(offer.edition || card.edition || "").trim() || "Not recorded"}</td>
+                            <td>{offer.finish || card.finish || "Not recorded"}</td>
+                            <td>{record}</td>
+                            <td>{gbp(offer.price_pence)}<small>{gbp(quote.pence)} with postage</small></td>
+                            <td>{quote.label} {gbp(quote.postage)}</td>
+                            <td>
+                              <a href={`/listing/${offer.id}`}>View listing</a>
+                              {purchaseBlocked(offer) ? <p>{purchaseClosedMessage(offer)}</p> : <button className="mk-add" type="button" aria-label={`Add ${card.name} from ${offer.seller_name || "GrandmasterTCG"} to the basket`} onClick={() => add(offer)}>Add to basket</button>}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
               {ordered.length < totalOffers && <button type="button" onClick={loadMoreOffers} disabled={loadingMore}>{loadingMore ? "Loading sellers…" : "Load more sellers"}</button>}
               <PostageRates />
             </section>

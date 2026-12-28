@@ -50,6 +50,7 @@ export type PublicListing = {
   forSale?: boolean;
   saleNote?: string;
   sellerId?: string | null;
+  completed_parcels?: number;
 };
 
 type Db = ReturnType<typeof supabaseAdmin>;
@@ -193,12 +194,18 @@ export const loadListing = cache(async function loadListing(id: string): Promise
       seller_legal_name: classification?.kind === "business" ? classification.legalName : null,
       seller_address: classification?.kind === "business" ? classification.address : null,
       seller_contact: classification?.kind === "business" ? classification.contact : null,
-      sales
+      sales,
+      completed_parcels: sellerId ? await completedParcelCount(db, String(sellerId)) : 0
     } as PublicListing;
   } catch {
     return null;
   }
 });
+
+async function completedParcelCount(db: Db, sellerId: string) {
+  const loaded = await db.from("shipments").select("id", { count: "exact", head: true }).eq("seller_id", sellerId).is("refunded_at", null).or("received_at.not.is.null,delivered_at.not.is.null,transfer_id.not.is.null,released_at.not.is.null");
+  return loaded.error ? 0 : loaded.count ?? 0;
+}
 
 async function completedSales(db: Db, productId: string) {
   const withMode = await db.from("order_items").select("unit_price_pence,quantity,seller_id,order_id,orders!inner(status,paid_at,livemode)").eq("product_id", productId).limit(20);

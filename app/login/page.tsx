@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ThemeToggle } from "@/components/site-chrome";
 import { SkipLink } from "@/components/skip-link";
 import { accountServiceMessage, withTimeout } from "@/lib/auth-feedback";
+import { importDeviceSavedSearches } from "@/lib/saved-searches";
 import { supabase } from "@/lib/supabase-browser";
 
 export default function LoginPage() {
@@ -48,6 +49,7 @@ export default function LoginPage() {
         show("Enter the code from your authenticator app.", "ok");
         return;
       }
+      await importDeviceSavedSearches(token);
       await continueAfterSignIn(token);
     } catch (error) {
       show(accountServiceMessage(error instanceof Error ? error : null, "Sign-in failed."), "error");
@@ -93,6 +95,7 @@ export default function LoginPage() {
       return;
     }
     setCode("");
+    await importDeviceSavedSearches(token);
     await continueAfterSignIn(token);
   }
 

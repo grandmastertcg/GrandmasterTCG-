@@ -69,12 +69,12 @@ export default function CollectionPage() {
   const [offers, setOffers] = useState<{ slot: string; cardNumber: string; sellers: Offer[] }[]>([]);
   const [picked, setPicked] = useState<string[]>([]);
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [wishes, setWishes] = useState<{ id: string; name: string; game?: string; set_name: string; rarity?: string | null; condition: string; quantity: number; target_pence: number | null; sellers: Offer[] }[]>([]);
+  const [wishes, setWishes] = useState<{ id: string; name: string; game?: string; set_name: string; card_number?: string; language?: string; edition?: string; finish?: string; rarity?: string | null; condition: string; quantity: number; target_pence: number | null; sellers: Offer[] }[]>([]);
   const [wishGame, setWishGame] = useState("Pokémon");
   const [wishRarity, setWishRarity] = useState("");
   const [wishPick, setWishPick] = useState<string[]>([]);
   const [alerts, setAlerts] = useState<{ id: string; title: string; body: string; read_at: string | null }[]>([]);
-  const [settings, setSettings] = useState({ alertsEnabled: true, emailOptIn: false, emailNote: "" });
+  const [settings, setSettings] = useState({ alertsEnabled: true, emailOptIn: false, searchAlerts: true, restockAlerts: true, emailNote: "" });
   const [groups, setGroups] = useState<{ key: string; quantity: number; rows: Card[] }[]>([]);
   const [importRows, setImportRows] = useState<{ line: number; name: string; action: string; reason: string }[]>([]);
   const [importIssues, setImportIssues] = useState<{ line: number; message: string }[]>([]);
@@ -154,7 +154,7 @@ export default function CollectionPage() {
       if (next === "Alerts") {
         const body = await call("/api/account/collection?view=alerts");
         setAlerts(body.alerts ?? []);
-        setSettings({ alertsEnabled: body.settings?.alertsEnabled !== false, emailOptIn: body.settings?.emailOptIn === true, emailNote: body.emailNote ?? "" });
+        setSettings({ alertsEnabled: body.settings?.alertsEnabled !== false, emailOptIn: body.settings?.emailOptIn === true, searchAlerts: body.settings?.searchAlerts !== false, restockAlerts: body.settings?.restockAlerts !== false, emailNote: body.emailNote ?? "" });
       }
       if (next === "Duplicates") setGroups((await call("/api/account/collection?view=duplicates")).groups ?? []);
       if (next === "Collection") await loadCards();
@@ -456,7 +456,9 @@ export default function CollectionPage() {
           event.preventDefault();
           const data = new FormData(event.currentTarget);
           try {
-            await call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "wishlist", game: wishGame, name: data.get("name"), setName: data.get("set"), cardNumber: data.get("number"), language: data.get("language"), edition: data.get("edition"), finish: data.get("finish"), rarity: wishRarity, condition: data.get("condition"), quantity: Number(data.get("quantity") || 1), targetPence: data.get("target") === "" ? null : Number(data.get("target")) }) });
+            const target = penceFromPounds(String(data.get("target") ?? ""));
+            if ("error" in target) throw new Error(target.error);
+            await call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "wishlist", game: wishGame, name: data.get("name"), setName: data.get("set"), cardNumber: data.get("number"), language: data.get("language"), edition: data.get("edition"), finish: data.get("finish"), rarity: wishRarity, condition: data.get("condition"), quantity: Number(data.get("quantity") || 1), targetPence: target.pence }) });
             setWishes((await call("/api/account/collection?view=wishlist")).items ?? []);
             setMessage("Saved to your wishlist. It is not in the basket.");
           } catch (error) {
@@ -473,18 +475,32 @@ export default function CollectionPage() {
           <label>Rarity<select value={wishRarity} onChange={(event) => setWishRarity(event.target.value)}><option value="">Choose a rarity</option>{rarityOptions(wishGame).map((item) => <option key={item}>{item}</option>)}</select></label>
           <label>Condition<select name="condition" defaultValue=""><option value="">Choose a condition</option>{SALE_CONDITIONS.map((condition) => <option key={condition}>{condition}</option>)}</select></label>
           <label>Quantity<input name="quantity" type="number" min={1} defaultValue={1} /></label>
-          <label>Target price in pence<input name="target" /></label>
+          <label>Target price in pounds<input name="target" inputMode="decimal" placeholder="Optional, such as 2.50" /></label>
           <button type="submit">Save to wishlist</button>
         </form>
         {wishes.length === 0 ? <p className="mk-empty">Your wishlist is empty. Save a card here. A wishlist entry is not added to the basket.</p> : null}
         {wishes.map((wish) => <article key={wish.id}>
           <h2>{wish.name}</h2>
-          <p>{wish.set_name}. <RarityBadge game={wish.game ?? wishGame} rarity={wish.rarity} /> Wanted {wish.condition}, quantity {wish.quantity}{wish.target_pence ? `, target ${gbp(wish.target_pence)}` : ""}.</p>
+          <p>{wish.set_name}{[wish.card_number, wish.language, wish.edition, wish.finish].filter(Boolean).length ? ` · ${[wish.card_number, wish.language, wish.edition, wish.finish].filter(Boolean).join(" · ")}` : ""}. <RarityBadge game={wish.game ?? wishGame} rarity={wish.rarity} /> Wanted {wish.condition || "any recorded condition"}, quantity {wish.quantity}{wish.target_pence ? `, target ${gbp(wish.target_pence)}` : ""}.</p>
           {wish.sellers.length === 0 ? <p>No matching listing is available.</p> : wish.sellers.map((seller) => <label key={seller.productId} className="collection-line">
             <input type="checkbox" checked={wishPick.includes(seller.productId)} onChange={(event) => setWishPick(event.target.checked ? [...wishPick, seller.productId] : wishPick.filter((id) => id !== seller.productId))} />
             {seller.sellerName} {gbp(seller.pricePence)} {seller.condition} stock {seller.stock}
           </label>)}
           {COMMERCIAL_TRADING_OPEN && wish.sellers[0] && <button type="button" onClick={() => rememberBasket([{ productId: wish.sellers[0].productId, quantity: wish.quantity }])}>Add this seller to my basket</button>}
+          <form onSubmit={(event) => {
+            event.preventDefault();
+            const data = new FormData(event.currentTarget);
+            const target = penceFromPounds(String(data.get("target") ?? ""));
+            if ("error" in target) {
+              setMessage(target.error);
+              return;
+            }
+            void call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "wishlist-update", id: wish.id, quantity: Number(data.get("quantity") || wish.quantity), targetPence: target.pence }) }).then(() => openTab("Wishlist")).then(() => setMessage("The saved card was updated.")).catch((error) => setMessage(error instanceof Error ? error.message : "The saved card could not be updated."));
+          }}>
+            <label>Quantity<input name="quantity" type="number" min={1} max={99} defaultValue={wish.quantity} /></label>
+            <label>Target price in pounds<input name="target" inputMode="decimal" defaultValue={wish.target_pence ? (wish.target_pence / 100).toFixed(2) : ""} placeholder="Optional, such as 2.50" /></label>
+            <button type="submit">Update saved card</button>
+          </form>
           <button type="button" className="collection-danger" onClick={() => call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "wishlist-delete", id: wish.id }) }).then(() => openTab("Wishlist"))}>Remove</button>
         </article>)}
         {wishPick.length > 0 && <button type="button" onClick={() => previewCost(wishPick.map((productId) => ({ productId, quantity: 1 })))}>Preview selected wishlist cards</button>}
@@ -497,10 +513,12 @@ export default function CollectionPage() {
       {tab === "Alerts" && <section className="account-panel">
         <form onSubmit={async (event) => {
           event.preventDefault();
-          await call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "settings", alertsEnabled: settings.alertsEnabled, emailOptIn: settings.emailOptIn }) });
+          await call("/api/account/collection", { method: "POST", body: JSON.stringify({ action: "settings", alertsEnabled: settings.alertsEnabled, emailOptIn: settings.emailOptIn, searchAlerts: settings.searchAlerts, restockAlerts: settings.restockAlerts }) });
           setMessage("Notification settings saved.");
         }}>
           <label><input type="checkbox" checked={settings.alertsEnabled} onChange={(event) => setSettings({ ...settings, alertsEnabled: event.target.checked })} /> In-app alerts</label>
+          <label><input type="checkbox" checked={settings.searchAlerts} onChange={(event) => setSettings({ ...settings, searchAlerts: event.target.checked })} /> Matching-listing alerts for saved searches</label>
+          <label><input type="checkbox" checked={settings.restockAlerts} onChange={(event) => setSettings({ ...settings, restockAlerts: event.target.checked })} /> Back-in-stock alerts for saved printings</label>
           <label><input type="checkbox" checked={settings.emailOptIn} onChange={(event) => setSettings({ ...settings, emailOptIn: event.target.checked })} /> Record an email opt-in</label>
           <p>{settings.emailNote}</p>
           <button type="submit">Save notification settings</button>

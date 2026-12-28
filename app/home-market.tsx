@@ -32,6 +32,8 @@ import { sellerKindLabel } from "@/lib/seller-classification";
 import { FeaturedCards } from "@/components/featured-cards";
 import type { FeaturedCard } from "@/lib/featured-cards";
 import { BottomNav, rememberMarket, ThemeToggle } from "@/components/site-chrome";
+import type { MarketSuggestion } from "@/lib/market-suggest";
+import { savedSearchLabel } from "@/lib/saved-searches";
 
 const BASKET_KEY = "gmtcg-basket";
 const RECENT_KEY = "gmtcg-recent";
@@ -84,7 +86,10 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
   const [groups, setGroups] = useState<MarketGroup[]>(initial?.groups ?? []);
   const [totalGroups, setTotalGroups] = useState(initial?.totalGroups ?? 0);
   const [totalListings, setTotalListings] = useState(initial?.totalListings ?? 0);
-  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [suggestions, setSuggestions] = useState<MarketSuggestion[]>([]);
+  const [suggestIndex, setSuggestIndex] = useState(-1);
+  const [suggestOpen, setSuggestOpen] = useState(false);
+  const [basketChange, setBasketChange] = useState("");
   const [rails, setRails] = useState(initial?.rails ?? { recent: [], underFive: [], sealed: [], popularSets: [] });
   const [facetRarities, setFacetRarities] = useState<string[]>([]);
   const [facetSets, setFacetSets] = useState<string[]>([]);
@@ -175,6 +180,48 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
   }, [qInput]);
 
   useEffect(() => {
+    const query = qInput.trim();
+    if (query.length < 2) {
+      setSuggestions([]);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      fetch(`/api/products?suggest=1&q=${encodeURIComponent(query)}`, { signal: controller.signal })
+        .then(async (response) => {
+          if (!response.ok) return;
+          const data = await response.json();
+          setSuggestions(Array.isArray(data.suggestions) ? data.suggestions : []);
+        })
+        .catch((error: unknown) => {
+          if (error instanceof DOMException && error.name === "AbortError") return;
+        });
+    }, 180);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [qInput]);
+
+  useEffect(() => {
+    if (!userId) return;
+    void supabase.auth.getSession().then(async ({ data }) => {
+      const token = data.session?.access_token;
+      if (!token) return;
+      const response = await fetch("/api/account/saved-searches", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+      if (!response.ok) return;
+      const body = await response.json().catch(() => ({}));
+      const items = Array.isArray(body.items) ? body.items as { label: string; href: string }[] : [];
+      if (items.length) setSavedSearches(items.map((item) => ({ label: item.label, href: item.href })));
+    });
+  }, [userId]);
+
+  useEffect(() => {
+    if (!urlReady || filtersAreHome(filters)) return;
+    document.getElementById("market")?.scrollIntoView({ block: "start" });
+  }, [filters.q, urlReady]);
+
+  useEffect(() => {
     if (!urlReady) return;
     const params = writeMarketFilters(filters, new URLSearchParams(window.location.search));
     const query = params.toString();
@@ -240,7 +287,6 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
         setGroups(data.groups);
         setTotalGroups(Number(data.totalGroups) || 0);
         setTotalListings(Number(data.totalListings) || 0);
-        setSuggestions(Array.isArray(data.suggestions) ? data.suggestions.filter((item: unknown) => typeof item === "string") : []);
         if (data.rails) setRails({
           recent: Array.isArray(data.rails.recent) ? data.rails.recent : [],
           underFive: Array.isArray(data.rails.underFive) ? data.rails.underFive : [],
@@ -291,8 +337,12 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
           next[id] = Math.min(qty, product.stock);
         }
         const same = Object.keys(next).length === Object.keys(cart).length && Object.entries(next).every(([id, qty]) => cart[id] === qty);
-        if (!same) setCart(next);
-        else localStorage.setItem(BASKET_KEY, JSON.stringify(next));
+        if (!same) {
+          setCart(next);
+          setBasketChange("Some basket quantities changed because a listing is no longer available in that quantity.");
+        } else {
+          localStorage.setItem(BASKET_KEY, JSON.stringify(next));
+        }
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
@@ -520,6 +570,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
       else next[product.id] = Math.min(quantity, product.stock);
       return next;
     });
+    setBasketChange("");
     setNotice(quantity <= 0 ? `${displayCardName(product)} removed from the basket` : `${displayCardName(product)} quantity updated`);
   }
 
@@ -531,11 +582,36 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
   function saveSearch() {
     const href = `${window.location.pathname}${window.location.search}`;
     if (!href.startsWith("/")) return;
-    const label = [filters.q, filters.game !== "All games" ? gameLabel(filters.game) : "", filters.setName !== "Any set" ? filters.setName : "", filters.condition !== "Any condition" ? filters.condition : ""].filter(Boolean).join(" · ") || "Current filters";
+    const label = savedSearchLabel(filters);
     const next = [{ label, href }, ...savedSearches.filter((item) => item.href !== href)].slice(0, 8);
     setSavedSearches(next);
     localStorage.setItem(SAVED_KEY, JSON.stringify(next));
-    setNotice("Search saved on this device. It is not a stock alert.");
+    if (!userId) {
+      setNotice("Search saved on this device. Sign in to keep it with your account.");
+      return;
+    }
+    void supabase.auth.getSession().then(async ({ data }) => {
+      const token = data.session?.access_token;
+      if (!token) {
+        setNotice("Search saved on this device. Sign in to keep it with your account.");
+        return;
+      }
+      const response = await fetch("/api/account/saved-searches", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "save", label, href, filters, notifyEnabled: false })
+      });
+      const body = await response.json().catch(() => ({}));
+      setNotice(response.ok ? "Search saved to your account. Matching-listing alerts stay off until you turn them on. Email is not sent." : body.error || "The search was saved on this device only.");
+    });
+  }
+
+  function chooseSuggestion(item: MarketSuggestion) {
+    setQInput(item.query);
+    setFilters((current) => ({ ...current, q: item.query, page: 1 }));
+    setSuggestions([]);
+    setSuggestIndex(-1);
+    setSuggestOpen(false);
   }
 
   function chooseGame(item: string) {
@@ -569,6 +645,9 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
 
   function resetFilters() {
     setQInput("");
+    setSuggestions([]);
+    setSuggestIndex(-1);
+    setSuggestOpen(false);
     setFilters(defaultMarketFilters());
   }
 
@@ -697,7 +776,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
   }
 
   return (
-    <div className="market">
+    <div className={filtersAreHome(filters) ? "market" : "market is-searching"}>
       <SkipLink />
       <header className={navOpen ? "mk-top is-open" : "mk-top"}>
         <div className="mk-shell mk-nav">
@@ -731,30 +810,51 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
               <span className="sr">Search cards, sets or collector numbers</span>
               <input
                 value={qInput}
-                onChange={(event) => setQInput(event.target.value)}
-                placeholder="Search cards or sets"
+                onChange={(event) => { setQInput(event.target.value); setSuggestIndex(-1); setSuggestOpen(true); }}
+                onFocus={() => setSuggestOpen(true)}
+                onBlur={() => { window.setTimeout(() => setSuggestOpen(false), 120); }}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    setSuggestions([]);
+                    setSuggestIndex(-1);
+                    setSuggestOpen(false);
+                    return;
+                  }
+                  if (!suggestions.length || qInput.trim().length < 2) return;
+                  if (event.key === "ArrowDown") {
+                    event.preventDefault();
+                    setSuggestOpen(true);
+                    setSuggestIndex((current) => (current + 1) % suggestions.length);
+                  } else if (event.key === "ArrowUp") {
+                    event.preventDefault();
+                    setSuggestOpen(true);
+                    setSuggestIndex((current) => (current <= 0 ? suggestions.length - 1 : current - 1));
+                  } else if (event.key === "Enter" && suggestIndex >= 0) {
+                    event.preventDefault();
+                    chooseSuggestion(suggestions[suggestIndex]);
+                  }
+                }}
+                placeholder="Search cards, sets or numbers"
+                role="combobox"
                 aria-autocomplete="list"
-                aria-controls={suggestions.length > 0 && qInput.trim().length >= 2 ? "search-suggestions" : undefined}
+                aria-expanded={suggestOpen && suggestions.length > 0 && qInput.trim().length >= 2}
+                aria-controls={suggestOpen && suggestions.length > 0 && qInput.trim().length >= 2 ? "search-suggestions" : undefined}
+                aria-activedescendant={suggestIndex >= 0 ? `search-suggestion-${suggestIndex}` : undefined}
               />
             </label>
-            {suggestions.length > 0 && qInput.trim().length >= 2 && (
-              <ul id="search-suggestions" className="mk-suggest-list" aria-label="Search suggestions">
-                {suggestions.map((name) => {
-                  const shown = displayCardName({ name });
-                  const number = shownCardNumber({ name });
-                  const match = groups.find((group) => group.product.name === name);
-                  return (
-                    <li key={name}>
-                      <button type="button" onClick={() => { setQInput(shown); setFilters((current) => ({ ...current, q: shown, page: 1 })); }}>
-                        {match?.product.image_url ? <img src={match.product.image_url} alt="" width={36} height={50} /> : <span className="mk-suggest-blank" aria-hidden="true" />}
+            {suggestOpen && suggestions.length > 0 && qInput.trim().length >= 2 && (
+              <ul id="search-suggestions" className="mk-suggest-list" role="listbox" aria-label="Search suggestions">
+                {suggestions.map((item, index) => (
+                    <li key={`${item.kind}-${item.query}`} id={`search-suggestion-${index}`} role="option" aria-selected={index === suggestIndex}>
+                      <button type="button" className={index === suggestIndex ? "is-on" : ""} onClick={() => chooseSuggestion(item)}>
+                        {item.image ? <img src={item.image} alt="" width={36} height={50} /> : <span className="mk-suggest-blank" aria-hidden="true" />}
                         <span>
-                          <strong>{shown}</strong>
-                          <small>{[match?.product.set_name, number].filter(Boolean).join(" · ")}</small>
+                          <strong>{item.label}</strong>
+                          <small>{item.kind === "set" ? "Set" : [item.kind === "number" ? "Collector number" : "Card", item.detail].filter(Boolean).join(" · ")}</small>
                         </span>
                       </button>
                     </li>
-                  );
-                })}
+                ))}
               </ul>
             )}
           </div>
@@ -799,7 +899,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
         {!COMMERCIAL_TRADING_OPEN ? <p className="mk-banner" role="status">{COMMERCIAL_TRADING_CLOSED_MESSAGE}</p> : null}
         {notice && <p className="mk-notice" role="status">{notice}</p>}
 
-        <section className="mk-hero">
+        <section className={filtersAreHome(filters) ? "mk-hero" : "mk-hero is-compact"}>
           <div className={featured.length ? "mk-hero-grid" : "mk-hero-grid is-plain"}>
             <div>
               <p className="mk-kicker">UK trading card marketplace</p>
@@ -1099,8 +1199,10 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
             {source === "loading" || (searching && groups.length === 0) ? <LoadingBlock label="Loading results." /> : source !== "live" ? null : totalGroups === 0 ? (
               <div className="mk-empty">
                 <p>{homeBrowse ? "No cards are listed right now." : "No listings match those filters."}</p>
+                {!homeBrowse ? <p>Try a card name, set or collector number, or clear the filters to see the full market.</p> : null}
                 <button onClick={resetFilters}>Clear filters</button>
-                <p><a href="/account/collection?tab=Alerts">Stock alerts live with your collection.</a> A saved search on this device does not watch stock for you.</p>
+                <button type="button" className="mk-text-btn" onClick={resetFilters}>Reset search</button>
+                <p><a href="/account/collection?tab=Alerts">Stock alerts live with your collection.</a> A saved search can watch for matching listings after you turn that alert on. Email is not sent.</p>
               </div>
             ) : view === "list" ? (
               <div className="mk-table">
@@ -1286,6 +1388,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
           <aside className="mk-drawer mk-basket" onClick={(event) => event.stopPropagation()} role="dialog" aria-label="Basket">
             <button className="mk-close" onClick={() => setBasketOpen(false)}>Close</button>
             <h2>Basket</h2>
+            {basketChange ? <p className="mk-notice" role="status">{basketChange}</p> : null}
             {count === 0 ? (
               <p>Your basket is empty. Add a listing to get started.</p>
             ) : (
@@ -1293,11 +1396,14 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
                 <p className="mk-fine">Cards from the same seller are one parcel. Postage is charged once for that seller. Up to 7 raw cards stay a Large Letter. An 8th raw card, a 3rd graded card, or a thicker mix moves that parcel to a Small Parcel.</p>
                 {[...basketItems.filter((product) => cart[product.id]).reduce((groups, product) => {
                   const key = product.seller_id || "shop";
-                  const current = groups.get(key) ?? { key, name: product.seller_name || "GrandmasterTCG", products: [] as Product[] };
+                  const current = groups.get(key) ?? { key, name: product.seller_name || "GrandmasterTCG", products: [] as Product[], cardPence: 0 };
                   current.products.push(product);
+                  current.cardPence += product.price_pence * (cart[product.id] || 0);
                   groups.set(key, current);
                   return groups;
-                }, new Map<string, { key: string; name: string; products: Product[] }>()).values()].map((section) => (
+                }, new Map<string, { key: string; name: string; products: Product[]; cardPence: number }>()).values()].map((section) => {
+                  const postageGroup = postageGroups.find((group) => group.name === section.name);
+                  return (
                   <section key={section.key} aria-label={section.name}>
                     <h3>{section.name}</h3>
                 <ul>
@@ -1306,19 +1412,25 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
                       <div>
                         <strong>{displayCardName(product)}{bundleSize(product.bundle_size) > 1 ? ` · ${bundleSize(product.bundle_size)} cards` : ""}</strong>
                         <small>{product.condition} · {gbp(product.price_pence)}</small>
+                        <small>{product.stock === 1 ? "Only 1 available" : `${product.stock} available`}</small>
+                        {(cart[product.id] || 0) > product.stock ? <small className="mk-yours">This quantity is no longer available.</small> : null}
                         {userId && product.seller_id === userId && <small className="mk-yours">Your listing</small>}
                         {sellerLine(product) && <small>{sellerLine(product)}</small>}
                       </div>
                       <div className="mk-qty">
                         <button onClick={() => setQty(product, (cart[product.id] || 0) - 1)} aria-label={`Remove one ${displayCardName(product)}`}>−</button>
                         <span>{cart[product.id]}</span>
-                        <button onClick={() => setQty(product, (cart[product.id] || 0) + 1)} aria-label={`Add another ${displayCardName(product)}`}>+</button>
+                        <button onClick={() => setQty(product, (cart[product.id] || 0) + 1)} aria-label={`Add another ${displayCardName(product)}`} disabled={(cart[product.id] || 0) >= product.stock}>+</button>
+                        <button type="button" className="mk-text-btn" onClick={() => setQty(product, 0)} aria-label={`Remove ${displayCardName(product)} from the basket`}>Remove</button>
                       </div>
                     </li>
                   ))}
                 </ul>
+                    <p className="mk-total"><span>Cards from {section.name}</span><strong>{gbp(section.cardPence)}</strong></p>
+                    {postageGroup ? <p className="mk-total"><span>Postage from {section.name} · {postageGroup.label}</span><strong>{gbp(postageGroup.pence)}</strong></p> : null}
                   </section>
-                ))}
+                  );
+                })}
                 <p className="mk-total"><span>Cards</span><strong>{gbp(total)}</strong></p>
                 {postageGroups.map((group, index) => (
                   <p className="mk-total" key={`${group.name}-${index}`}><span>Postage from {group.name} · {group.label}</span><strong>{gbp(group.pence)}</strong></p>
@@ -1596,9 +1708,10 @@ function CardSides({ product }: { product: Product }) {
 }
 
 function CardFace({ product, large = false }: { product: Product; large?: boolean }) {
-  if (product.image_url) {
+  const [missing, setMissing] = useState(false);
+  if (product.image_url && !missing) {
     const number = shownCardNumber(product);
-    return <img className={large ? "mk-face is-large" : "mk-face"} src={product.image_url} alt={`${displayCardName(product)}${product.set_name ? `, ${product.set_name}` : ""}${number ? `, ${number}` : ""}`} width={large ? 252 : 72} height={large ? 352 : 100} fetchPriority={large ? "auto" : "low"} loading={large ? "eager" : "lazy"} decoding="async" />;
+    return <img className={large ? "mk-face is-large" : "mk-face"} src={product.image_url} alt={`${displayCardName(product)}${product.set_name ? `, ${product.set_name}` : ""}${number ? `, ${number}` : ""}`} width={large ? 252 : 72} height={large ? 352 : 100} fetchPriority={large ? "auto" : "low"} loading={large ? "eager" : "lazy"} decoding="async" onError={() => setMissing(true)} />;
   }
   return (
     <span className={`mk-face is-${gameHue(product.game)}${large ? " is-large" : ""}`} aria-hidden>

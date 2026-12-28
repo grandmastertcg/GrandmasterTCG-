@@ -743,6 +743,22 @@ img.mk-face { background: #edf1f5; max-width: 100%; }
 .mk-suggest-list button { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 8px; align-items: center; width: 100%; text-align: left; padding: 8px; border: 0; border-radius: 10px; background: transparent; color: var(--mk-text); }
 .mk-suggest-list img, .mk-suggest-blank { width: 36px; height: 50px; object-fit: contain; border-radius: 6px; background: #24344a; }
 .mk-suggest-list small { display: block; color: var(--mk-muted); }
+.mk-suggest-list button.is-on, .mk-suggest-list li[aria-selected="true"] button { background: var(--mk-panel); outline: 2px solid var(--mk-gold); }
+.mk-hero.is-compact { padding-top: 8px; }
+.mk-hero.is-compact .mk-hero-grid, .mk-hero.is-compact .mk-trust, .mk-hero.is-compact .mk-browse, .mk-hero.is-compact .mk-categories { display: none; }
+.mk-hero.is-compact h1 { font-size: 28px; margin: 0 0 8px; }
+.mk-compare-wrap { overflow-x: auto; margin: 12px 0; }
+.mk-compare-table { width: 100%; border-collapse: collapse; min-width: 720px; }
+.mk-compare-table th, .mk-compare-table td { border-bottom: 1px solid var(--mk-line, var(--line)); padding: 8px; text-align: left; vertical-align: top; }
+.mk-compare-table small { display: block; color: var(--mk-muted); }
+.mk-wish { display: grid; gap: 8px; margin: 12px 0; }
+.mk-wish input, .mk-wish button { min-height: 44px; }
+.account-panel form label:has(input[type="checkbox"]) { display: flex; align-items: flex-start; gap: 8px; margin: 8px 0; font-weight: 700; }
+.account-panel form input[type="checkbox"] { width: 1.15rem; height: 1.15rem; min-height: 1.15rem; margin-top: 0.2rem; flex: 0 0 auto; }
+.mk-basket li { flex-wrap: wrap; align-items: flex-start; }
+.mk-basket .mk-qty { flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
+.mk-basket .mk-qty .mk-text-btn { display: inline-flex; align-items: center; justify-content: flex-end; flex: 1 1 100%; min-height: 44px; text-align: right; color: var(--mk-gold); font-weight: 800; }
+.market.is-searching .mk-main { scroll-margin-top: 12px; }
 .mk-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }
 .mk-chips button, .mk-chips a { color: var(--mk-text); background: var(--mk-panel); border: 1px solid var(--mk-line); border-radius: 999px; padding: 8px 12px; min-height: 40px; text-decoration: none; font-weight: 800; }
 .mk-purchase { display: grid; gap: 8px; margin-top: 16px; padding: 16px; border: 1px solid var(--mk-line); border-radius: 16px; background: var(--mk-panel); }
@@ -779,7 +795,8 @@ html[data-theme="light"] {
 @media (max-width: 360px) {
   .mk-shell { width: min(1440px, calc(100% - 16px)); }
   .mk-dock a { font-size: 10px; }
-  .mk-search input { padding: 12px; }
+  .mk-search input { padding: 12px 10px; font-size: 15px; }
+  .mk-search input::placeholder { font-size: 14px; }
 }
 html[data-theme="light"] .mk-nav-actions a.mk-basket-btn { background: var(--gold-fill); color: var(--on-gold); }
 

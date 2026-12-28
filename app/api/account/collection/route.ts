@@ -26,7 +26,8 @@ import {
   type ImportRow,
   type OfferIdentity
 } from "@/lib/collection";
-import { sameCatalogueLanguage } from "@/lib/market-query";
+import { marketPayload, sameCatalogueLanguage } from "@/lib/market-query";
+import { savedSearchFilters } from "@/lib/saved-searches";
 import { saleFacts } from "@/lib/price-history";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { userFromRequest } from "@/lib/require-user";
@@ -428,27 +429,43 @@ async function wishlist(ownerId: string) {
 }
 
 async function alerts(ownerId: string) {
-  const settings = await supabaseAdmin().from("collection_settings").select("alerts_enabled,email_opt_in").eq("owner_id", ownerId).maybeSingle();
-  if (settings.error) return readyError(settings.error);
-  const enabled = settings.data?.alerts_enabled !== false;
+  const settings = await supabaseAdmin().from("collection_settings").select("alerts_enabled,email_opt_in,search_alerts,restock_alerts").eq("owner_id", ownerId).maybeSingle();
+  const fallback = settings.error && /search_alerts|restock_alerts/.test(settings.error.message)
+    ? await supabaseAdmin().from("collection_settings").select("alerts_enabled,email_opt_in").eq("owner_id", ownerId).maybeSingle()
+    : settings;
+  if (fallback.error) return readyError(fallback.error);
+  const prefs = (fallback.data ?? {}) as { alerts_enabled?: boolean | null; email_opt_in?: boolean | null; search_alerts?: boolean | null; restock_alerts?: boolean | null };
+  const enabled = prefs.alerts_enabled !== false;
   const existing = await supabaseAdmin().from("collection_alerts").select("kind,subject_key").eq("owner_id", ownerId).limit(500);
   if (existing.error) return readyError(existing.error);
-  if (enabled) await refreshAlerts(ownerId, (existing.data ?? []).map((row) => `${row.kind}:${row.subject_key}`));
+  if (enabled) await refreshAlerts(ownerId, (existing.data ?? []).map((row) => `${row.kind}:${row.subject_key}`), {
+    searchAlerts: prefs.search_alerts !== false,
+    restockAlerts: prefs.restock_alerts !== false
+  });
   const loaded = await supabaseAdmin().from("collection_alerts").select("id,kind,title,body,created_at,read_at").eq("owner_id", ownerId).order("created_at", { ascending: false }).limit(50);
   if (loaded.error) return readyError(loaded.error);
   return privateJson({
     alerts: loaded.data ?? [],
-    settings: { alertsEnabled: enabled, emailOptIn: settings.data?.email_opt_in === true },
+    settings: {
+      alertsEnabled: enabled,
+      emailOptIn: prefs.email_opt_in === true,
+      searchAlerts: prefs.search_alerts !== false,
+      restockAlerts: prefs.restock_alerts !== false
+    },
     emailDelivery: "off",
     emailNote: "Collection email is not sent. The shop has no collection mail sender, so the email choice is only stored."
   });
 }
 
-async function refreshAlerts(ownerId: string, existingKeys: string[]) {
-  const wanted = await supabaseAdmin().from("wishlist_items").select("id,name,target_pence,catalogue_id,catalogue_verified,game,set_name,card_number,language,edition,finish,condition").eq("owner_id", ownerId).limit(40);
-  if (wanted.error) return;
+async function refreshAlerts(ownerId: string, existingKeys: string[], prefs: { searchAlerts: boolean; restockAlerts: boolean } = { searchAlerts: true, restockAlerts: true }) {
+  const wanted = await supabaseAdmin().from("wishlist_items").select("id,name,target_pence,catalogue_id,catalogue_verified,game,set_name,card_number,language,edition,finish,condition,last_stock").eq("owner_id", ownerId).limit(40);
+  const wantedRows = wanted.error && /last_stock/.test(wanted.error.message)
+    ? await supabaseAdmin().from("wishlist_items").select("id,name,target_pence,catalogue_id,catalogue_verified,game,set_name,card_number,language,edition,finish,condition").eq("owner_id", ownerId).limit(40)
+    : wanted;
+  if (wantedRows.error) return;
   const wishlistOffers = [];
-  for (const row of wanted.data ?? []) {
+  const restocked: { id: string; name: string }[] = [];
+  for (const row of wantedRows.data ?? []) {
     const offers = await findOffers({
       catalogueId: row.catalogue_id,
       catalogueVerified: row.catalogue_verified === true,
@@ -460,7 +477,22 @@ async function refreshAlerts(ownerId: string, existingKeys: string[]) {
       finish: row.finish,
       condition: row.condition
     }, {}, ownerId);
+    const stock = offers.reduce((sum, offer) => sum + offer.stock, 0);
     wishlistOffers.push({ id: row.id, name: row.name, targetPence: row.target_pence, offers: offers.map((offer) => ({ pricePence: offer.pricePence })) });
+    if ("last_stock" in row && row.last_stock === 0 && stock > 0) restocked.push({ id: row.id, name: row.name });
+    if ("last_stock" in row) await supabaseAdmin().from("wishlist_items").update({ last_stock: stock }).eq("id", row.id).eq("owner_id", ownerId);
+  }
+  const searches: { id: string; label: string; matches: number }[] = [];
+  if (prefs.searchAlerts) {
+    const saved = await supabaseAdmin().from("saved_searches").select("id,label,filters,notify_enabled,last_match_count").eq("owner_id", ownerId).eq("notify_enabled", true).limit(8);
+    if (!saved.error) {
+      for (const row of saved.data ?? []) {
+        const searched = await supabaseAdmin().rpc("market_search", { payload: marketPayload(savedSearchFilters(row.filters)) });
+        const matches = searched.error ? 0 : Number((searched.data as { totalListings?: number } | null)?.totalListings) || 0;
+        if ((row.last_match_count ?? 0) === 0 && matches > 0) searches.push({ id: row.id, label: row.label, matches });
+        await supabaseAdmin().from("saved_searches").update({ last_match_count: matches }).eq("id", row.id).eq("owner_id", ownerId);
+      }
+    }
   }
   const owned = await loadAll(ownerId);
   const goalRows = await supabaseAdmin().from("collection_goals").select("game,set_name,language,edition,finish,mode").eq("owner_id", ownerId).limit(3);
@@ -491,7 +523,7 @@ async function refreshAlerts(ownerId: string, existingKeys: string[]) {
       if (offers.length) missingOffers.push({ key: `${goal.game}|${goal.set_name}|${slot}`, name: `${sample.cardNumber} ${goal.set_name}`, offers: offers.map((offer) => ({ pricePence: offer.pricePence })) });
     }
   }
-  const drafts = planAlerts({ enabled: true, existingKeys, wishlist: wishlistOffers, missing: missingOffers });
+  const drafts = planAlerts({ enabled: true, existingKeys, wishlist: wishlistOffers, missing: missingOffers, searches, restocked, searchAlerts: prefs.searchAlerts, restockAlerts: prefs.restockAlerts });
   if (drafts.length === 0) return;
   await supabaseAdmin().from("collection_alerts").upsert(drafts.map((draft) => ({
     owner_id: ownerId,
@@ -601,6 +633,7 @@ export async function POST(request: NextRequest) {
     if (action === "goal") return saveGoal(body, user.id);
     if (action === "goal-delete") return deleteGoal(body, user.id);
     if (action === "wishlist") return saveWish(body, user.id);
+    if (action === "wishlist-update") return updateWish(body, user.id);
     if (action === "wishlist-delete") return deleteWish(body, user.id);
     if (action === "settings") return saveSettings(body, user.id);
     if (action === "read") return readAlert(body, user.id);
@@ -695,11 +728,14 @@ async function deleteGoal(body: Record<string, unknown>, ownerId: string) {
 async function saveWish(body: Record<string, unknown>, ownerId: string) {
   const identity = await identityFrom(body);
   if ("error" in identity) return privateJson({ error: identity.error }, { status: 400 });
+  if (!identity.card.catalogue_verified && ![identity.card.card_number, identity.card.language, identity.card.edition, identity.card.finish].every((field) => String(field ?? "").trim())) {
+    return privateJson({ error: "Enter the collector number, language, edition and finish. The wishlist does not guess a missing printing." }, { status: 400 });
+  }
   const quantity = Number(body.quantity ?? 1);
   const target = body.targetPence == null || body.targetPence === "" ? null : Number(body.targetPence);
   const condition = text(body.condition, 80);
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > 99) return privateJson({ error: "Quantity must be a whole number from 1 to 99." }, { status: 400 });
-  if (target != null && (!Number.isInteger(target) || target < 1 || target > 25000000)) return privateJson({ error: "Enter the target price in pence, or leave it blank." }, { status: 400 });
+  if (target != null && (!Number.isInteger(target) || target < 1 || target > 25000000)) return privateJson({ error: "Enter the target price in pounds and pence, or leave it blank." }, { status: 400 });
   const saved = await supabaseAdmin().from("wishlist_items").insert({
     owner_id: ownerId,
     ...identity.card,
@@ -710,6 +746,19 @@ async function saveWish(body: Record<string, unknown>, ownerId: string) {
   }).select("id").single();
   if (saved.error) return readyError(saved.error);
   return privateJson({ id: saved.data.id }, { status: 201 });
+}
+
+async function updateWish(body: Record<string, unknown>, ownerId: string) {
+  const id = uuid(body.id);
+  const quantity = Number(body.quantity ?? 1);
+  const target = body.targetPence == null || body.targetPence === "" ? null : Number(body.targetPence);
+  if (!id) return privateJson({ error: "That card is not on your wishlist." }, { status: 404 });
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 99) return privateJson({ error: "Quantity must be a whole number from 1 to 99." }, { status: 400 });
+  if (target != null && (!Number.isInteger(target) || target < 1 || target > 25000000)) return privateJson({ error: "Enter the target price in pounds and pence, or leave it blank." }, { status: 400 });
+  const saved = await supabaseAdmin().from("wishlist_items").update({ quantity, target_pence: target }).eq("id", id).eq("owner_id", ownerId).select("id,quantity,target_pence");
+  if (saved.error) return readyError(saved.error);
+  if (!saved.data?.length) return privateJson({ error: "That card is not on your wishlist." }, { status: 404 });
+  return privateJson({ id, quantity: saved.data[0].quantity, targetPence: saved.data[0].target_pence });
 }
 
 async function deleteWish(body: Record<string, unknown>, ownerId: string) {
@@ -724,8 +773,20 @@ async function saveSettings(body: Record<string, unknown>, ownerId: string) {
     owner_id: ownerId,
     alerts_enabled: body.alertsEnabled !== false,
     email_opt_in: body.emailOptIn === true,
+    search_alerts: body.searchAlerts !== false,
+    restock_alerts: body.restockAlerts !== false,
     updated_at: new Date().toISOString()
   }).select("owner_id");
+  if (saved.error && /search_alerts|restock_alerts/.test(saved.error.message)) {
+    const retry = await supabaseAdmin().from("collection_settings").upsert({
+      owner_id: ownerId,
+      alerts_enabled: body.alertsEnabled !== false,
+      email_opt_in: body.emailOptIn === true,
+      updated_at: new Date().toISOString()
+    }).select("owner_id");
+    if (retry.error) return readyError(retry.error);
+    return privateJson({ saved: true, emailDelivery: "off" });
+  }
   if (saved.error) return readyError(saved.error);
   return privateJson({ saved: true, emailDelivery: "off" });
 }

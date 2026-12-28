@@ -3,6 +3,9 @@ import { notFound } from "next/navigation";
 import { Breadcrumbs, ShopFrame } from "@/components/shop-frame";
 import { BackToMarket } from "@/components/site-chrome";
 import { SellerMates } from "@/components/seller-mates";
+import { SellerComparison } from "@/components/seller-comparison";
+import { WishlistSave } from "@/components/wishlist-save";
+import { loadEquivalentOffers } from "@/lib/printing-offers";
 import { JsonLd } from "@/components/json-ld";
 import { conditionLabel, gbp, saleCondition } from "@/lib/catalog";
 import { sealedPurchaseBlocked } from "@/lib/sealed";
@@ -53,6 +56,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
     readMinimumOrder().catch(() => null)
   ]);
   if (!listing) notFound();
+  const comparison = await loadEquivalentOffers(listing);
   const path = listingPath(listing.id);
   const sealedClosed = sealedPurchaseBlocked(listing);
   const listed = listing.forSale !== false && listing.stock > 0 && !sealedClosed;
@@ -103,9 +107,9 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
           <dl className="mk-facts">
             <div><dt>Set</dt><dd>{listing.set_name || "Not listed"}</dd></div>
             <div><dt>Number</dt><dd>{shownNumber || "Not listed"}</dd></div>
-            <div><dt>Rarity</dt><dd><RarityBadge game={listing.game} rarity={listing.rarity} /></dd></div>
-            <div><dt>Edition</dt><dd>{listing.edition || "Not listed"}</dd></div>
-            <div><dt>Finish</dt><dd>{listing.finish || "Not listed"}</dd></div>
+            <div><dt>Rarity</dt><dd>{listing.rarity ? <RarityBadge game={listing.game} rarity={listing.rarity} /> : "Not listed"}</dd></div>
+            <div><dt>Edition</dt><dd>{listing.edition?.trim() ? listing.edition : "Not recorded"}</dd></div>
+            <div><dt>Finish</dt><dd>{listing.finish?.trim() ? listing.finish : "Not recorded"}</dd></div>
             <div><dt className="mk-keep">Language</dt><dd className="mk-keep">{listing.language || "Not listed"}</dd></div>
             <div><dt className="mk-keep">Condition</dt><dd className="mk-keep">{conditionLabel(listing.condition)}</dd></div>
             <div><dt>Stock</dt><dd className={listed ? (listing.stock === 1 ? "mk-stock-low" : "mk-stock-ok") : "mk-stock-off"}>{listed ? (listing.stock === 1 ? "Only 1 in stock" : `${listing.stock} listed`) : "None listed"}</dd></div>
@@ -114,6 +118,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
           <p className="mk-price">{listed ? gbp(listing.price_pence) : listing.saleNote || "This listing is no longer in stock."}</p>
           {!forSale && closedNote ? <p className="mk-banner" role="status">{closedNote}</p> : null}
           <p>{seller ? <>Sold by {sellerHref ? <a href={sellerHref}>{seller}</a> : seller}{listingSellerPhrase(listing.seller_kind ?? (listing.seller_business ? "business" : "private"), seller)}.</> : "This listing does not name its seller."} GrandmasterTCG runs the marketplace{seller === "GrandmasterTCG" ? " and is the seller named here." : " and is not the seller of this card."} GrandmasterTCG does not authenticate cards and does not guarantee this seller.</p>
+          <p>{(listing.completed_parcels ?? 0) > 0 ? `${listing.completed_parcels} completed parcel${listing.completed_parcels === 1 ? "" : "s"} for this seller.` : "This seller has no completed parcels recorded yet."}</p>
           {listing.seller_kind === "business" ? <p>{[listing.seller_legal_name, listing.seller_address, listing.seller_contact].filter(Boolean).join(". ") || "This business seller has not saved a legal name, postal address and contact email."}</p> : null}
           <ListingPurchase
             id={listing.id}
@@ -125,6 +130,18 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
             postageLabel={postage.label}
             postagePence={postage.pence}
           />
+          <WishlistSave
+            catalogueId={listing.catalogue_id}
+            game={listing.game}
+            name={shownName}
+            setName={listing.set_name || ""}
+            cardNumber={shownNumber || ""}
+            language={listing.language || ""}
+            edition={listing.edition || ""}
+            finish={listing.finish || ""}
+            rarity={listing.rarity || ""}
+            condition={listing.condition}
+          />
           <p className="mk-fine">Buyer protection: tracking within 5 days, or you are refunded. A business sale can be cancelled for 14 days after the parcel arrives. A private sale does not have that cancellation right. The card still has to match the listing.</p>
           </section>
           {forSale ? <MakeOffer listingId={listing.id} askingLabel={gbp(listing.price_pence)} minimumNotice={minimumNotice} /> : null}
@@ -135,6 +152,7 @@ export default async function ListingPage({ params }: { params: Promise<{ id: st
           {listing.cert_number ? <p>Certificate {listing.cert_number}</p> : null}
         </div>
       </article>
+      <SellerComparison offers={comparison.offers} reason={comparison.reason} comparable={comparison.comparable} />
       <SellerMates listingId={listing.id} />
       <section className="mk-steps">
         <h2>Completed sales</h2>

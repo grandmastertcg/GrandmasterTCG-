@@ -396,7 +396,7 @@ export function offerMatchesPrinting(wanted: OfferIdentity, offer: OfferIdentity
 }
 
 export type AlertDraft = {
-  kind: "wishlist_available" | "target_price" | "missing_available";
+  kind: "wishlist_available" | "target_price" | "missing_available" | "search_match" | "back_in_stock";
   subjectKey: string;
   title: string;
   body: string;
@@ -407,6 +407,10 @@ export function planAlerts(input: {
   existingKeys: string[];
   wishlist: { id: string; name: string; targetPence: number | null; offers: { pricePence: number }[] }[];
   missing: { key: string; name: string; offers: { pricePence: number }[] }[];
+  searches?: { id: string; label: string; matches: number }[];
+  restocked?: { id: string; name: string }[];
+  searchAlerts?: boolean;
+  restockAlerts?: boolean;
 }) {
   if (!input.enabled) return [] as AlertDraft[];
   const seen = new Set(input.existingKeys);
@@ -428,6 +432,17 @@ export function planAlerts(input: {
   for (const card of input.missing) {
     if (card.offers.length === 0) continue;
     push({ kind: "missing_available", subjectKey: card.key, title: `${card.name} can fill a gap`, body: "A missing collection card has stock on GrandmasterTCG." });
+  }
+  if (input.restockAlerts !== false) {
+    for (const card of input.restocked ?? []) {
+      push({ kind: "back_in_stock", subjectKey: card.id, title: `${card.name} is back in stock`, body: "A saved printing has a matching listing again." });
+    }
+  }
+  if (input.searchAlerts !== false) {
+    for (const search of input.searches ?? []) {
+      if (search.matches < 1) continue;
+      push({ kind: "search_match", subjectKey: search.id, title: `${search.label} has matching listings`, body: "A saved search currently matches listed cards. This alert stays in the account. Email is not sent." });
+    }
   }
   return drafts;
 }

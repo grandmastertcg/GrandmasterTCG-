@@ -19,7 +19,7 @@ export function securityHeaders(options: { scan?: boolean } = {}) {
     "form-action 'self' https://checkout.stripe.com https://connect.stripe.com https://billing.stripe.com",
     script,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob: https:",
+    `img-src 'self' data: blob: https:${process.env.NODE_ENV === "production" ? "" : " http://127.0.0.1:54321 http://localhost:54321"}`,
     "font-src 'self' data:",
     `connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.stripe.com https://checkout.stripe.com https://m.stripe.network https://api.tcgdex.net https://maps.googleapis.com${process.env.NODE_ENV === "production" ? "" : " http://127.0.0.1:54321 http://localhost:54321"}`,
     "frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://checkout.stripe.com https://connect.stripe.com https://connect-js.stripe.com https://m.stripe.network",

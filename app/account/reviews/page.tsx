@@ -77,7 +77,7 @@ export default function ReviewsPage() {
       <p>A review can be left after a paid parcel is delivered. A seller cannot delete it.</p>
       {!ready ? <LoadingBlock label="Loading your reviews." /> : null}
       {ready && !token ? <p className="mk-empty"><a href="/login">Sign in</a> to see reviews.</p> : null}
-      {message ? <p className="mk-notice" role="status">{message}</p> : null}
+      {message ? <p className="mk-empty" role="alert">{message}</p> : null}
       <section className="account-panel">
         <h2>Completed orders you can review</h2>
         {ready && token && eligible.length === 0 ? <p className="mk-empty">No completed order is waiting for a review.</p> : null}
