@@ -18,6 +18,9 @@ import { CARRIERS } from "@/lib/shipping";
 import { confirmedPrintingLabel } from "@/lib/tcgdex";
 import { GRADERS, GRADES } from "@/lib/grades";
 import { BuyerDashboard } from "@/components/buyer-dashboard";
+import { ListingTemplates } from "@/components/listing-templates";
+import { SellerAlerts } from "@/components/seller-alerts";
+import type { ListingTemplate } from "@/lib/listing-templates";
 
 type Parcel = {
   id: string;
@@ -126,6 +129,7 @@ export default function AccountPage() {
   const [findNumber, setFindNumber] = useState("");
   const [catalogueHits, setCatalogueHits] = useState<{ id: string | null; provider?: string | null; cardId?: string | null; source_id?: string | null; name: string; game: string; set_name: string; card_number: string; rarity: string | null; finish: string; edition: string; language?: string | null }[]>([]);
   const [catalogueNote, setCatalogueNote] = useState("");
+  const [confirmDuplicate, setConfirmDuplicate] = useState(false);
 
   useEffect(() => {
     const raw = sessionStorage.getItem(LISTING_DRAFT_KEY);
@@ -314,10 +318,15 @@ export default function AccountPage() {
       const response = await fetch("/api/account/listings", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ ...form, stock: Number(form.stock), image_url: imageUrl, back_image_url: backImageUrl })
+        body: JSON.stringify({ ...form, stock: Number(form.stock), image_url: imageUrl, back_image_url: backImageUrl, confirm_duplicate: confirmDuplicate })
       });
       const body = await response.json();
+      if (response.status === 409) {
+        setConfirmDuplicate(true);
+        throw new Error(`${body.error || "This listing matches an existing printing."} Submit again to keep both listings separate.`);
+      }
       if (!response.ok) throw new Error(body.error || "Listing could not be saved.");
+      setConfirmDuplicate(false);
       setForm({ ...form, name: "", set_name: "", card_number: "", rarity: "", cert_number: "", price: "", bundle_size: "1", catalogue_id: "" });
       setFindName("");
       setFindSet("");
@@ -719,6 +728,7 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
             <a href="/account/messages">Messages</a>
             <a href="/account/reviews">Reviews</a>
             <a href="/account/inventory">Inventory</a>
+            <a href="/account#listing-templates">Listing templates</a>
             <a href="/account/bulk">Bulk upload</a>
             <a href="/account/sealed">Sealed products</a>
             <a href="/#market">Market</a>
@@ -802,6 +812,21 @@ async function parcelAction(id: string, action: "ship" | "receive" | "undo", car
           </article>
         ))}
       </section>
+      {token ? <SellerAlerts token={token} /> : null}
+      <div id="listing-templates">
+        {token ? <ListingTemplates token={token} game={form.game} onApply={(template: ListingTemplate) => {
+          setForm((current) => ({
+            ...current,
+            game: template.game || current.game,
+            language: template.language || current.language,
+            condition: template.condition && template.condition !== "Graded" ? template.condition : current.condition,
+            rarity: template.rarity || current.rarity,
+            price: template.pricePence != null ? (template.pricePence / 100).toFixed(2) : current.price,
+            stock: template.stock != null ? String(template.stock) : current.stock
+          }));
+          setMessage(`Template ${template.name} applied. Card identity was left unchanged.`);
+        }} /> : null}
+      </div>
       <div className="account-grid">
         <section className="account-panel">
           <h2>Sell a card</h2>

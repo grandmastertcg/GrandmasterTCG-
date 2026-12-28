@@ -11,6 +11,7 @@ import { SEALED_TRADING_CLOSED_MESSAGE } from "@/lib/sealed";
 import { sealedPurchaseBlockedIds } from "@/lib/sealed-store";
 import { BULK_LIMIT, parseInventoryFilter, proposedPrice, proposedStock, type PriceChange, type StockChange } from "@/lib/seller-tools";
 import { loadSellerClassification } from "@/lib/seller-classification-store";
+import { recordLowStockAlert } from "@/lib/low-stock";
 
 type Owned = { id: string; name: string; price_pence: number; stock: number; active: boolean; paused: boolean; grader: string | null };
 
@@ -147,6 +148,9 @@ export async function POST(request: NextRequest) {
         continue;
       }
       const saved = await adjustStock(user.id, row, quantity);
+      if (saved.ok && typeof saved.stock === "number") {
+        await recordLowStockAlert(user.id, { id: row.id, name: row.name, stock: saved.stock, active: true });
+      }
       results.push({ id: row.id, name: row.name, ok: saved.ok, stock: row.stock, nextStock: saved.stock, error: saved.error });
       continue;
     }

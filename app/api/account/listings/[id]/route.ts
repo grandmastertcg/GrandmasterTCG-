@@ -10,6 +10,7 @@ import { listingLimitMessage } from "@/lib/risk-store";
 import { preservedRarity } from "@/lib/rarities";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { listingUpdateAllowed } from "@/lib/seller-classification-store";
+import { recordLowStockAlert } from "@/lib/low-stock";
 
 function pricePence(price: string) {
   if (!/^\d{1,7}(\.\d{1,2})?$/.test(price)) return null;
@@ -38,12 +39,12 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
     if (sellerLimit) return NextResponse.json({ error: sellerLimit }, { status: 400 });
 
     const db = supabaseAdmin();
-    const loaded = await db.from("products").select("id,active,condition,grader,stock,game,seller_business").eq("id", id).eq("seller_id", user.id).maybeSingle();
+    const loaded = await db.from("products").select("id,name,active,condition,grader,stock,game,seller_business").eq("id", id).eq("seller_id", user.id).maybeSingle();
     let existing = loaded.data;
     if (loaded.error && /grader|seller_business/.test(loaded.error.message)) {
       const fallback = await db.from("products").select("id,active,condition,stock").eq("id", id).eq("seller_id", user.id).maybeSingle();
       if (fallback.error) throw fallback.error;
-      existing = fallback.data ? { ...fallback.data, grader: null, game: "", seller_business: false } : null;
+      existing = fallback.data ? { ...fallback.data, name: "This listing", grader: null, game: "", seller_business: false } : null;
     } else if (loaded.error) {
       throw loaded.error;
     }
@@ -131,6 +132,9 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
     if (saved.error) throw saved.error;
     const data = saved.data;
     if (!data) return NextResponse.json({ error: "That listing is not yours." }, { status: 404 });
+    if (typeof update.stock === "number") {
+      await recordLowStockAlert(user.id, { id, name: String(existing.name ?? "This listing"), stock: update.stock, active: true });
+    }
     return NextResponse.json({ ok: true });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unable to update this listing.";

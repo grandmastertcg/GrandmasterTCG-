@@ -11,6 +11,7 @@ import { emptyInventoryDashboard, type InventoryDashboard } from "@/lib/inventor
 import { displayableImage } from "@/lib/tcgdex";
 import { CommissionNotice } from "@/components/commission-notice";
 import { LoadingBlock } from "@/components/loading-block";
+import { SellerAlerts } from "@/components/seller-alerts";
 
 type Row = {
   id: string;
@@ -435,6 +436,7 @@ export default function InventoryPage() {
       {message && <p className="inventory-status" role="status">{message}</p>}
       {shop.vacation && <p className="inventory-status" role="status">Vacation mode is on. New orders are paused. Listings that were already paused, removed or out of stock stay that way when vacation ends.</p>}
       {classificationNote ? <p className="inventory-note">{classificationNote}</p> : null}
+      {token ? <SellerAlerts token={token} /> : null}
 
       <div className="inventory-primary-actions">
         <a className="inventory-action" href="/account">Add listing</a>

@@ -13,6 +13,8 @@ import { enforceRateLimit } from "@/lib/rate-limit";
 import { bundleSize } from "@/lib/shipping";
 import { listingTypeAllowed, loadSellerClassification } from "@/lib/seller-classification-store";
 import { sellerKindLabel } from "@/lib/seller-classification";
+import { duplicateListingMessage, listingIdentityKey, sameListingIdentity, type ListingIdentity } from "@/lib/listing-identity";
+import { recordLowStockAlert } from "@/lib/low-stock";
 
 const columns = "id,name,game,set_name,card_number,rarity,condition,grader,price_pence,stock,image_url,active,seller_business,language,postage_size,bundle_size,created_at";
 const identity = "business_legal_name,business_address,business_contact";
@@ -179,6 +181,60 @@ export async function POST(request: NextRequest) {
     if (selling === "business" && (legalName.length < 2 || businessAddress.length < 8 || !businessContact.includes("@"))) {
       return NextResponse.json({ error: "A business listing needs the legal name, postal address and contact email." }, { status: 400 });
     }
+    const incoming: ListingIdentity = {
+      catalogueId,
+      game,
+      name,
+      setName,
+      cardNumber,
+      language: language ?? "",
+      rarity,
+      condition,
+      grader,
+      grade
+    };
+    const existingListings = await supabaseAdmin()
+      .from("products")
+      .select("id,name,game,set_name,card_number,language,rarity,condition,grader,grade,catalogue_id,active")
+      .eq("seller_id", user.id)
+      .eq("active", true)
+      .limit(500);
+    const catalogueIds = [...new Set([catalogueId, ...(existingListings.data ?? []).map((listing) => listing.catalogue_id)].filter((id): id is string => Boolean(id)))];
+    const printingFacts = new Map<string, { finish: string | null; edition: string | null }>();
+    if (catalogueIds.length) {
+      const printings = await supabaseAdmin().from("catalogue_cards").select("id,finish,edition").in("id", catalogueIds);
+      for (const printing of printings.data ?? []) {
+        printingFacts.set(printing.id, { finish: printing.finish ?? null, edition: printing.edition ?? null });
+      }
+    }
+    const incomingFacts = catalogueId ? printingFacts.get(catalogueId) : undefined;
+    incoming.finish = incomingFacts?.finish ?? null;
+    incoming.edition = incomingFacts?.edition ?? null;
+    const duplicates = (existingListings.data ?? []).filter((listing) => {
+      const facts = listing.catalogue_id ? printingFacts.get(listing.catalogue_id) : undefined;
+      return sameListingIdentity(incoming, {
+        id: listing.id,
+        catalogueId: listing.catalogue_id,
+        game: listing.game,
+        name: listing.name,
+        setName: listing.set_name ?? "",
+        cardNumber: listing.card_number ?? "",
+        language: listing.language ?? "",
+        rarity: listing.rarity ?? "",
+        condition: listing.condition ?? "",
+        grader: listing.grader,
+        grade: listing.grade,
+        finish: facts?.finish ?? null,
+        edition: facts?.edition ?? null
+      });
+    });
+    if (duplicates.length > 0 && body.confirm_duplicate !== true) {
+      return NextResponse.json({
+        error: duplicateListingMessage(duplicates.length),
+        duplicates: duplicates.map((listing) => ({ id: listing.id, name: listing.name })),
+        identity: listingIdentityKey(incoming)
+      }, { status: 409 });
+    }
     const row = {
       name,
       game,
@@ -230,6 +286,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (data?.id) await recordLowStockAlert(user.id, { id: data.id, name, stock, active: true });
     return NextResponse.json({ listing: data }, { status: 201 });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unable to save this listing.";
