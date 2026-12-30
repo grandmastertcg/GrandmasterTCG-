@@ -1,11 +1,16 @@
 "use client";
 
+import { useState } from "react";
+
 export function SkipLink() {
+  const [focused, setFocused] = useState(false);
   return (
     <a
-      className="mk-skip"
+      className={focused ? "mk-skip is-focused" : "mk-skip"}
       href="#content"
       suppressHydrationWarning
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
       onClick={(event) => {
         const target = document.getElementById("content");
         if (!target) return;

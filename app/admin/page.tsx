@@ -328,6 +328,8 @@ export default function AdminPage() {
             <a href="/admin/sealed">Sealed catalogue</a>
             <a href="/admin/moderation">Moderation</a>
             <a href="/admin/support">Seller support</a>
+            <a href="/admin/orders">Shop orders</a>
+            <a href="/admin/cases">Protection cases</a>
           </nav>
         </form>
       </main>
@@ -552,6 +554,8 @@ function TransactionsScreen({
           <a href="/admin/sealed">Sealed catalogue</a>
           <a href="/admin/moderation">Moderation</a>
           <a href="/admin/support">Seller support</a>
+          <a href="/admin/orders">Shop orders</a>
+          <a href="/admin/cases">Protection cases</a>
           {authenticator ? (
             <label className="desk-code">
               Authenticator code

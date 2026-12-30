@@ -6,6 +6,7 @@ import { chargebackRepaidKey, disputeFeeDebtKey, payoutDeductionKey, reversalDeb
 import { commitSellerDebt } from "@/lib/seller-debt-store";
 import { recordedSellerDebt } from "@/lib/shop-settings";
 import { sendArrivalEmail, sendDeliveredEmail, sendPaidEmail, sendSaleEmails, sendUnpostedRefundEmail } from "@/lib/mail";
+import { notifyOrderParties } from "@/lib/account-notifications";
 import { gbp, saleCondition } from "@/lib/catalog";
 import { isSealedCondition } from "@/lib/sealed";
 import { saleFacts } from "@/lib/price-history";
@@ -31,6 +32,7 @@ type DueShipment = {
   received_at: string | null;
   delivered_at: string | null;
   refunded_at?: string | null;
+  hold_at?: string | null;
   tracking_number?: string | null;
   shipped_at?: string | null;
   arrival_asked_at?: string | null;
@@ -40,6 +42,7 @@ type DueShipment = {
 
 function payoutDue(shipment: DueShipment) {
   if (shipment.refunded_at) return false;
+  if (shipment.hold_at) return false;
   if (shipment.needsReview && !shipment.payout_approved_at) return false;
   if (shipment.received_at) return Date.now() - new Date(shipment.received_at).getTime() >= RECEIVE_UNDO_MS;
   if (shipment.delivered_at) return Date.now() - new Date(shipment.delivered_at).getTime() >= INSPECTION_MS;
@@ -276,7 +279,17 @@ export async function finalizeCheckout(sessionId: string, verifiedEventCreated?:
   if (claimed) await takeOrderStock(order.id, sessionId);
 
   await applyStripeFee(order.id);
-  if (justPaid) await sendSaleEmails(order.id);
+  if (justPaid) {
+    await sendSaleEmails(order.id);
+    await notifyOrderParties({
+      orderId: order.id,
+      kind: "order_paid",
+      title: "Order paid",
+      body: "Payment was recorded for this order.",
+      buyer: true,
+      seller: true
+    });
+  }
 }
 
 export async function paySeller(shipmentId: string) {
@@ -307,7 +320,10 @@ export async function paySeller(shipmentId: string) {
   }
   if (shipment.seller_key === "shop") {
     const { data: released } = await db.from("shipments").update({ released_at: new Date().toISOString(), payout_error: null }).eq("id", shipment.id).is("released_at", null).select("id").maybeSingle();
-    if (released) await sendPaidEmail(shipment.id);
+    if (released) {
+      await sendPaidEmail(shipment.id);
+      await notifyOrderParties({ orderId: shipment.order_id, shipmentId: shipment.id, kind: "payout_status", title: "Payout released", body: "This shop parcel was released.", buyer: false, seller: true });
+    }
     return;
   }
   await applyStripeFee(shipment.order_id);
@@ -402,6 +418,7 @@ export async function paySeller(shipmentId: string) {
     });
   }
   await sendPaidEmail(current.id, payout);
+  await notifyOrderParties({ orderId: shipment.order_id, shipmentId: current.id, kind: "payout_status", title: "Seller payout sent", body: "The seller payout for this parcel was recorded.", buyer: false, seller: true });
 }
 
 async function reverseSellerTransfer(transferId: string, shipmentId: string, amount: number) {
@@ -569,6 +586,7 @@ export async function holdChargeback(chargeId: string) {
       payout_error: chargebackNote(shipment.payout_error)
     }).eq("id", shipment.id).is("refunded_at", null);
     if (updateError) throw new Error(updateError.message);
+    await notifyOrderParties({ orderId: order.id, shipmentId: shipment.id, kind: "dispute_opened", title: "Chargeback opened", body: "A card chargeback is holding this parcel.", buyer: true, seller: true });
   }
 }
 
@@ -743,7 +761,13 @@ export async function recordDelivery(shipmentId: string, when: Date) {
   const db = supabaseAdmin();
   const { data, error } = await db.from("shipments").update({ delivered_at: when.toISOString() }).eq("id", shipmentId).is("delivered_at", null).select("id").maybeSingle();
   if (error && !/delivered_at/.test(error.message)) throw new Error(error.message);
-  if (data) await sendDeliveredEmail(shipmentId);
+  if (data) {
+    await sendDeliveredEmail(shipmentId);
+    const parcel = await db.from("shipments").select("order_id").eq("id", shipmentId).maybeSingle();
+    if (parcel.data?.order_id) {
+      await notifyOrderParties({ orderId: parcel.data.order_id, shipmentId, kind: "delivered", title: "Parcel delivered", body: "The courier marked this parcel as delivered.", buyer: true, seller: true });
+    }
+  }
 }
 
 export async function saveTracking(shipmentId: string, tracking: { status: string; events: { time: string | null; description: string; location: string; status: string }[] }) {
@@ -844,6 +868,7 @@ export async function refundShipment(shipmentId: string) {
     payout_error: preservedLedger(note)
   }).eq("id", current.id);
   if (saveError) throw new Error(saveError.message);
+  await notifyOrderParties({ orderId: current.order_id, shipmentId: current.id, kind: "refund_completed", title: "Refund completed", body: "The refund for this parcel was recorded.", buyer: true, seller: true });
 }
 
 export async function reopenFailedRefund(refund: { id?: unknown; metadata?: unknown; failure_reason?: unknown }) {
@@ -867,6 +892,10 @@ export async function reopenFailedRefund(refund: { id?: unknown; metadata?: unkn
     payout_error: `The card refund failed (${reason}). The buyer is still owed this parcel.`
   }).eq("id", loaded.data.id);
   if (error) throw new Error(error.message);
+  const parcel = await db.from("shipments").select("order_id").eq("id", loaded.data.id).maybeSingle();
+  if (parcel.data?.order_id) {
+    await notifyOrderParties({ orderId: parcel.data.order_id, shipmentId: loaded.data.id, kind: "refund_failed", title: "Refund failed", body: "The card refund failed. The buyer is still owed this parcel.", buyer: true, seller: true });
+  }
 }
 
 export async function releaseHold(shipmentId: string) {

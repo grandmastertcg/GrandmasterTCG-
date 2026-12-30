@@ -146,10 +146,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     const { data: current } = await db.from("shipments").select("tracking_number,received_at,hold_at").eq("id", id).maybeSingle();
     if (!current?.tracking_number) return NextResponse.json({ error: "This parcel has no tracking number yet." }, { status: 400 });
     if (current.hold_at) return NextResponse.json({ error: "This parcel is on hold. Close the dispute or refund before confirming delivery." }, { status: 400 });
-    if (!current.received_at) {
-      const { error } = await db.from("shipments").update({ received_at: new Date().toISOString() }).eq("id", id).is("received_at", null);
-      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    }
+    if (current.received_at) return NextResponse.json({ error: "This parcel is already marked as received." }, { status: 400 });
+    const { error } = await db.from("shipments").update({ received_at: new Date().toISOString() }).eq("id", id).is("received_at", null);
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json({
       ok: true,
       message: await parcelNeedsReview(shipment.order_id, shipment.seller_id)

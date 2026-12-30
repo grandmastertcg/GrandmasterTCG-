@@ -344,6 +344,15 @@ img.mk-face { background: #edf1f5; max-width: 100%; }
 .account h1 { margin: 0; max-width: 100%; font: 700 clamp(28px, 8vw, 36px)/1.2 "Space Grotesk", sans-serif; overflow-wrap: anywhere; }
 .account-grid { display: grid; grid-template-columns: 1fr; gap: 16px; margin-top: 18px; }
 .account-panel { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; padding: 18px; min-width: 0; max-width: 100%; }
+.account-panel label { display: grid; gap: 6px; min-width: 0; max-width: 100%; }
+.account-panel input[type="file"] { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
+.desk-form { display: grid; gap: 12px; margin-top: 12px; }
+.desk-form label { display: grid; gap: 6px; min-width: 0; font-size: 13px; font-weight: 800; color: var(--muted); }
+.desk-form input:not([type="checkbox"]), .desk-form select, .desk-form textarea { width: 100%; max-width: 100%; box-sizing: border-box; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--field); color: var(--ink); }
+.desk-form input[type="checkbox"] { width: 20px; height: 20px; min-height: 20px; margin-right: 8px; }
+.desk-form label.desk-check { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.desk-form textarea { min-height: 88px; }
+.desk-form button, .account-panel > button { justify-self: start; }
 .collection-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
 .collection-tabs button { background: transparent; color: var(--gold); border: 1px solid var(--line); }
 .collection-tabs button[aria-selected="true"] { background: var(--gold-fill); color: var(--on-gold); border-color: transparent; }
