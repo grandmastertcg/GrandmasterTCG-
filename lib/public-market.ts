@@ -139,8 +139,17 @@ export async function loadMarketPage(filters: MarketFilters, extras?: { rails?: 
   } catch {
     return null;
   }
-  const searched = await db.rpc("market_search", { payload: marketPayload(filters, { rails: extras?.rails, facets: false }) });
-  if (searched.error) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  let searched: Awaited<ReturnType<typeof db.rpc>> | null = null;
+  try {
+    searched = await db.rpc("market_search", { payload: marketPayload(filters, { rails: extras?.rails, facets: false }) }).abortSignal(controller.signal);
+  } catch {
+    searched = null;
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!searched || searched.error) return null;
   const body = searched.data as { groups?: MarketGroup[]; totalGroups?: number; totalListings?: number; rails?: HomeRails | null } | null;
   const groups = Array.isArray(body?.groups) ? body.groups : [];
   return {

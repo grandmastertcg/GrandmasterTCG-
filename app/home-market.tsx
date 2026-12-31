@@ -86,6 +86,9 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
   const [groups, setGroups] = useState<MarketGroup[]>(initial?.groups ?? []);
   const [totalGroups, setTotalGroups] = useState(initial?.totalGroups ?? 0);
   const [totalListings, setTotalListings] = useState(initial?.totalListings ?? 0);
+  const [countsPending, setCountsPending] = useState(false);
+  const [countsUnavailable, setCountsUnavailable] = useState(false);
+  const [searchMessage, setSearchMessage] = useState("");
   const [suggestions, setSuggestions] = useState<MarketSuggestion[]>([]);
   const [suggestIndex, setSuggestIndex] = useState(-1);
   const [suggestOpen, setSuggestOpen] = useState(false);
@@ -264,29 +267,29 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
 
   function loadMarket(requestId: number, controller: AbortController) {
     setSearching(true);
+    setCountsPending(true);
+    setCountsUnavailable(false);
+    setSearchMessage("");
     const params = writeMarketFilters(filters);
     if (filtersAreHome(filters)) params.set("rails", "1");
     if (facetGame.current !== filters.game) {
       params.set("facets", "1");
       facetGame.current = filters.game;
     }
-    fetch(`/api/products?${params.toString()}`, { signal: controller.signal })
+    const pageParams = new URLSearchParams(params);
+    pageParams.set("deferCounts", "1");
+    fetch(`/api/products?${pageParams.toString()}`, { signal: controller.signal })
       .then(async (response) => {
         if (requestId !== searchRequest.current) return;
-        if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !Array.isArray(data.groups)) {
           setSource("unavailable");
-          setSearching(false);
-          return;
-        }
-        const data = await response.json();
-        if (!Array.isArray(data.groups)) {
-          setSource("unavailable");
+          setSearchMessage(typeof data.error === "string" ? data.error : "Results are unavailable.");
+          setCountsPending(false);
           setSearching(false);
           return;
         }
         setGroups(data.groups);
-        setTotalGroups(Number(data.totalGroups) || 0);
-        setTotalListings(Number(data.totalListings) || 0);
         if (data.rails) setRails({
           recent: Array.isArray(data.rails.recent) ? data.rails.recent : [],
           underFive: Array.isArray(data.rails.underFive) ? data.rails.underFive : [],
@@ -299,11 +302,32 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
         }
         setSource("live");
         setSearching(false);
+        if (data.countsPending !== true && Number.isFinite(Number(data.totalGroups)) && Number.isFinite(Number(data.totalListings))) {
+          setTotalGroups(Number(data.totalGroups));
+          setTotalListings(Number(data.totalListings));
+          setCountsPending(false);
+          return;
+        }
+        const countParams = new URLSearchParams(params);
+        countParams.set("countsOnly", "1");
+        const counted = await fetch(`/api/products?${countParams.toString()}`, { signal: controller.signal });
+        if (requestId !== searchRequest.current) return;
+        const countBody = await counted.json().catch(() => ({}));
+        if (!counted.ok || countBody.countsPending === true || !Number.isFinite(Number(countBody.totalGroups)) || !Number.isFinite(Number(countBody.totalListings))) {
+          setCountsUnavailable(true);
+          setCountsPending(false);
+          return;
+        }
+        setTotalGroups(Number(countBody.totalGroups));
+        setTotalListings(Number(countBody.totalListings));
+        setCountsPending(false);
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
         if (requestId !== searchRequest.current) return;
         setSource("unavailable");
+        setSearchMessage("Results are unavailable.");
+        setCountsPending(false);
         setSearching(false);
       });
   }
@@ -651,8 +675,8 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
     setFilters(defaultMarketFilters());
   }
 
-  const pageCount = Math.max(1, Math.ceil(totalGroups / filters.pageSize));
-  const pageNumbers = [...new Set([1, pageCount, filters.page - 2, filters.page - 1, filters.page, filters.page + 1, filters.page + 2])].filter((number) => number >= 1 && number <= pageCount).sort((a, b) => a - b);
+  const pageCount = countsPending || countsUnavailable ? Math.max(filters.page, groups.length === filters.pageSize ? filters.page + 1 : filters.page) : Math.max(1, Math.ceil(totalGroups / filters.pageSize));
+  const pageNumbers = countsPending || countsUnavailable ? [filters.page] : [...new Set([1, pageCount, filters.page - 2, filters.page - 1, filters.page, filters.page + 1, filters.page + 2])].filter((number) => number >= 1 && number <= pageCount).sort((a, b) => a - b);
 
   async function optimiseBasket() {
     const requestId = optimiseRequest.current + 1;
@@ -1141,7 +1165,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
             <div className="mk-toolbar">
               <div>
                 <h2>{marketTitle}</h2>
-                <p>{source === "loading" || (searching && groups.length === 0) ? "Loading results." : source !== "live" ? "Results are unavailable." : `${totalGroups} card${totalGroups === 1 ? "" : "s"} · ${totalListings} listing${totalListings === 1 ? "" : "s"}`}</p>
+                <p>{source === "loading" || (searching && groups.length === 0) ? "Loading results." : source !== "live" ? (searchMessage || "Results are unavailable.") : countsPending ? "Counting results." : countsUnavailable ? "The exact count is not available yet." : `${totalGroups} card${totalGroups === 1 ? "" : "s"} · ${totalListings} listing${totalListings === 1 ? "" : "s"}`}</p>
               </div>
               <div className="mk-toolbar-actions">
                 <button className="mk-text-btn" onClick={() => setFiltersOpen((open) => !open)}>
@@ -1197,7 +1221,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
               </div>
             )}
 
-            {source === "loading" || (searching && groups.length === 0) ? <LoadingBlock label="Loading results." /> : source !== "live" ? null : totalGroups === 0 ? (
+            {source === "loading" || (searching && groups.length === 0) ? <LoadingBlock label="Loading results." /> : source !== "live" ? null : countsPending && groups.length === 0 ? <LoadingBlock label="Counting results." /> : !countsPending && !countsUnavailable && totalGroups === 0 ? (
               <div className="mk-empty">
                 <p>{homeBrowse ? "No cards are listed right now." : "No listings match those filters."}</p>
                 {!homeBrowse ? <p>Try a card name, set or collector number, or clear the filters to see the full market.</p> : null}
@@ -1264,7 +1288,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
                 ))}
               </div>
             )}
-            {source === "live" && totalGroups > filters.pageSize && (
+            {source === "live" && (countsPending || countsUnavailable ? filters.page > 1 || groups.length === filters.pageSize : totalGroups > filters.pageSize) && (
               <nav className="mk-pages" aria-label="Pages">
                 {filters.page > 1 ? <a href={pageHref(filters.page - 1)} onClick={(event) => { event.preventDefault(); patchFilters({ page: filters.page - 1 }, false); }}>Previous</a> : <span>Previous</span>}
                 {pageNumbers.map((number, index) => (

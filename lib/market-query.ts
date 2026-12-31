@@ -287,7 +287,7 @@ export function filtersAreHome(filters: MarketFilters) {
     && filters.page === 1;
 }
 
-export function marketPayload(filters: MarketFilters, extras?: { rails?: boolean; facets?: boolean }) {
+export function marketPayload(filters: MarketFilters, extras?: { rails?: boolean; facets?: boolean; deferCounts?: boolean; countsOnly?: boolean }) {
   return {
     q: filters.q,
     game: filters.game === "All games" ? null : filters.game,
@@ -307,6 +307,8 @@ export function marketPayload(filters: MarketFilters, extras?: { rails?: boolean
     page: filters.page,
     pageSize: filters.pageSize,
     rails: Boolean(extras?.rails),
-    facets: Boolean(extras?.facets)
+    facets: Boolean(extras?.facets),
+    deferCounts: Boolean(extras?.deferCounts),
+    countsOnly: Boolean(extras?.countsOnly)
   };
 }

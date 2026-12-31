@@ -18,6 +18,33 @@ function missingSearch(message: string) {
   return /market_search|market_offer|market_text_ids/i.test(message) && /does not exist|schema cache|could not find|relation/i.test(message);
 }
 
+const SEARCH_TIMEOUT_MS = 12000;
+
+function searchTimedOut(message: string) {
+  return /statement timeout|canceling statement due to statement timeout|search timed out|aborted|AbortError/i.test(message);
+}
+
+function searchBusy(message: string) {
+  return /marketplace search is busy/i.test(message);
+}
+
+function searchUnavailable(message: string) {
+  return NextResponse.json(
+    { error: message, groups: [], products: [], countsPending: false },
+    { status: 503, headers: { "Cache-Control": "no-store" } }
+  );
+}
+
+async function searchWithLimit<T>(work: { abortSignal(signal: AbortSignal): PromiseLike<T> }) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SEARCH_TIMEOUT_MS);
+  try {
+    return await work.abortSignal(controller.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function labelled(product: MarketOffer): MarketOffer {
   return { ...product, condition: conditionLabel(product.condition) };
 }
@@ -67,6 +94,8 @@ export async function GET(request: NextRequest) {
     const filters = readMarketFilters(params);
     const home = params.get("rails") === "1";
     const facets = params.get("facets") === "1";
+    const deferCounts = params.get("deferCounts") === "1";
+    const countsOnly = params.get("countsOnly") === "1";
     const offerPage = Math.max(1, Number(params.get("offerPage")) || 1);
     if (params.get("suggest") === "1") {
       const suggestions = await loadMarketSuggestions(filters.q);
@@ -76,14 +105,20 @@ export async function GET(request: NextRequest) {
       ? { ids }
       : listing && UUID.test(listing)
         ? { listing, offerPage, offerPageSize: 24 }
-        : marketPayload(filters, { rails: home, facets });
+        : marketPayload(filters, { rails: home, facets, deferCounts, countsOnly });
 
-    const searched = await db.rpc("market_search", { payload });
+    const searched = await searchWithLimit(db.rpc("market_search", { payload }));
     if (searched.error && missingSearch(searched.error.message)) {
       return NextResponse.json(
         { error: "Marketplace search is not available yet. Please try again shortly.", groups: [], products: [], totalGroups: 0, totalListings: 0 },
         { status: 503, headers: { "Cache-Control": "no-store" } }
       );
+    }
+    if (searched.error && searchBusy(searched.error.message)) {
+      return searchUnavailable("Marketplace search is busy. Please try again in a moment.");
+    }
+    if (searched.error && searchTimedOut(searched.error.message)) {
+      return searchUnavailable("This search took too long. Add a card name, set or filter and try again.");
     }
     if (searched.error) throw searched.error;
 
@@ -114,19 +149,40 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ group, mates }, { headers: { "Cache-Control": "no-store" } });
     }
 
+    if (countsOnly) {
+      return NextResponse.json({
+        totalGroups: Number(body.totalGroups) || 0,
+        totalListings: Number(body.totalListings) || 0,
+        countsPending: false,
+        page: body.page,
+        pageSize: body.pageSize
+      }, { headers: { "Cache-Control": "no-store" } });
+    }
+
     const groups = Array.isArray(body.groups) ? body.groups as MarketGroup[] : [];
     const sellerIds = groups.flatMap((group) => [group.product, ...(group.offers ?? [])].map((product) => product?.seller_id)).filter((id): id is string => Boolean(id));
     const counted = applyGroupCounts(groups, await parcelCounts(db, sellerIds));
     const classified = await classifyMarketGroups(counted);
     const rails = body.rails && typeof body.rails === "object" ? await classifyHomeRails(body.rails as { recent?: unknown[]; underFive?: unknown[]; sealed?: unknown[] }) : body.rails;
     const suggestions = filters.q ? await loadMarketSuggestions(filters.q) : [];
+    const pending = body.countsPending === true;
     return NextResponse.json({
       ...body,
       groups: classified,
       rails,
-      suggestions
-    }, { headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=30" } });
+      suggestions,
+      totalGroups: pending ? null : Number(body.totalGroups) || 0,
+      totalListings: pending ? null : Number(body.totalListings) || 0,
+      countsPending: pending
+    }, { headers: { "Cache-Control": pending ? "no-store" : "public, s-maxage=15, stale-while-revalidate=30" } });
   } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (searchBusy(message)) {
+      return searchUnavailable("Marketplace search is busy. Please try again in a moment.");
+    }
+    if (searchTimedOut(message)) {
+      return searchUnavailable("This search took too long. Add a card name, set or filter and try again.");
+    }
     console.error("SUPABASE PRODUCTS ERROR:", error);
     return NextResponse.json(
       { error: "The market could not be loaded. Please try again shortly.", groups: [], products: [], totalGroups: 0, totalListings: 0 },

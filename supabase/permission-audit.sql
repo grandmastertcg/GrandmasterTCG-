@@ -79,6 +79,25 @@ begin
     end if;
   end if;
 
+  if to_regprocedure('public.market_search_acquire_slot()') is not null then
+    if has_function_privilege('anon', 'public.market_search_acquire_slot()', 'EXECUTE')
+       or has_function_privilege('authenticated', 'public.market_search_acquire_slot()', 'EXECUTE') then
+      raise exception 'Shop permission audit failed: a public role can take a marketplace search slot';
+    end if;
+    if not has_function_privilege('service_role', 'public.market_search_acquire_slot()', 'EXECUTE') then
+      raise exception 'Shop permission audit failed: service_role cannot take a marketplace search slot';
+    end if;
+  end if;
+
+  if to_regprocedure('public.market_search_request_guard()') is not null then
+    if not has_function_privilege('anon', 'public.market_search_request_guard()', 'EXECUTE')
+       or not has_function_privilege('authenticated', 'public.market_search_request_guard()', 'EXECUTE')
+       or not has_function_privilege('authenticator', 'public.market_search_request_guard()', 'EXECUTE')
+       or not has_function_privilege('service_role', 'public.market_search_request_guard()', 'EXECUTE') then
+      raise exception 'Shop permission audit failed: a PostgREST role cannot run the marketplace search guard';
+    end if;
+  end if;
+
   if to_regprocedure('public.market_search(jsonb)') is not null then
     if has_function_privilege('anon', 'public.market_search(jsonb)', 'EXECUTE')
        or has_function_privilege('authenticated', 'public.market_search(jsonb)', 'EXECUTE')
