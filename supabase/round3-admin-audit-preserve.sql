@@ -1,0 +1,3 @@
+-- Preserve action for Round 3 rollback.
+-- Leave public.admin_audit_events in place. The previous application ignores this additive table.
+-- Do not drop the table without a later approval.

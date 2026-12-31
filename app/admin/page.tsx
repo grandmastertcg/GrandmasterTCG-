@@ -328,8 +328,12 @@ export default function AdminPage() {
             <a href="/admin/sealed">Sealed catalogue</a>
             <a href="/admin/moderation">Moderation</a>
             <a href="/admin/support">Seller support</a>
+            <a href="/admin/overview">Overview</a>
             <a href="/admin/orders">Shop orders</a>
             <a href="/admin/cases">Protection cases</a>
+            <a href="/admin/reports">Reports</a>
+            <a href="/admin/profitability">Profitability</a>
+            <a href="/admin/security">Security</a>
           </nav>
         </form>
       </main>
@@ -554,8 +558,12 @@ function TransactionsScreen({
           <a href="/admin/sealed">Sealed catalogue</a>
           <a href="/admin/moderation">Moderation</a>
           <a href="/admin/support">Seller support</a>
+          <a href="/admin/overview">Overview</a>
           <a href="/admin/orders">Shop orders</a>
           <a href="/admin/cases">Protection cases</a>
+          <a href="/admin/reports">Reports</a>
+          <a href="/admin/profitability">Profitability</a>
+          <a href="/admin/security">Security</a>
           {authenticator ? (
             <label className="desk-code">
               Authenticator code

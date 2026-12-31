@@ -322,6 +322,27 @@ img.mk-face { background: #edf1f5; max-width: 100%; }
   .desk-code input { max-width: none; }
 }
 
+.admin-nav { display: flex; flex-wrap: wrap; gap: 10px 14px; min-width: 0; max-width: 100%; }
+.admin-nav a { color: var(--gold); font-weight: 800; text-decoration: none; }
+.admin-nav a[aria-current="page"] { text-decoration: underline; }
+.admin-nav a:focus-visible, .desk a:focus-visible, .desk button:focus-visible, .desk input:focus-visible, .desk select:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.overview-grid { width: min(980px, 100%); margin: 0 auto 16px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.overview-grid article { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; min-width: 0; }
+.overview-grid span { display: block; color: var(--muted); font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+.overview-grid strong { display: block; margin-top: 6px; font: 700 28px/1.2 "Space Grotesk", sans-serif; overflow-wrap: anywhere; }
+.desk-alert { width: min(980px, 100%); margin: 0 auto 16px; padding: 16px; border: 1px solid var(--gold); border-radius: 14px; background: var(--panel); }
+.desk-alert h2 { margin: 0 0 8px; }
+.bar-chart { width: min(980px, 100%); margin: 0 auto 16px; display: grid; gap: 10px; }
+.bar-chart p { display: grid; grid-template-columns: 160px minmax(0, 1fr) 48px; gap: 10px; align-items: center; margin: 0; }
+.bar-chart i { display: block; height: 12px; background: var(--gold-fill); border-radius: 999px; min-width: 4px; }
+@media (max-width: 768px) {
+  .overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bar-chart p { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 430px) {
+  .overview-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
 .mk-account { color: var(--nav); text-decoration: none; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .join { min-height: 100vh; background: var(--paper); color: var(--ink); }
 .join-card { width: min(440px, calc(100% - 32px)); margin: 48px auto; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 28px; color: var(--ink); }
