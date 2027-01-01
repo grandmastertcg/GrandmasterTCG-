@@ -9,6 +9,7 @@ import { displayCardName, shownCardNumber } from "@/lib/card-display";
 import { COMPANY_STATEMENT, REGISTERED_OFFICE_NOTE } from "@/lib/company";
 import { RarityBadge } from "@/components/rarity-control";
 import { PhotoZoom } from "@/components/photo-zoom";
+import { DisplayPhoto } from "@/components/display-photo";
 import { featuredPhotoSources } from "@/lib/featured-photo";
 import { RARITY_LIMIT, rarityOptions } from "@/lib/rarities";
 import { DELIVERY_PAYOUT_DAYS, commissionOnBasket, MAX_CARD_PENCE } from "@/lib/commission";
@@ -1747,21 +1748,19 @@ function CardFace({ product, large = false }: { product: Product; large?: boolea
   const [missing, setMissing] = useState(false);
   if (product.image_url && !missing) {
     const number = shownCardNumber(product);
-    const sources = featuredPhotoSources(product.image_url);
     return (
-      <picture>
-        {sources.srcSet ? <source type="image/avif" srcSet={sources.srcSet} sizes={large ? "252px" : "(max-width: 700px) 42vw, 180px"} /> : null}
-        <img className={large ? "mk-face is-large" : "mk-face"} src={sources.src} alt={`${displayCardName(product)}${product.set_name ? `, ${product.set_name}` : ""}${number ? `, ${number}` : ""}`} width={large ? 252 : 180} height={large ? 352 : 250} fetchPriority={large ? "auto" : "low"} loading={large ? "eager" : "lazy"} decoding="async" onError={(event) => {
-          const image = event.currentTarget;
-          if (image.dataset.original === "1") {
-            setMissing(true);
-            return;
-          }
-          image.dataset.original = "1";
-          image.parentElement?.querySelector("source")?.remove();
-          image.src = product.image_url || "";
-        }} />
-      </picture>
+      <DisplayPhoto
+        src={product.image_url}
+        alt={`${displayCardName(product)}${product.set_name ? `, ${product.set_name}` : ""}${number ? `, ${number}` : ""}`}
+        className={large ? "mk-face is-large" : "mk-face"}
+        width={large ? 252 : 180}
+        height={large ? 352 : 250}
+        sizes={large ? "252px" : "(max-width: 700px) 42vw, 180px"}
+        fetchPriority="low"
+        loading="lazy"
+        decoding="async"
+        onMissing={() => setMissing(true)}
+      />
     );
   }
   return (

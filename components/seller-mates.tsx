@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { gbp, type Product } from "@/lib/catalog";
 import { displayCardName, shownCardNumber } from "@/lib/card-display";
+import { DisplayPhoto } from "@/components/display-photo";
 
 export function SellerMates({ listingId }: { listingId: string }) {
   const [mates, setMates] = useState<Product[]>([]);
@@ -27,7 +28,7 @@ export function SellerMates({ listingId }: { listingId: string }) {
       <div className="mk-grid">
         {mates.map((product) => (
           <a key={product.id} href={`/listing/${product.id}`}>
-            {product.image_url ? <img className="mk-face" src={product.image_url} alt="" width={72} height={100} /> : null}
+            {product.image_url ? <DisplayPhoto src={product.image_url} alt="" className="mk-face" width={72} height={100} sizes="72px" loading="lazy" decoding="async" fetchPriority="low" /> : null}
             <strong>{displayCardName(product)}</strong>
             <span>{[product.set_name, shownCardNumber(product), product.condition].filter(Boolean).join(" · ")}</span>
             <b>{gbp(product.price_pence)}</b>

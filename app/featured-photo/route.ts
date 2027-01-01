@@ -71,7 +71,11 @@ export async function GET(request: NextRequest) {
   const source = featuredPhotoTarget(request.nextUrl.searchParams.get("u"), width);
   if (!source) return refused();
   const listed = await supabaseAdmin().from("products").select("id").eq("image_url", source).limit(1);
-  if (listed.error || !listed.data?.length) return refused();
+  if (listed.error) return refused();
+  if (!listed.data?.length) {
+    const back = await supabaseAdmin().from("products").select("id").eq("back_image_url", source).limit(1);
+    if (back.error || !back.data?.length) return refused();
+  }
 
   const key = `${width}:${source}`;
   let job = inflight.get(key);
