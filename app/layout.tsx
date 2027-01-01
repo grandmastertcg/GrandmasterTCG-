@@ -23,7 +23,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: "#0B0D10",
-  colorScheme: "normal"
+  colorScheme: "normal",
+  viewportFit: "cover"
 };
 
 const themeBoot = `(function(){try{var light=localStorage.getItem("gmtcg-theme")==="light";if(light)document.documentElement.dataset.theme="light";var meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.setAttribute("content",light?"#f4f0e6":"#0B0D10");}catch(e){}})();`;

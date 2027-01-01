@@ -9,6 +9,7 @@ import { displayCardName, shownCardNumber } from "@/lib/card-display";
 import { COMPANY_STATEMENT, REGISTERED_OFFICE_NOTE } from "@/lib/company";
 import { RarityBadge } from "@/components/rarity-control";
 import { PhotoZoom } from "@/components/photo-zoom";
+import { featuredPhotoSources } from "@/lib/featured-photo";
 import { RARITY_LIMIT, rarityOptions } from "@/lib/rarities";
 import { DELIVERY_PAYOUT_DAYS, commissionOnBasket, MAX_CARD_PENCE } from "@/lib/commission";
 import { CommissionNotice } from "@/components/commission-notice";
@@ -391,6 +392,12 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  useEffect(() => {
+    if (!filtersOpen) return;
+    const close = document.querySelector<HTMLButtonElement>(".mk-filters.is-open .mk-filter-head button");
+    close?.focus();
+  }, [filtersOpen]);
 
   const [setsReady, setSetsReady] = useState(false);
   const [knownSets, setKnownSets] = useState<string[]>([]);
@@ -857,6 +864,10 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
                   } else if (event.key === "Enter" && suggestIndex >= 0) {
                     event.preventDefault();
                     chooseSuggestion(suggestions[suggestIndex]);
+                  } else if (event.key === "Enter") {
+                    setSuggestOpen(false);
+                    setSuggestions([]);
+                    setSuggestIndex(-1);
                   }
                 }}
                 placeholder="Search cards, sets or numbers"
@@ -872,7 +883,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
                 {suggestions.map((item, index) => (
                     <li key={`${item.kind}-${item.query}`} id={`search-suggestion-${index}`} role="option" aria-selected={index === suggestIndex}>
                       <button type="button" className={index === suggestIndex ? "is-on" : ""} onClick={() => chooseSuggestion(item)}>
-                        {item.image ? <img src={item.image} alt="" width={36} height={50} /> : <span className="mk-suggest-blank" aria-hidden="true" />}
+                        {item.image ? <picture>{featuredPhotoSources(item.image).srcSet ? <source type="image/avif" srcSet={featuredPhotoSources(item.image).srcSet} sizes="36px" /> : null}<img src={featuredPhotoSources(item.image).src} alt="" width={36} height={50} loading="lazy" decoding="async" /></picture> : <span className="mk-suggest-blank" aria-hidden="true" />}
                         <span>
                           <strong>{item.label}</strong>
                           <small>{item.kind === "set" ? "Set" : [item.kind === "number" ? "Collector number" : "Card", item.detail].filter(Boolean).join(" · ")}</small>
@@ -995,7 +1006,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
           <Rail title="Recently viewed">
             {recentCards.map((product) => (
               <a key={product.id} href={product.href}>
-                {product.image ? <img className="mk-face" src={product.image} alt="" width={72} height={100} /> : null}
+                {product.image ? <picture>{featuredPhotoSources(product.image).srcSet ? <source type="image/avif" srcSet={featuredPhotoSources(product.image).srcSet} sizes="72px" /> : null}<img className="mk-face" src={featuredPhotoSources(product.image).src} alt="" width={72} height={100} loading="lazy" decoding="async" /></picture> : null}
                 <strong>{product.name}</strong>
                 <span>{[product.setName, product.number].filter(Boolean).join(" · ")}</span>
                 <b>{gbp(product.pricePence)}</b>
@@ -1060,6 +1071,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
           <aside className={filtersOpen ? "mk-filters is-open" : "mk-filters"}>
             <div className="mk-filter-head">
               <h2>Filters</h2>
+              <button type="button" onClick={() => setFiltersOpen(false)}>Close</button>
               <button onClick={resetFilters}>Reset</button>
             </div>
             {marketLanguages(game).length > 0 && (
@@ -1311,8 +1323,6 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
             <li><strong>{COMMERCIAL_TRADING_OPEN ? "Check out in GBP." : "Buying stays closed."}</strong> {COMMERCIAL_TRADING_OPEN ? "Stripe takes payment and collects a UK shipping address." : "Listings can be compared. Checkout stays closed until a separate approval."}</li>
           </ol>
         </details>
-      </main>
-
       <footer className="mk-foot">
         <div className="mk-shell">
           <div>
@@ -1338,6 +1348,7 @@ export default function HomeMarket({ initial = null, minimumCardPence = 0, featu
           <span>© {new Date().getFullYear()}</span>
         </div>
       </footer>
+    </main>
 
       {selected && (
         <div className="mk-scrim" onClick={() => setSelectedId(null)}>
@@ -1736,7 +1747,22 @@ function CardFace({ product, large = false }: { product: Product; large?: boolea
   const [missing, setMissing] = useState(false);
   if (product.image_url && !missing) {
     const number = shownCardNumber(product);
-    return <img className={large ? "mk-face is-large" : "mk-face"} src={product.image_url} alt={`${displayCardName(product)}${product.set_name ? `, ${product.set_name}` : ""}${number ? `, ${number}` : ""}`} width={large ? 252 : 72} height={large ? 352 : 100} fetchPriority={large ? "auto" : "low"} loading={large ? "eager" : "lazy"} decoding="async" onError={() => setMissing(true)} />;
+    const sources = featuredPhotoSources(product.image_url);
+    return (
+      <picture>
+        {sources.srcSet ? <source type="image/avif" srcSet={sources.srcSet} sizes={large ? "252px" : "(max-width: 700px) 42vw, 180px"} /> : null}
+        <img className={large ? "mk-face is-large" : "mk-face"} src={sources.src} alt={`${displayCardName(product)}${product.set_name ? `, ${product.set_name}` : ""}${number ? `, ${number}` : ""}`} width={large ? 252 : 180} height={large ? 352 : 250} fetchPriority={large ? "auto" : "low"} loading={large ? "eager" : "lazy"} decoding="async" onError={(event) => {
+          const image = event.currentTarget;
+          if (image.dataset.original === "1") {
+            setMissing(true);
+            return;
+          }
+          image.dataset.original = "1";
+          image.parentElement?.querySelector("source")?.remove();
+          image.src = product.image_url || "";
+        }} />
+      </picture>
+    );
   }
   return (
     <span className={`mk-face is-${gameHue(product.game)}${large ? " is-large" : ""}`} aria-hidden>

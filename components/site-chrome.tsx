@@ -55,6 +55,27 @@ function basketCount() {
 }
 
 export function BottomNav() {
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const visual = viewport;
+    function sync() {
+      const covered = window.innerHeight - visual.height - visual.offsetTop;
+      document.documentElement.classList.toggle("mk-keyboard", covered > 120);
+    }
+    viewport.addEventListener("resize", sync);
+    viewport.addEventListener("scroll", sync);
+    window.addEventListener("focusin", sync);
+    window.addEventListener("focusout", sync);
+    sync();
+    return () => {
+      viewport.removeEventListener("resize", sync);
+      viewport.removeEventListener("scroll", sync);
+      window.removeEventListener("focusin", sync);
+      window.removeEventListener("focusout", sync);
+      document.documentElement.classList.remove("mk-keyboard");
+    };
+  }, []);
   return (
     <nav className="mk-dock" aria-label="Primary">
       <a href="/">Home</a>
@@ -90,16 +111,20 @@ function ShopLinks() {
 
 export function SiteChrome({ children }: { children: React.ReactNode }) {
   const [count, setCount] = useState(0);
+  const [navOpen, setNavOpen] = useState(false);
   useEffect(() => {
     setCount(basketCount());
   }, []);
   return (
     <div className="market">
       <SkipLink />
-      <header className="mk-top">
+      <header className={navOpen ? "mk-top is-open" : "mk-top"}>
         <div className="mk-shell mk-nav">
           <a className="mk-logo" href="/"><span>G</span>Grandmaster<b>TCG</b></a>
-          <nav className="mk-links" aria-label="Marketplace">
+          <button className="mk-menu-btn" type="button" aria-expanded={navOpen} aria-controls="shop-menu" onClick={() => setNavOpen((open) => !open)}>
+            {navOpen ? "Close" : "Menu"}
+          </button>
+          <nav id="shop-menu" className="mk-links" aria-label="Marketplace">
             <a href="/#market">Market</a>
             <a href="/games">Games</a>
             <ShopLinks />
